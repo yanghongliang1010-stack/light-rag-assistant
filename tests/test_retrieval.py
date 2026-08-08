@@ -1,0 +1,19 @@
+import unittest
+
+from app.retrieval import TfidfRetriever, split_text
+
+
+class RetrievalTests(unittest.TestCase):
+    def test_split_text_returns_multiple_chunks(self) -> None:
+        chunks = split_text("第一句介绍检索。第二句介绍向量。第三句介绍来源。", chunk_size=12)
+        self.assertGreaterEqual(len(chunks), 2)
+
+    def test_search_returns_requested_number_of_results(self) -> None:
+        retriever = TfidfRetriever(["苹果适合做派。", "向量检索会找相关资料。", "FastAPI 可以做接口。"])
+        results = retriever.search("如何检索资料？", top_k=2)
+        self.assertEqual(len(results), 2)
+        self.assertIn("检索", results[0].text)
+
+
+if __name__ == "__main__":
+    unittest.main()
