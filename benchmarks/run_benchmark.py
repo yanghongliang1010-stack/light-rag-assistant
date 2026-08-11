@@ -106,8 +106,8 @@ def evaluate_retrieval() -> dict[str, object]:
     count = len(RETRIEVAL_CASES)
     return {
         "case_count": count,
-        "top1_accuracy": round(top1_hits / count, 4),
-        "top3_hit_rate": round(top3_hits / count, 4),
+        "source_hit_at_1": round(top1_hits / count, 4),
+        "source_hit_at_3": round(top3_hits / count, 4),
         "mrr_at_3": round(statistics.mean(reciprocal_ranks), 4),
         "latency_ms": {
             "mean": round(statistics.mean(latencies_ms), 4),
@@ -118,7 +118,10 @@ def evaluate_retrieval() -> dict[str, object]:
 
 def evaluate_intent_routing() -> dict[str, object]:
     passed = sum(route_question(question).intent == expected for question, expected in INTENT_CASES)
-    return {"case_count": len(INTENT_CASES), "accuracy": round(passed / len(INTENT_CASES), 4)}
+    return {
+        "case_count": len(INTENT_CASES),
+        "fixed_case_accuracy": round(passed / len(INTENT_CASES), 4),
+    }
 
 
 def simulated_messages() -> list[dict[str, str]]:

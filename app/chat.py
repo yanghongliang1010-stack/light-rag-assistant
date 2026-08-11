@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import ssl
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from app.retrieval import SearchResult, TfidfRetriever
+import certifi
+
+from app.retrieval import RetrievalOutcome, Retriever, SearchResult
 from app.settings import get_llm_settings
+
+
+_SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 
 
 @dataclass(frozen=True)
@@ -18,15 +24,19 @@ class Answer:
     text: str
     sources: list[SearchResult]
     mode: str = "cloud_llm"
+    retrieval_mode: str = "tfidf_local"
+    rerank_applied: bool = False
+    degraded_reason: str | None = None
 
 
-def answer_question(question: str, retriever: TfidfRetriever, top_k: int = 3) -> Answer:
+def answer_question(question: str, retriever: Retriever, top_k: int = 3) -> Answer:
     """优先调用已配置云端模型；未配置时返回可追溯的检索式回答。"""
-    sources = retriever.search(question, top_k=top_k)
+    outcome = retriever.retrieve(question, top_k=top_k)
+    sources = outcome.results
     try:
         settings = get_llm_settings()
     except RuntimeError:
-        return _retrieval_fallback(sources)
+        return _retrieval_fallback(outcome)
     body = {
         "model": settings["LLM_MODEL"],
         "temperature": 0.2,
@@ -38,24 +48,46 @@ def answer_question(question: str, retriever: TfidfRetriever, top_k: int = 3) ->
             {"role": "user", "content": _build_user_message(question, sources)},
         ],
     }
-    response = _post_json(settings["LLM_BASE_URL"], settings["LLM_API_KEY"], body)
+    try:
+        response = _post_json(settings["LLM_BASE_URL"], settings["LLM_API_KEY"], body)
+    except RuntimeError:
+        return _retrieval_fallback(outcome)
     try:
         text = response["choices"][0]["message"]["content"].strip()
-    except (KeyError, IndexError, AttributeError) as error:
-        raise RuntimeError("云端模型返回的格式无法识别。") from error
-    return Answer(text=text, sources=sources, mode="cloud_llm")
+    except (KeyError, IndexError, AttributeError):
+        return _retrieval_fallback(outcome)
+    return Answer(
+        text=text,
+        sources=sources,
+        mode="cloud_llm",
+        retrieval_mode=outcome.mode,
+        rerank_applied=outcome.rerank_applied,
+        degraded_reason=outcome.degraded_reason,
+    )
 
 
-def _retrieval_fallback(sources: list[SearchResult]) -> Answer:
+def _retrieval_fallback(outcome: RetrievalOutcome) -> Answer:
     """不伪造模型能力：仅摘录有正相关分数的本地原文，并明确模式。"""
+    sources = outcome.results
     matched = [source for source in sources if source.score > 0][:2]
     if not matched:
-        return Answer(text="本地资料中没有足够信息。", sources=[], mode="retrieval_fallback")
+        return Answer(
+            text="本地资料中没有足够信息。",
+            sources=[],
+            mode="retrieval_fallback",
+            retrieval_mode=outcome.mode,
+            rerank_applied=outcome.rerank_applied,
+            degraded_reason=outcome.degraded_reason,
+        )
     excerpts = "\n".join(f"- {item.text}" for item in matched)
+    retrieval_label = "云端语义检索" if outcome.mode.startswith("cloud_") else "本地检索"
     return Answer(
-        text=f"当前未配置云端模型，以下是本地检索到的相关原文：\n{excerpts}",
+        text=f"当前未启用或暂时无法使用生成模型，以下是{retrieval_label}到的相关原文：\n{excerpts}",
         sources=matched,
         mode="retrieval_fallback",
+        retrieval_mode=outcome.mode,
+        rerank_applied=outcome.rerank_applied,
+        degraded_reason=outcome.degraded_reason,
     )
 
 
@@ -72,10 +104,9 @@ def _post_json(url: str, api_key: str, body: dict[str, object]) -> dict[str, obj
         method="POST",
     )
     try:
-        with urlopen(request, timeout=30) as response:
+        with urlopen(request, timeout=30, context=_SSL_CONTEXT) as response:
             return json.loads(response.read().decode("utf-8"))
     except HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"云端模型请求失败（HTTP {error.code}）：{detail}") from error
+        raise RuntimeError(f"云端模型请求失败（HTTP {error.code}）。") from error
     except URLError as error:
         raise RuntimeError(f"无法连接云端模型：{error.reason}") from error

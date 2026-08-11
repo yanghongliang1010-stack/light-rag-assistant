@@ -1,6 +1,9 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+
+os.environ["RAG_PROVIDER"] = "local"
 
 from app.document_store import DocumentStore
 

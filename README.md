@@ -6,13 +6,13 @@
 
 > **来源说明：** 本仓库是 2026 年根据 NES-AI 前置问答阶段的能力边界重新整理的独立开源演示版。它不是 2025 年的原始生产代码仓库，也不以 Git 提交时间证明 2025 年项目历史。仓库只证明当前公开代码可运行、可测试的能力。
 
-无需 Docker，无需本地大模型；没有 API Key 也能完成全部本地演示。
+无需 Docker，无需本地大模型；没有 API Key 也能完成全部本地演示。配置阿里云百炼后，可选用 `text-embedding-v4` 做语义向量检索，再由 `qwen3-rerank` 重排候选片段。
 
 ## 已实现能力
 
 | 场景 | 实现方式 | 数据边界 |
 | --- | --- | --- |
-| 知识问答 | TXT 切分、TF-IDF 检索、来源返回 | 无 Key 时只摘录检索原文；有 Key 时可选云端生成 |
+| 知识问答 | TXT 切分、来源返回；本地 TF-IDF 或百炼 Embedding + Rerank | 无 Key/云端异常自动降级；生成回答仍是独立可选项 |
 | 商品查询 | 规则路由 + 本地只读商品工具 | `data/products.json` 模拟数据 |
 | 订单查询 | 订单号识别 + 本地只读订单工具 | `data/orders.json` 模拟数据，不按姓名或手机号查询 |
 | 文档管理 | 上传、列表、关键词搜索 | UTF-8 TXT，本地文件与 JSON 索引 |
@@ -26,18 +26,45 @@
 
 ## 请求流程
 
+### 模块架构
+
+```mermaid
+flowchart TB
+    C[Swagger / API Client] --> A[FastAPI /api/v1]
+    A --> S[EcommerceAssistant 编排层]
+    S --> I[五类意图路由]
+    S --> M[session_id 会话事实]
+    S --> T[商品 / 订单 / 文档只读工具]
+    S --> R[RAG 检索接口]
+    R --> L[本地 TF-IDF 兜底]
+    R --> B[百炼 text-embedding-v4]
+    B --> K[本地哈希向量缓存]
+    B --> Q[百炼 qwen3-rerank]
+    S --> G[可选生成模型]
+    S --> O[答案 + 来源 + 实际检索模式]
+```
+
+### 单次请求流程
+
 ```mermaid
 flowchart LR
     U[用户问题 + session_id] --> M[会话事实与简单指代消解]
     M --> R{可解释意图路由}
-    R -->|knowledge_qa| K[TXT 切分 + TF-IDF 检索]
+    R -->|knowledge_qa| K{百炼检索已配置?}
     R -->|product_query| P[只读商品工具]
     R -->|order_query| O[只读订单工具]
     R -->|document_management| D[文档列表/搜索/上传说明]
     R -->|human_confirmation| H[高风险动作拦截]
-    K --> F{已配置 API Key?}
+    K -->|否| T[本地 TF-IDF]
+    K -->|是| V[text-embedding-v4 语义召回]
+    V --> Q[qwen3-rerank 候选重排]
+    V -.重排失败.-> C[保留 Embedding 排序]
+    V -.向量调用失败.-> T
+    T --> F{已配置生成模型?}
+    Q --> F
+    C --> F
     F -->|否| E[检索原文 + 来源]
-    F -->|是| L[兼容 Chat Completions 的云端模型]
+    F -->|是| L[兼容 Chat Completions 的云端生成]
     P --> A[结构化回答]
     O --> A
     D --> A
@@ -70,7 +97,7 @@ http://127.0.0.1:8010/docs
 curl http://127.0.0.1:8010/api/v1/health
 ```
 
-返回 `llm_required: false` 表示没有 API Key 也能演示。
+返回 `llm_required: false` 表示没有 API Key 也能演示；`cloud_rag_configured` 用于确认百炼配置是否已加载，但健康检查本身不会调用云端。
 
 ## 最短演示路径
 
@@ -106,13 +133,15 @@ curl http://127.0.0.1:8010/api/v1/health
 {"session_id":"interview-demo","question":"答案为什么必须返回来源？"}
 ```
 
-没有配置模型时，`answer_mode` 为 `retrieval_fallback`，回答只展示正相关本地原文和来源，不伪造模型生成能力。
+没有配置生成模型时，`answer_mode` 为 `retrieval_fallback`，回答只展示检索原文和来源，不伪造模型生成能力。另看 `retrieval_mode`：`tfidf_local`、`cloud_embedding_rerank`、`cloud_embedding` 或 `tfidf_fallback` 会反映本次实际链路。
 
 也可以直接运行终端演示：
 
 ```bash
 .venv/bin/python ecommerce_demo.py
 ```
+
+面试录屏可直接照着 [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) 的 3 分钟时间轴操作和讲解。
 
 ## API
 
@@ -136,7 +165,7 @@ curl http://127.0.0.1:8010/api/v1/health
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-当前 53 项 `unittest` 覆盖路由优先级、商品/订单只读查询、会话隔离、关键事实、指代消解、无 Key 兜底、文档检索、来源字段和版本化接口。
+当前 75 项 `unittest` 覆盖路由优先级、商品/订单只读查询、会话隔离、关键事实、指代消解、无 Key 兜底、百炼请求解析、批处理、缓存、重试、分级降级、来源字段和版本化接口。自动测试全部使用 Mock，不会调用真实百炼或消耗额度。
 
 运行本地基准：
 
@@ -146,15 +175,49 @@ curl http://127.0.0.1:8010/api/v1/health
 
 最新固定样本结果见 [`benchmarks/results/latest.json`](benchmarks/results/latest.json)。该脚本使用 20 条检索问题和 25 条规则路由问题；这些数字只用于本地回归，不代表生产回答准确率、真实用户满意度、云端模型质量、并发能力或 SLA。30 轮 Token 对比也是模拟文本量，不是实际 API 账单。
 
-## 可选云端模型
+配置百炼后，可以显式运行真实云端固定样本评测：
 
-不配置模型时项目自动使用检索式兜底。若要演示生成式回答：
+```bash
+RUN_BAILIAN_BENCHMARK=1 .venv/bin/python benchmarks/run_cloud_benchmark.py
+```
+
+该脚本会产生真实调用，只在确认免费额度后运行；若任一问题发生降级，脚本不会把结果写成云端指标。
+
+2026-08-12 的可复核结果见 [`benchmarks/results/cloud_latest.json`](benchmarks/results/cloud_latest.json)：5 篇单段公开演示文档、20 条固定人工标注问题全部命中标注来源 Top-1；本次在线检索平均 524.41ms，P95 599.30ms，不含离线索引和答案生成。由于语料只有 5 篇且有效候选覆盖全部文档，该结果只证明当前云端链路和固定样本回归通过，不能证明 Embedding 召回增益、Rerank 增益、回答准确率或生产 SLA。
+
+## 可选阿里云百炼检索
+
+项目已为低配置电脑保留本地模式。接入百炼时：
 
 ```bash
 cp .env.example .env
 ```
 
-根据服务商官方文档填写 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 后重启服务。真实 Key 只放在本机 `.env`，不要提交到 GitHub。
+只在本机 `.env` 填写：
+
+```env
+RAG_PROVIDER=auto
+DASHSCOPE_API_KEY=你的通用百炼Key
+BAILIAN_API_HOST=https://llm-你的WorkspaceId.cn-beijing.maas.aliyuncs.com
+```
+
+`BAILIAN_API_HOST` 是创建 Key 后弹窗里的 API Host。代码会分别生成 Embedding 的 `/compatible-mode/v1/embeddings` 和 Rerank 的 `/compatible-api/v1/reranks`，不会错误复用同一路径。
+
+先用两次小请求验证配置：
+
+```bash
+.venv/bin/python scripts/verify_bailian.py
+```
+
+旧版 macOS 上的 Python 可能没有自动绑定系统根证书；本项目通过 `certifi` 显式加载可信 CA，并保持证书校验和主机名检查开启。若脚本仍返回 `network_error`，请检查 VPN、网络过滤或百炼域名连通性；不要用关闭 SSL 校验的方式绕过。
+
+再重启服务。第一次知识问答会给现有文档生成向量，之后从本机 `data/.cache/` 读取文档向量，只需继续向量化新问题。更换模型、向量维度或文档内容会自动产生新的缓存条目。
+
+降级顺序：Rerank 失败保留 Embedding 排序；Embedding 失败回退 TF-IDF；没有 Key 时不发网络请求。响应会返回 `retrieval_mode`、`rerank_applied` 和固定类别的 `degraded_reason`，不会返回密钥或云端原始错误正文。
+
+Embedding/Reranker 只负责检索，不等于最终大模型生成。需要生成式回答时，再单独配置 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`。
+
+> 启用云端检索后，知识问题和上传文档片段会发送给阿里云百炼。只使用公开演示数据，不要上传公司、客户、订单或个人敏感资料。免费额度有期限，以百炼控制台为准。
 
 ## 项目结构
 
@@ -166,7 +229,8 @@ app/
 ├── commerce.py      # 商品和订单只读数据适配器
 ├── memory.py        # 会话隔离、关键事实、简单指代消解
 ├── chat.py          # 云端模型调用与无 Key 检索兜底
-├── retrieval.py     # 轻量 TF-IDF 检索
+├── retrieval.py     # 文本切分、统一检索接口与轻量 TF-IDF
+├── bailian.py       # 百炼 Embedding/Rerank、缓存、重试和分级降级
 ├── document_store.py
 ├── tools.py
 └── schemas.py
@@ -175,6 +239,7 @@ data/
 ├── orders.json
 └── ecommerce_faq.txt
 benchmarks/          # 固定本地回归口径
+scripts/             # 百炼最小连通性验证
 docs/                # 使用说明与架构演进边界
 tests/               # unittest 自动检查
 ecommerce_demo.py    # 无 Key 多轮演示

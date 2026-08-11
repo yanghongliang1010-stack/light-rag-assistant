@@ -25,6 +25,9 @@ class AssistantResult:
     answer_mode: str = "local_tool"
     needs_human_confirmation: bool = False
     memory_facts: dict[str, str] | None = None
+    retrieval_mode: str = "not_applicable"
+    rerank_applied: bool = False
+    degraded_reason: str | None = None
 
 
 class EcommerceAssistant:
@@ -150,6 +153,9 @@ class EcommerceAssistant:
             resolved,
             sources=answer.sources,
             answer_mode=answer.mode,
+            retrieval_mode=answer.retrieval_mode,
+            rerank_applied=answer.rerank_applied,
+            degraded_reason=answer.degraded_reason,
         )
 
     def _result(
@@ -164,6 +170,9 @@ class EcommerceAssistant:
         tool_argument: str | None = None,
         answer_mode: str = "local_tool",
         needs_human_confirmation: bool = False,
+        retrieval_mode: str = "not_applicable",
+        rerank_applied: bool = False,
+        degraded_reason: str | None = None,
     ) -> AssistantResult:
         return AssistantResult(
             answer=answer,
@@ -176,6 +185,9 @@ class EcommerceAssistant:
             answer_mode=answer_mode,
             needs_human_confirmation=needs_human_confirmation,
             memory_facts=self.memory.facts(session_id),
+            retrieval_mode=retrieval_mode,
+            rerank_applied=rerank_applied,
+            degraded_reason=degraded_reason,
         )
 
 

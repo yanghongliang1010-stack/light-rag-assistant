@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,24 @@ class SearchResult:
     source: str = "未知文档"
 
 
+@dataclass(frozen=True)
+class RetrievalOutcome:
+    """检索结果及本次实际采用的检索路径。"""
+
+    results: list[SearchResult]
+    mode: str = "tfidf_local"
+    rerank_applied: bool = False
+    degraded_reason: str | None = None
+
+
+class Retriever(Protocol):
+    """本地和云端检索器共同遵守的最小接口。"""
+
+    def search(self, question: str, top_k: int = 3) -> list[SearchResult]: ...
+
+    def retrieve(self, question: str, top_k: int = 3) -> RetrievalOutcome: ...
+
+
 def split_text(text: str, chunk_size: int = 120) -> list[str]:
     """按句子边界累积文本，切成长度接近 chunk_size 的小段。"""
     if chunk_size <= 0:
@@ -28,6 +47,14 @@ def split_text(text: str, chunk_size: int = 120) -> list[str]:
     chunks: list[str] = []
     current = ""
     for sentence in sentences:
+        if len(sentence) > chunk_size:
+            if current:
+                chunks.append(current)
+                current = ""
+            pieces = [sentence[index : index + chunk_size] for index in range(0, len(sentence), chunk_size)]
+            chunks.extend(pieces[:-1])
+            current = pieces[-1]
+            continue
         if current and len(current) + len(sentence) > chunk_size:
             chunks.append(current)
             current = sentence
@@ -63,6 +90,9 @@ class TfidfRetriever:
             self.document_frequency.update(counts.keys())
 
     def search(self, question: str, top_k: int = 3) -> list[SearchResult]:
+        return self.retrieve(question, top_k=top_k).results
+
+    def retrieve(self, question: str, top_k: int = 3) -> RetrievalOutcome:
         if top_k <= 0:
             raise ValueError("top_k 必须大于 0")
         query_counts = Counter(_tokens(question))
@@ -71,7 +101,8 @@ class TfidfRetriever:
         for position, (chunk, counts, source) in enumerate(zip(self.chunks, self.chunk_counts, self.sources), start=1):
             score = _cosine_similarity(query_vector, self._vector(counts))
             results.append(SearchResult(text=chunk, score=score, position=position, source=source))
-        return sorted(results, key=lambda result: result.score, reverse=True)[:top_k]
+        ranked = sorted(results, key=lambda result: result.score, reverse=True)[:top_k]
+        return RetrievalOutcome(results=ranked)
 
     def _vector(self, counts: Counter[str]) -> dict[str, float]:
         total = sum(counts.values())

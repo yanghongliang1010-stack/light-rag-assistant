@@ -3,10 +3,27 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 REQUIRED_SETTINGS = ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")
+
+
+@dataclass(frozen=True)
+class BailianRagSettings:
+    """阿里云百炼文本向量与重排序配置。"""
+
+    api_key: str
+    embedding_url: str
+    rerank_url: str
+    embedding_model: str = "text-embedding-v4"
+    rerank_model: str = "qwen3-rerank"
+    embedding_dimensions: int = 1024
+    timeout_seconds: float = 20.0
+    max_retries: int = 1
+    candidate_k: int = 20
 
 
 def load_dotenv(path: Path = Path(".env")) -> None:
@@ -28,3 +45,116 @@ def get_llm_settings() -> dict[str, str]:
         joined = "、".join(missing)
         raise RuntimeError(f"尚未配置 {joined}。请复制 .env.example 为 .env 后填写。")
     return {name: os.environ[name] for name in REQUIRED_SETTINGS}
+
+
+def get_bailian_rag_settings() -> BailianRagSettings | None:
+    """读取可选百炼配置；完全未配置时返回 None，部分配置时明确报错。"""
+    load_dotenv()
+    provider = os.getenv("RAG_PROVIDER", "auto").strip().lower() or "auto"
+    if provider not in {"auto", "local", "bailian"}:
+        raise RuntimeError("RAG_PROVIDER 只能填写 auto、local 或 bailian。")
+    if provider == "local":
+        return None
+
+    api_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
+    api_host = os.getenv("BAILIAN_API_HOST", "").strip()
+    embedding_url = os.getenv("BAILIAN_EMBEDDING_URL", "").strip()
+    rerank_url = os.getenv("BAILIAN_RERANK_URL", "").strip()
+
+    if _is_placeholder(api_key):
+        api_key = ""
+    if not any((api_key, api_host, embedding_url, rerank_url)) and provider == "auto":
+        return None
+    if not api_key:
+        raise RuntimeError("已填写百炼地址，但缺少 DASHSCOPE_API_KEY。")
+
+    if api_host:
+        host = _normalize_api_host(api_host)
+        embedding_url = embedding_url or f"{host}/compatible-mode/v1/embeddings"
+        rerank_url = rerank_url or f"{host}/compatible-api/v1/reranks"
+    if not embedding_url or not rerank_url:
+        raise RuntimeError("百炼配置不完整：请填写 BAILIAN_API_HOST，或分别填写两个完整接口地址。")
+
+    dimensions = _bounded_int("BAILIAN_EMBEDDING_DIMENSIONS", default=1024, minimum=64, maximum=2048)
+    if dimensions not in {64, 128, 256, 512, 768, 1024, 1536, 2048}:
+        raise RuntimeError("BAILIAN_EMBEDDING_DIMENSIONS 不是 text-embedding-v4 支持的维度。")
+
+    return BailianRagSettings(
+        api_key=api_key,
+        embedding_url=_require_https_url("BAILIAN_EMBEDDING_URL", embedding_url),
+        rerank_url=_require_https_url("BAILIAN_RERANK_URL", rerank_url),
+        embedding_model=os.getenv("BAILIAN_EMBEDDING_MODEL", "text-embedding-v4").strip()
+        or "text-embedding-v4",
+        rerank_model=os.getenv("BAILIAN_RERANK_MODEL", "qwen3-rerank").strip() or "qwen3-rerank",
+        embedding_dimensions=dimensions,
+        timeout_seconds=_bounded_float("BAILIAN_TIMEOUT_SECONDS", default=20.0, minimum=1.0, maximum=60.0),
+        max_retries=_bounded_int("BAILIAN_MAX_RETRIES", default=1, minimum=0, maximum=2),
+        candidate_k=_bounded_int("RAG_CANDIDATE_K", default=20, minimum=3, maximum=100),
+    )
+
+
+def bailian_rag_status() -> tuple[bool, str]:
+    """返回不包含密钥的云端检索配置状态。"""
+    try:
+        settings = get_bailian_rag_settings()
+    except RuntimeError as error:
+        return False, str(error)
+    if settings is None:
+        return False, "未配置百炼，当前使用本地 TF-IDF。"
+    return True, "百炼配置已加载；首次知识问答才会发起网络请求。"
+
+
+def _normalize_api_host(value: str) -> str:
+    candidate = value if "://" in value else f"https://{value}"
+    parsed = urlsplit(candidate)
+    if not _is_allowed_bailian_url(parsed):
+        raise RuntimeError("BAILIAN_API_HOST 必须是有效的 HTTPS 地址。")
+    return f"https://{parsed.hostname}"
+
+
+def _require_https_url(name: str, value: str) -> str:
+    parsed = urlsplit(value)
+    if not _is_allowed_bailian_url(parsed):
+        raise RuntimeError(f"{name} 必须是阿里云官方 aliyuncs.com 域名的完整 HTTPS 地址。")
+    return value.rstrip("/")
+
+
+def _is_allowed_bailian_url(parsed: object) -> bool:
+    scheme = getattr(parsed, "scheme", "")
+    hostname = getattr(parsed, "hostname", None)
+    username = getattr(parsed, "username", None)
+    password = getattr(parsed, "password", None)
+    return (
+        scheme == "https"
+        and isinstance(hostname, str)
+        and (hostname == "aliyuncs.com" or hostname.endswith(".aliyuncs.com"))
+        and username is None
+        and password is None
+    )
+
+
+def _bounded_int(name: str, *, default: int, minimum: int, maximum: int) -> int:
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise RuntimeError(f"{name} 必须是整数。") from error
+    if not minimum <= value <= maximum:
+        raise RuntimeError(f"{name} 必须在 {minimum} 到 {maximum} 之间。")
+    return value
+
+
+def _bounded_float(name: str, *, default: float, minimum: float, maximum: float) -> float:
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        value = float(raw)
+    except ValueError as error:
+        raise RuntimeError(f"{name} 必须是数字。") from error
+    if not minimum <= value <= maximum:
+        raise RuntimeError(f"{name} 必须在 {minimum} 到 {maximum} 之间。")
+    return value
+
+
+def _is_placeholder(value: str) -> bool:
+    normalized = value.lower()
+    return not value or any(marker in normalized for marker in ("replace_with", "your_key", "sk-xxx", "示例"))

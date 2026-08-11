@@ -7,7 +7,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from app.retrieval import TfidfRetriever, split_text
+from app.bailian import build_retriever
+from app.retrieval import Retriever, split_text
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class DocumentStore:
         self.index_path = data_dir / "documents.json"
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         self.documents = self._load_index()
+        self._retriever_cache: Retriever | None = None
 
     def add(self, filename: str, content: bytes) -> StoredDocument:
         safe_name = Path(filename).name
@@ -43,12 +45,15 @@ class DocumentStore:
         (self.upload_dir / f"{document.id}.txt").write_text(text, encoding="utf-8")
         self.documents.append(document)
         self._save_index()
+        self._retriever_cache = None
         return document
 
     def list(self) -> list[StoredDocument]:
         return list(self.documents)
 
-    def retriever(self) -> TfidfRetriever:
+    def retriever(self) -> Retriever:
+        if self._retriever_cache is not None:
+            return self._retriever_cache
         all_chunks: list[str] = []
         sources: list[str] = []
         for document in self.documents:
@@ -60,7 +65,12 @@ class DocumentStore:
             sources.extend([document.filename] * len(chunks))
         if not all_chunks:
             raise ValueError("还没有已上传的文档，请先调用 POST /documents")
-        return TfidfRetriever(all_chunks, sources=sources)
+        self._retriever_cache = build_retriever(
+            all_chunks,
+            sources,
+            cache_path=self.data_dir / ".cache" / "bailian_embeddings.json",
+        )
+        return self._retriever_cache
 
     def _load_index(self) -> list[StoredDocument]:
         if not self.index_path.exists():
