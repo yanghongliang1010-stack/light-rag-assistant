@@ -8,6 +8,10 @@ class RetrievalTests(unittest.TestCase):
         chunks = split_text("第一句介绍检索。第二句介绍向量。第三句介绍来源。", chunk_size=12)
         self.assertGreaterEqual(len(chunks), 2)
 
+    def test_split_text_hard_splits_long_text_without_punctuation(self) -> None:
+        chunks = split_text("检" * 25, chunk_size=10)
+        self.assertEqual([len(chunk) for chunk in chunks], [10, 10, 5])
+
     def test_search_returns_requested_number_of_results(self) -> None:
         retriever = TfidfRetriever(["苹果适合做派。", "向量检索会找相关资料。", "FastAPI 可以做接口。"])
         results = retriever.search("如何检索资料？", top_k=2)

@@ -1,11 +1,25 @@
 import unittest
-from unittest.mock import patch
+import ssl
+from unittest.mock import MagicMock, patch
 
-from app.chat import Answer, answer_question
+from app.chat import Answer, _post_json, answer_question
 from app.retrieval import SearchResult, TfidfRetriever
 
 
 class ChatTests(unittest.TestCase):
+    def test_cloud_generation_uses_verified_https_context(self) -> None:
+        response = MagicMock()
+        response.read.return_value = b'{"choices": []}'
+        response.__enter__.return_value = response
+
+        with patch("app.chat.urlopen", return_value=response) as request:
+            result = _post_json("https://example.test/v1/chat/completions", "test-key", {"model": "test"})
+
+        context = request.call_args.kwargs["context"]
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(result, {"choices": []})
+
     def test_answer_contains_model_text_and_retrieval_sources(self) -> None:
         retriever = TfidfRetriever(["RAG 先检索资料。", "FastAPI 提供接口。"])
         settings = {

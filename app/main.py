@@ -17,12 +17,13 @@ from app.schemas import (
     SourceResponse,
 )
 from app.service import EcommerceAssistant
+from app.settings import bailian_rag_status
 
 
 app = FastAPI(
     title="NES-AI 电商智能问答 Core",
-    description="2026 年整理的独立开源演示版：意图路由、只读工具、会话记忆和轻量 RAG。",
-    version="1.0.0",
+    description="2026 年整理的独立开源演示版：意图路由、只读工具、会话记忆和可降级 RAG。",
+    version="1.1.0",
 )
 store = DocumentStore(Path("data"))
 commerce_store = CommerceStore(Path("data"))
@@ -33,7 +34,15 @@ assistant = EcommerceAssistant(store, commerce_store, conversation_memory)
 @app.get("/health", response_model=HealthResponse, summary="健康检查（兼容入口）")
 @app.get("/api/v1/health", response_model=HealthResponse, summary="健康检查")
 def health() -> HealthResponse:
-    return HealthResponse(status="ok", service="nes-ai-qa-core", version="1.0.0", llm_required=False)
+    configured, rag_status = bailian_rag_status()
+    return HealthResponse(
+        status="ok",
+        service="nes-ai-qa-core",
+        version="1.1.0",
+        llm_required=False,
+        cloud_rag_configured=configured,
+        cloud_rag_status=rag_status,
+    )
 
 
 @app.post(
@@ -86,6 +95,9 @@ def chat(request: ChatRequest) -> ChatResponse:
         answer_mode=result.answer_mode,
         needs_human_confirmation=result.needs_human_confirmation,
         memory_facts=result.memory_facts or {},
+        retrieval_mode=result.retrieval_mode,
+        rerank_applied=result.rerank_applied,
+        degraded_reason=result.degraded_reason,
     )
 
 

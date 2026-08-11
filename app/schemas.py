@@ -33,6 +33,9 @@ class ChatResponse(BaseModel):
     answer_mode: str = "local_tool"
     needs_human_confirmation: bool = False
     memory_facts: dict[str, str] = Field(default_factory=dict)
+    retrieval_mode: str = "not_applicable"
+    rerank_applied: bool = False
+    degraded_reason: str | None = None
 
 
 class ProductResponse(BaseModel):
@@ -58,3 +61,5 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     llm_required: bool
+    cloud_rag_configured: bool = False
+    cloud_rag_status: str = ""

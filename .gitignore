@@ -1,6 +1,10 @@
 .venv/
 .env
+.env.*
+!.env.example
 __pycache__/
 *.py[cod]
 data/uploads/
 data/documents.json
+data/.cache/
+benchmarks/.cache/

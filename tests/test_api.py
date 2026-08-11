@@ -1,4 +1,7 @@
+import os
 import unittest
+
+os.environ["RAG_PROVIDER"] = "local"
 
 from fastapi import HTTPException
 

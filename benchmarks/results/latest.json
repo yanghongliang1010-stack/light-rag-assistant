@@ -3,17 +3,17 @@
   "disclaimer": "固定本地样本，不代表生产准确率、用户满意度、并发能力、云端模型质量或 SLA。",
   "retrieval": {
     "case_count": 20,
-    "top1_accuracy": 1.0,
-    "top3_hit_rate": 1.0,
+    "source_hit_at_1": 1.0,
+    "source_hit_at_3": 1.0,
     "mrr_at_3": 1.0,
     "latency_ms": {
-      "mean": 0.3278,
-      "p95": 0.8164
+      "mean": 0.3642,
+      "p95": 0.5521
     }
   },
   "intent_routing": {
     "case_count": 25,
-    "accuracy": 1.0
+    "fixed_case_accuracy": 1.0
   },
   "context_text_simulation": {
     "turn_count": 30,
