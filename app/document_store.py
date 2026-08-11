@@ -30,7 +30,7 @@ class DocumentStore:
     def add(self, filename: str, content: bytes) -> StoredDocument:
         safe_name = Path(filename).name
         if not safe_name.lower().endswith(".txt"):
-            raise ValueError("第 3 阶段暂时只支持 .txt 文件")
+            raise ValueError("当前演示版只支持 .txt 文件")
         try:
             text = content.decode("utf-8")
         except UnicodeDecodeError as error:

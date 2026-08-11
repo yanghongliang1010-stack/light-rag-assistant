@@ -1,0 +1,18 @@
+[
+  {
+    "order_id": "ORD-10001",
+    "product_id": "P1001",
+    "product_name": "轻羽降噪耳机",
+    "amount": 399.0,
+    "status": "运输中",
+    "logistics": "已到达杭州转运中心（模拟数据）"
+  },
+  {
+    "order_id": "ORD-10002",
+    "product_id": "P1003",
+    "product_name": "星轨机械键盘",
+    "amount": 529.0,
+    "status": "已签收",
+    "logistics": "2026-08-08 已签收（模拟数据）"
+  }
+]

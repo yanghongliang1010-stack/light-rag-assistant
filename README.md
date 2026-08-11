@@ -1,166 +1,187 @@
-# 轻量知识库问答与工具调用助手
+# NES-AI QA Core
 
-一个面向初学者的本地知识库问答项目：上传 TXT 文档后，程序会切分文本、检索相关内容，再将资料交给云端模型生成回答，并返回参考来源。
+一个可在低配置 Mac 上运行的电商智能问答演示：用 FastAPI 提供接口，将问题路由到知识库、商品、订单、文档或人工确认流程，并以 `session_id` 隔离会话状态。
 
-项目刻意保持轻量：不用 Docker、不运行本地大模型，也不做复杂前端或多 Agent。
+> **来源说明：** 本仓库是 2026 年根据 NES-AI 前置问答阶段的能力边界重新整理的独立开源演示版。它不是 2025 年的原始生产代码仓库，也不以 Git 提交时间证明 2025 年项目历史。仓库只证明当前公开代码可运行、可测试的能力。
 
-> 想看逐步操作、接口示例和故障排查？请阅读[零基础详细使用说明](docs/使用说明.md)。
+无需 Docker，无需本地大模型；没有 API Key 也能完成全部本地演示。
 
-## 能做什么
+## 已实现能力
 
-- 上传 UTF-8 编码的 TXT 文档并保存到本地。
-- 将文档切成小段，用 TF-IDF 文本向量和余弦相似度检索相关内容。
-- 调用兼容 Chat Completions 的云端模型，根据检索资料回答问题。
-- 返回回答使用的文本来源。
-- 提供两个基础工具调用：查看已上传文档、按关键词搜索文档。
-- 提供 FastAPI 自动接口页面，便于演示和测试。
+| 场景 | 实现方式 | 数据边界 |
+| --- | --- | --- |
+| 知识问答 | TXT 切分、TF-IDF 检索、来源返回 | 无 Key 时只摘录检索原文；有 Key 时可选云端生成 |
+| 商品查询 | 规则路由 + 本地只读商品工具 | `data/products.json` 模拟数据 |
+| 订单查询 | 订单号识别 + 本地只读订单工具 | `data/orders.json` 模拟数据，不按姓名或手机号查询 |
+| 文档管理 | 上传、列表、关键词搜索 | UTF-8 TXT，本地文件与 JSON 索引 |
+| 人工确认 | 退款、退货、取消、改地址等高风险动作拦截 | 只提示人工核验，绝不修改订单或资金状态 |
+| 会话状态 | `session_id` 隔离并保留最近 8 轮记录；仅商品/订单关键事实用于指代 | 历史轮次不送入回答链；进程重启后清空 |
+| 指代消解 | 将“这个订单”“它的库存”等补全为最近实体编号 | 简单规则，不是通用语义指代模型 |
 
-## 架构
+## 明确未实现
+
+本仓库没有实现 Milvus、Java/Spring Boot、RocketMQ、多 Agent 协作、LoRA 微调、真实支付/订单写入、RBAC、多租户、生产级监控或生产 SLA。这些能力不能从本演示仓库推断出来。
+
+## 请求流程
 
 ```mermaid
 flowchart LR
-    U[用户] --> API[FastAPI 接口]
-    API --> DS[本地文档库]
-    DS --> SP[文本切分]
-    SP --> R[TF-IDF 检索器]
-    API --> T[工具选择器]
-    T -->|列出文档 / 搜索关键词| DS
-    R --> C[云端模型 API]
-    C --> A[回答 + 来源]
+    U[用户问题 + session_id] --> M[会话事实与简单指代消解]
+    M --> R{可解释意图路由}
+    R -->|knowledge_qa| K[TXT 切分 + TF-IDF 检索]
+    R -->|product_query| P[只读商品工具]
+    R -->|order_query| O[只读订单工具]
+    R -->|document_management| D[文档列表/搜索/上传说明]
+    R -->|human_confirmation| H[高风险动作拦截]
+    K --> F{已配置 API Key?}
+    F -->|否| E[检索原文 + 来源]
+    F -->|是| L[兼容 Chat Completions 的云端模型]
+    P --> A[结构化回答]
+    O --> A
+    D --> A
+    H --> A
+    E --> A
+    L --> A
 ```
 
-## 问答流程
+详细演进边界见 [`docs/ARCHITECTURE_EVOLUTION.md`](docs/ARCHITECTURE_EVOLUTION.md)。
 
-```mermaid
-sequenceDiagram
-    participant U as 用户
-    participant API as FastAPI
-    participant R as 检索器
-    participant L as 云端模型
+## 3 分钟启动
 
-    U->>API: 提交问题
-    API->>API: 判断是否适合调用工具
-    alt 询问文档列表或关键词搜索
-        API-->>U: 返回真实工具结果
-    else 普通知识库问题
-        API->>R: 找出最相关的三段文本
-        R-->>API: 文本段与来源
-        API->>L: 问题 + 文本段
-        L-->>API: 基于资料的回答
-        API-->>U: 回答 + 参考来源
-    end
-```
-
-## 演示
-
-### 自动接口页面
-
-![Swagger 接口总览](screenshots/01-swagger-home.png)
-
-### 上传文档
-
-![上传 TXT 后的成功结果](screenshots/02-upload-document.png)
-
-### 工具调用结果
-
-![列出文档工具的返回结果](screenshots/03-tool-or-chat-result.png)
-
-## 本地启动
-
-### 1. 进入项目目录
-
-```bash
-cd /Users/yanghongliang/Documents/Codex/2026-08-08/ai-llm-ai-agent-18-25k/light-rag-assistant
-```
-
-### 2. 安装依赖
-
-首次使用时创建虚拟环境并安装依赖：
+需要 Python 3.10 或更高版本。下面的方式适合 Intel Mac，无需安装 Docker。
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --port 8010
 ```
 
-### 3. 启动接口服务
-
-```bash
-.venv/bin/uvicorn app.main:app --reload --port 8010
-```
-
-在浏览器打开 `http://127.0.0.1:8010/docs`。本项目使用 8010 端口，因为这台电脑的 8000 端口已被其他本地服务占用。
-
-### 4. 在接口页面中测试
-
-1. 使用 `POST /documents` 上传 `data/rag_intro.txt`。
-2. 使用 `GET /documents` 查看已上传的文件。
-3. 使用 `POST /chat` 提问：
-
-```json
-{
-  "question": "我上传了哪些文档？"
-}
-```
-
-返回中的 `tool_name: "list_documents"` 表示系统实际调用了本地工具。
-
-## 配置云端模型（可选）
-
-没有配置 API Key 时，文档上传、列表和工具调用仍可使用；普通问答会提示缺少模型配置。
-
-如需让云端模型生成回答：
-
-1. 复制 `.env.example` 为 `.env`。
-2. 按所选服务商的官方文档填写 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`。
-3. 不要把 `.env`、真实 API Key 或私人文档提交到 GitHub。
-
-配置完成后，也可以运行终端演示：
-
-```bash
-.venv/bin/python chat_demo.py
-```
-
-## 技术选型
-
-| 用途 | 技术 | 选择原因 |
-| --- | --- | --- |
-| 编程语言 | Python 3 | 适合初学者，AI 应用生态完善。 |
-| Web 接口 | FastAPI | 自动生成可测试的 Swagger 页面。 |
-| 文本检索 | TF-IDF + 余弦相似度 | 无额外模型下载，能清楚展示文本向量检索原理。 |
-| 文档存储 | 本地文件 + JSON 索引 | 不需要数据库或 Docker，适合小型练习项目。 |
-| 云端回答 | 兼容 Chat Completions 的 API | 不在本机运行大模型，降低电脑配置要求。 |
-| 自动检查 | Python `unittest` | 零额外测试依赖，覆盖切分、上传、来源和工具调用。 |
-
-## 项目结构
+浏览器打开：
 
 ```text
-light-rag-assistant/
-├── app/
-│   ├── main.py            # FastAPI 入口
-│   ├── retrieval.py       # 文本切分与检索
-│   ├── document_store.py  # 本地文档保存与读取
-│   ├── chat.py            # 云端模型问答
-│   ├── tools.py           # 列表与关键词搜索工具
-│   └── schemas.py         # 接口输入和输出格式
-├── data/                  # 练习文档与本地上传数据
-├── screenshots/           # README 演示截图
-├── tests/                 # 自动检查
-├── .env.example           # 配置模板，不含真实密钥
-├── requirements.txt
-└── README.md
+http://127.0.0.1:8010/docs
 ```
 
-## 运行自动检查
+健康检查：
+
+```bash
+curl http://127.0.0.1:8010/api/v1/health
+```
+
+返回 `llm_required: false` 表示没有 API Key 也能演示。
+
+## 最短演示路径
+
+先在 Swagger 使用 `POST /api/v1/documents` 上传 `data/ecommerce_faq.txt`，再依次调用 `POST /api/v1/chat`。
+
+### 1. 商品查询与追问
+
+```json
+{"session_id":"interview-demo","question":"轻羽降噪耳机多少钱？"}
+```
+
+```json
+{"session_id":"interview-demo","question":"它的库存还有多少？"}
+```
+
+第二次回答的 `resolved_question` 会补入 `P1001`，说明同一会话读到了商品关键事实。
+
+### 2. 订单查询与风险拦截
+
+```json
+{"session_id":"interview-demo","question":"订单 ORD-10001 的物流到哪里了？"}
+```
+
+```json
+{"session_id":"interview-demo","question":"这个订单可以退款吗？"}
+```
+
+退款请求会返回 `intent: human_confirmation`、`needs_human_confirmation: true`，且代码没有订单写接口。
+
+### 3. 无 Key 知识问答
+
+```json
+{"session_id":"interview-demo","question":"答案为什么必须返回来源？"}
+```
+
+没有配置模型时，`answer_mode` 为 `retrieval_fallback`，回答只展示正相关本地原文和来源，不伪造模型生成能力。
+
+也可以直接运行终端演示：
+
+```bash
+.venv/bin/python ecommerce_demo.py
+```
+
+## API
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/v1/health` | 健康检查 |
+| POST | `/api/v1/chat` | 意图路由、问答和工具调用 |
+| POST | `/api/v1/documents` | 上传 UTF-8 TXT |
+| GET | `/api/v1/documents` | 查看文档 |
+| GET | `/api/v1/products` | 关键词查询模拟商品 |
+| GET | `/api/v1/products/{product_id}` | 按编号查询模拟商品 |
+| GET | `/api/v1/orders/{order_id}` | 按编号查询模拟订单 |
+
+旧版 `/health`、`/chat`、`/documents` 路径仍保留兼容。
+
+## 自动检查与受控基准
+
+运行自动检查：
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-当前有 8 项自动检查，覆盖：文本切分、检索、文档上传和列表、问答来源字段、两个工具调用。
+当前 53 项 `unittest` 覆盖路由优先级、商品/订单只读查询、会话隔离、关键事实、指代消解、无 Key 兜底、文档检索、来源字段和版本化接口。
 
-## 已知限制
+运行本地基准：
 
-- 当前仅支持 UTF-8 编码的 TXT 文件；PDF 和 Markdown 尚未实现。
-- 检索使用基础 TF-IDF，不等同于生产环境常用的语义向量模型。
-- 普通问答需要用户自行配置云端模型 API；项目不保存任何 API Key。
-- 仅适合个人学习和小型本地知识库，不替代企业级权限、审计、多租户或高可用系统。
+```bash
+.venv/bin/python benchmarks/run_benchmark.py
+```
+
+最新固定样本结果见 [`benchmarks/results/latest.json`](benchmarks/results/latest.json)。该脚本使用 20 条检索问题和 25 条规则路由问题；这些数字只用于本地回归，不代表生产回答准确率、真实用户满意度、云端模型质量、并发能力或 SLA。30 轮 Token 对比也是模拟文本量，不是实际 API 账单。
+
+## 可选云端模型
+
+不配置模型时项目自动使用检索式兜底。若要演示生成式回答：
+
+```bash
+cp .env.example .env
+```
+
+根据服务商官方文档填写 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 后重启服务。真实 Key 只放在本机 `.env`，不要提交到 GitHub。
+
+## 项目结构
+
+```text
+app/
+├── main.py          # /api/v1 接口与旧路径兼容
+├── service.py       # 路由后的业务编排
+├── routing.py       # 五类可解释意图路由
+├── commerce.py      # 商品和订单只读数据适配器
+├── memory.py        # 会话隔离、关键事实、简单指代消解
+├── chat.py          # 云端模型调用与无 Key 检索兜底
+├── retrieval.py     # 轻量 TF-IDF 检索
+├── document_store.py
+├── tools.py
+└── schemas.py
+data/
+├── products.json
+├── orders.json
+└── ecommerce_faq.txt
+benchmarks/          # 固定本地回归口径
+docs/                # 使用说明与架构演进边界
+tests/               # unittest 自动检查
+ecommerce_demo.py    # 无 Key 多轮演示
+```
+
+## 为什么它是 NES-AI 的“前置演示”
+
+这个项目聚焦一个可讲清楚的最小闭环：识别问题、选择知识或业务数据、保留来源、隔离会话、高风险操作转人工。NES-AI 后续平台化可以继续引入工作流、多 Agent、持久化、权限、多租户和更完整的评测，但那些能力应由 NES-AI 主仓库自身的代码与测试证明，而不是写进本仓库的完成清单。
+
+## License
+
+[MIT](LICENSE)

@@ -1,4 +1,4 @@
-"""第 2 阶段：将检索资料交给兼容 Chat Completions 的云端模型。"""
+"""知识检索后的无 Key 兜底与可选云端模型回答。"""
 
 from __future__ import annotations
 
@@ -17,12 +17,16 @@ class Answer:
 
     text: str
     sources: list[SearchResult]
+    mode: str = "cloud_llm"
 
 
 def answer_question(question: str, retriever: TfidfRetriever, top_k: int = 3) -> Answer:
-    """检索资料后调用云端模型；模型只能依据给出的资料回答。"""
+    """优先调用已配置云端模型；未配置时返回可追溯的检索式回答。"""
     sources = retriever.search(question, top_k=top_k)
-    settings = get_llm_settings()
+    try:
+        settings = get_llm_settings()
+    except RuntimeError:
+        return _retrieval_fallback(sources)
     body = {
         "model": settings["LLM_MODEL"],
         "temperature": 0.2,
@@ -39,7 +43,20 @@ def answer_question(question: str, retriever: TfidfRetriever, top_k: int = 3) ->
         text = response["choices"][0]["message"]["content"].strip()
     except (KeyError, IndexError, AttributeError) as error:
         raise RuntimeError("云端模型返回的格式无法识别。") from error
-    return Answer(text=text, sources=sources)
+    return Answer(text=text, sources=sources, mode="cloud_llm")
+
+
+def _retrieval_fallback(sources: list[SearchResult]) -> Answer:
+    """不伪造模型能力：仅摘录有正相关分数的本地原文，并明确模式。"""
+    matched = [source for source in sources if source.score > 0][:2]
+    if not matched:
+        return Answer(text="本地资料中没有足够信息。", sources=[], mode="retrieval_fallback")
+    excerpts = "\n".join(f"- {item.text}" for item in matched)
+    return Answer(
+        text=f"当前未配置云端模型，以下是本地检索到的相关原文：\n{excerpts}",
+        sources=matched,
+        mode="retrieval_fallback",
+    )
 
 
 def _build_user_message(question: str, sources: list[SearchResult]) -> str:
