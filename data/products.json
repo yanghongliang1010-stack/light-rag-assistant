@@ -1,0 +1,26 @@
+[
+  {
+    "product_id": "P1001",
+    "name": "轻羽降噪耳机",
+    "price": 399.0,
+    "stock": 28,
+    "status": "在售",
+    "description": "支持主动降噪和双设备连接，演示数据。"
+  },
+  {
+    "product_id": "P1002",
+    "name": "云朵保温杯",
+    "price": 89.0,
+    "stock": 0,
+    "status": "暂时缺货",
+    "description": "容量 500ml，演示数据。"
+  },
+  {
+    "product_id": "P1003",
+    "name": "星轨机械键盘",
+    "price": 529.0,
+    "stock": 12,
+    "status": "在售",
+    "description": "87 键热插拔机械键盘，演示数据。"
+  }
+]
