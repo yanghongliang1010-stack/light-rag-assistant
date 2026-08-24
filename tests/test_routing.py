@@ -23,6 +23,11 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(decision.intent, Intent.UNAVAILABLE)
         self.assertEqual(decision.reason_code, "MISSING_INVENTORY_SNAPSHOT")
 
+    def test_external_catalog_product_inventory_routes_to_product_query(self) -> None:
+        decision = route_question("DUMMY-7 商品库存多少？")
+        self.assertEqual(decision.intent, Intent.PRODUCT_QUERY)
+        self.assertEqual(decision.reason_code, "EXTERNAL_CATALOG_PRODUCT_QUERY")
+
     def test_order_number_routes_to_order_query(self) -> None:
         self.assertEqual(route_question("查询 ORD-10001").intent, Intent.ORDER_QUERY)
 

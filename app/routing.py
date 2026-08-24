@@ -60,6 +60,7 @@ PRODUCT_WORDS = (
 )
 KNOWLEDGE_POLICY_PHRASES = ("多久发货", "什么时候发货", "发货规则", "七天无理由")
 INVENTORY_WORDS = ("库存", "有货", "缺货")
+EXTERNAL_CATALOG_PRODUCT_PATTERN = re.compile(r"\bdummy-\d+\b", re.IGNORECASE)
 REFUND_FACT_WORDS = ("退款率", "退款金额", "退款额", "退款订单")
 REALTIME_WORDS = ("实时", "实时数据")
 AFTERSALES_RULE_WORDS = ("售后规则", "售后政策", "售后流程")
@@ -115,6 +116,15 @@ def route_question(question: str) -> RouteDecision:
     if any(word in normalized for word in DOCUMENT_WORDS):
         return RouteDecision(
             Intent.DOCUMENT_MANAGEMENT, 0.96, "命中文档或知识库管理关键词", "DOCUMENT_MANAGEMENT"
+        )
+    if any(
+        word in normalized for word in INVENTORY_WORDS
+    ) and EXTERNAL_CATALOG_PRODUCT_PATTERN.search(normalized):
+        return RouteDecision(
+            Intent.PRODUCT_QUERY,
+            0.95,
+            "命中外部商品目录编号与商品库存查询",
+            "EXTERNAL_CATALOG_PRODUCT_QUERY",
         )
     if any(word in normalized for word in INVENTORY_WORDS):
         return RouteDecision(
