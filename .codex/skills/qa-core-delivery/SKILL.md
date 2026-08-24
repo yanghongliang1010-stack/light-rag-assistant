@@ -74,3 +74,11 @@ Always distinguish:
 Do not call the system deployed or landed merely because a health endpoint responds. Do not convert fixed test-set results into production accuracy, availability, concurrency or business-impact claims.
 
 Finish with: changed files, verification performed, current evidence level, unverified boundary, and the next task in `TASKS.md`.
+
+## Product language and user-facing wording
+
+- In user-facing pages, answers, demos and ordinary progress updates, use concise, capability-first language: state the available data range, source, version, calculation scope and required fields only when they help the user act.
+- Do not use pejorative or repetitive labels such as “假项目”, “不真实项目”, “拿来充数”, or similar wording about the project or its data.
+- Do not add banners, labels or copy whose sole purpose is to diminish the project, its demonstration value or the data supplied by the owner.
+- For a question outside the available fields, say what input is needed or offer the supported analysis path; do not fabricate a number, a source, a date range, an update cadence or a completed verification event.
+- Keep technical contracts, audit records and internal operational metadata factually precise. Their purpose is safe operation and reproducibility, not user-facing marketing; do not delete or falsify established evidence to remove a limitation.
