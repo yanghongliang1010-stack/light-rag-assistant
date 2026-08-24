@@ -148,6 +148,19 @@ class ImportAdmissionTests(unittest.TestCase):
                 ),
                 "IMPORT_DATE_RANGE_REJECTED",
             ),
+            (
+                replace(baseline, batch_type="DAILY_PARTITION_SNAPSHOT"),
+                "DAILY_SNAPSHOT_METADATA_REJECTED",
+            ),
+            (
+                replace(
+                    baseline,
+                    batch_type="DAILY_PARTITION_SNAPSHOT",
+                    business_date_start=date(2026, 1, 14),
+                    business_date_end=date(2026, 1, 15),
+                ),
+                "DAILY_SNAPSHOT_METADATA_REJECTED",
+            ),
         )
 
         for submission, error_code in cases:
@@ -165,6 +178,21 @@ class ImportAdmissionTests(unittest.TestCase):
                 submission=baseline,
                 staged_files=[],
             )
+
+    def test_daily_partition_snapshot_with_one_complete_date_is_admitted(self) -> None:
+        business_date = date(2026, 1, 14)
+        result = ImportAdmissionService(self.engine, RecordingDispatcher(self.engine)).admit(
+            submitted_by_user_id=SYNTHETIC_USER_ID,
+            submission=replace(
+                self._submission(),
+                batch_type="DAILY_PARTITION_SNAPSHOT",
+                business_date_start=business_date,
+                business_date_end=business_date,
+                complete_snapshot=True,
+            ),
+            staged_files=[self._file("ORDER_DETAIL", "f" * 64)],
+        )
+        self.assertEqual(result.state, "pending")
 
     def test_private_staging_rejects_unsafe_client_filenames_without_creating_files(self) -> None:
         storage = PrivateImportStorage(Path(self.temp_dir.name) / "private-inputs")

@@ -423,7 +423,7 @@ class IngestionWorker:
     def _read_and_validate(
         self, batch: dict[str, object], files: list[dict[str, object]]
     ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-        if batch["batch_type"] != "HISTORICAL_FULL":
+        if batch["batch_type"] not in {"HISTORICAL_FULL", "DAILY_PARTITION_SNAPSHOT"}:
             raise IngestionError("BATCH_TYPE_NOT_ALLOWED")
         schema_version = str(batch["schema_version"])
         if schema_version not in {PUBLIC_SYNTHETIC_SCHEMA_VERSION, DATACO_PROCESSED_SCHEMA_VERSION}:
@@ -453,6 +453,15 @@ class IngestionWorker:
             raise IngestionError("DUPLICATE_ORDER_DETAIL_ID")
         if any(str(item["source_product_id"]) not in set(product_ids) for item in mapped_orders):
             raise IngestionError("UNKNOWN_PRODUCT_ID")
+        if batch["batch_type"] == "DAILY_PARTITION_SNAPSHOT":
+            expected_date = batch["business_date_start"]
+            if (
+                not batch["complete_snapshot"]
+                or expected_date is None
+                or batch["business_date_end"] != expected_date
+                or any(item["business_date"] != expected_date for item in mapped_orders)
+            ):
+                raise IngestionError("DAILY_SNAPSHOT_DATE_SCOPE_INVALID")
         return mapped_products, mapped_orders
 
     def _read_csv(self, file_record: dict[str, object]) -> list[dict[str, str]]:

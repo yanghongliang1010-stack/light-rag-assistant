@@ -339,7 +339,7 @@ def _validate_submission(
 ) -> None:
     if not 1 <= len(staged_files) <= MAX_IMPORT_FILES:
         raise ImportAdmissionError("UPLOAD_FILE_COUNT_REJECTED")
-    if submission.batch_type != "HISTORICAL_FULL":
+    if submission.batch_type not in {"HISTORICAL_FULL", "DAILY_PARTITION_SNAPSHOT"}:
         raise ImportAdmissionError("BATCH_TYPE_NOT_ALLOWED")
     if submission.session_mode != "NO_SESSION":
         raise ImportAdmissionError("SESSION_MODE_NOT_ALLOWED")
@@ -354,6 +354,14 @@ def _validate_submission(
     if submission.business_date_start and submission.business_date_end:
         if submission.business_date_end < submission.business_date_start:
             raise ImportAdmissionError("IMPORT_DATE_RANGE_REJECTED")
+    if submission.batch_type == "DAILY_PARTITION_SNAPSHOT":
+        if (
+            not submission.complete_snapshot
+            or submission.business_date_start is None
+            or submission.business_date_end is None
+            or submission.business_date_start != submission.business_date_end
+        ):
+            raise ImportAdmissionError("DAILY_SNAPSHOT_METADATA_REJECTED")
 
 
 def _manifest_fingerprint(
