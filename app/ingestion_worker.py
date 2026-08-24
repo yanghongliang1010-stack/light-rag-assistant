@@ -523,7 +523,7 @@ class IngestionWorker:
             "gross_sales_amount": gross_sales,
             "discount_amount": discount,
             "recorded_sales_amount": recorded_sales,
-            "recorded_profit_amount": _money(row, "recorded_profit_amount"),
+            "recorded_profit_amount": _money(row, "recorded_profit_amount", allow_negative=True),
         }
 
     @staticmethod
@@ -565,7 +565,7 @@ class IngestionWorker:
             "gross_sales_amount": gross_sales,
             "discount_amount": discount,
             "recorded_sales_amount": recorded_sales,
-            "recorded_profit_amount": _money(row, "订单利润"),
+            "recorded_profit_amount": _money(row, "订单利润", allow_negative=True),
         }
 
     def _stage_candidate(
@@ -970,12 +970,12 @@ def _integer(row: dict[str, str], key: str) -> int:
     return value
 
 
-def _money(row: dict[str, str], key: str) -> Decimal:
+def _money(row: dict[str, str], key: str, *, allow_negative: bool = False) -> Decimal:
     try:
         value = Decimal(_required(row, key))
     except (InvalidOperation, ValueError) as error:
         raise IngestionError("MONEY_FIELD_INVALID") from error
-    if value < 0:
+    if not value.is_finite() or (value < 0 and not allow_negative):
         raise IngestionError("MONEY_FIELD_INVALID")
     return value
 

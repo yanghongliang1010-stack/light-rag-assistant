@@ -67,7 +67,7 @@
           <section class="card page-card"><p class="eyebrow">数据导入</p><h2>提交历史全量批次</h2><p>仅在完成受控 Pilot 配置并登录后接收文件。系统先登记批次，再由异步任务校验、处理和发布；未完成或失败的批次不会进入问答。</p><form id="import-form" novalidate>
             <div class="import-grid">
               <label for="import-source-system">来源系统<input id="import-source-system" name="source_system" maxlength="64" required value="dataco_v1" autocomplete="off" /></label>
-              <label for="import-source-export-id">来源导出编号<input id="import-source-export-id" name="source_export_id" maxlength="128" required value="dataco-v1-processed-initial" autocomplete="off" /></label>
+              <label for="import-source-export-id">来源导出编号<input id="import-source-export-id" name="source_export_id" maxlength="128" required value="dataco-v1-processed-initial-r2" autocomplete="off" /></label>
               <label for="import-schema-version">导入格式版本<input id="import-schema-version" name="schema_version" maxlength="64" required value="dataco-v1-processed" autocomplete="off" /></label>
               <label for="import-authorization-scope">授权登记编号<input id="import-authorization-scope" name="authorization_scope_ref" maxlength="128" required value="dataco-local-learning-only" autocomplete="off" /></label>
               <label for="import-date-start">业务日期开始<input id="import-date-start" name="business_date_start" type="date" value="2015-01-01" /></label>

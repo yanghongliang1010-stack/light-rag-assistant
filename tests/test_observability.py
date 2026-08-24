@@ -68,7 +68,8 @@ class ObservabilityTests(unittest.TestCase):
             ) as client:
                 return await client.post("/api/v1/chat", json={"question": ""})
 
-        response = asyncio.run(send_request())
+        with patch("app.main.auth_service", None):
+            response = asyncio.run(send_request())
         self.assertEqual(response.status_code, 422)
         body = response.json()
         self.assertEqual(body["detail"], "请求参数不符合要求，请检查后重试。")

@@ -362,7 +362,7 @@ class IngestionWorkerTests(unittest.TestCase):
                 "销售额": "24.68",
                 "明细折扣额": "0.01",
                 "明细总额": "24.67",
-                "订单利润": "5.00",
+                "订单利润": "-5.1234",
                 "订单状态": "已完成",
             }
         )
@@ -377,6 +377,7 @@ class IngestionWorkerTests(unittest.TestCase):
         self.assertEqual(mapped_order["source_order_detail_id"], "D-SYN-L001")
         self.assertEqual(mapped_order["recorded_sales_amount"].as_tuple().exponent, -2)
         self.assertTrue(mapped_order["is_formal_sales_status"])
+        self.assertEqual(str(mapped_order["recorded_profit_amount"]), "-5.1234")
         self.assertEqual(
             set(mapped_order),
             {
