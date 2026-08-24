@@ -58,7 +58,7 @@
             </div>
             <aside class="side-stack">
               <section class="card compact-card"><p class="eyebrow">数据状态</p><h2 id="data-mode">正在检查</h2><dl><div><dt>数据日期</dt><dd id="data-date">检查中</dd></div><div><dt>数据批次</dt><dd id="data-batch">检查中</dd></div><div><dt>系统降级</dt><dd id="degrade-status">检查中</dd></div></dl><p class="status-detail" id="degrade-reason">正在获取当前系统边界。</p></section>
-              <section class="card compact-card"><p class="eyebrow">开始前提示</p><p>真实数据导入、任务排队和管理员数据库仍在后续阶段实现。本页不会把演示状态伪装成正式业务结果。</p><a href="#import" class="inline-link" data-view-link="import">查看数据导入状态 →</a></section>
+              <section class="card compact-card"><p class="eyebrow">开始前提示</p><p>本机 Pilot 可受控导入已脱敏的历史全量数据。当前 DataCo 只是本地历史学习样本，不是实时店铺数据，也不会调用外部模型。</p><a href="#import" class="inline-link" data-view-link="import">提交历史全量批次 →</a></section>
             </aside>
           </div>
         </section>
@@ -66,12 +66,12 @@
         <section class="view" id="import-view" data-view-panel="import">
           <section class="card page-card"><p class="eyebrow">数据导入</p><h2>提交历史全量批次</h2><p>仅在完成受控 Pilot 配置并登录后接收文件。系统先登记批次，再由异步任务校验、处理和发布；未完成或失败的批次不会进入问答。</p><form id="import-form" novalidate>
             <div class="import-grid">
-              <label for="import-source-system">来源系统<input id="import-source-system" name="source_system" maxlength="64" required placeholder="例如：retail-export" autocomplete="off" /></label>
-              <label for="import-source-export-id">来源导出编号<input id="import-source-export-id" name="source_export_id" maxlength="128" required placeholder="每次导出使用新的稳定编号" autocomplete="off" /></label>
-              <label for="import-schema-version">导入格式版本<input id="import-schema-version" name="schema_version" maxlength="64" required placeholder="例如：qa-core-public-example-v1" autocomplete="off" /></label>
-              <label for="import-authorization-scope">授权登记编号<input id="import-authorization-scope" name="authorization_scope_ref" maxlength="128" required placeholder="用于追溯已确认的数据用途" autocomplete="off" /></label>
-              <label for="import-date-start">业务日期开始（可选）<input id="import-date-start" name="business_date_start" type="date" /></label>
-              <label for="import-date-end">业务日期结束（可选）<input id="import-date-end" name="business_date_end" type="date" /></label>
+              <label for="import-source-system">来源系统<input id="import-source-system" name="source_system" maxlength="64" required value="dataco_v1" autocomplete="off" /></label>
+              <label for="import-source-export-id">来源导出编号<input id="import-source-export-id" name="source_export_id" maxlength="128" required value="dataco-v1-processed-initial" autocomplete="off" /></label>
+              <label for="import-schema-version">导入格式版本<input id="import-schema-version" name="schema_version" maxlength="64" required value="dataco-v1-processed" autocomplete="off" /></label>
+              <label for="import-authorization-scope">授权登记编号<input id="import-authorization-scope" name="authorization_scope_ref" maxlength="128" required value="dataco-local-learning-only" autocomplete="off" /></label>
+              <label for="import-date-start">业务日期开始<input id="import-date-start" name="business_date_start" type="date" value="2015-01-01" /></label>
+              <label for="import-date-end">业务日期结束<input id="import-date-end" name="business_date_end" type="date" value="2018-01-31" /></label>
             </div>
             <div class="import-file-grid">
               <label for="import-product-file">商品主表 <span class="required-mark">必填</span><input id="import-product-file" type="file" accept=".csv,.xlsx" required /></label>
@@ -79,7 +79,7 @@
               <label for="import-inventory-file">库存快照（可选）<input id="import-inventory-file" type="file" accept=".csv,.xlsx" /></label>
               <label for="import-after-sale-file">售后记录（可选）<input id="import-after-sale-file" type="file" accept=".csv,.xlsx" /></label>
             </div>
-            <p class="helper-text">支持 CSV 或 Excel，单文件不超过 100 MiB；不要上传姓名、手机号、地址、订单备注等第一版不需要的个人信息。</p>
+            <p class="helper-text">当前批次仅选择 DataCo 的“商品主表”和“订单明细”两个 CSV。单文件不超过 100 MiB；不要上传姓名、手机号、地址、订单备注等第一版不需要的个人信息。</p>
             <div class="form-actions"><button class="primary-button" id="submit-import" type="submit">提交并开始处理</button><span id="import-result" class="form-result" role="status"></span></div>
           </form><a class="inline-link" href="#tasks" data-view-link="tasks">查看本人导入任务状态 →</a></section>
         </section>

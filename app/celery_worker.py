@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import os
+
 from celery import Celery
 
 from app.import_admission import INGEST_QUEUE_NAME, INGEST_TASK_NAME
 from app.ingestion_worker import service_from_environment
 from app.runtime_reliability import configure_celery_reliability
+from app.settings import load_dotenv
 
-celery_app = Celery("qa_core")
+load_dotenv()
+celery_app = Celery("qa_core", broker=os.getenv("QA_CORE_REDIS_URL", "") or None)
 configure_celery_reliability(celery_app)
 
 

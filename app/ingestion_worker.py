@@ -45,6 +45,7 @@ from app.observability import correlation_context, log_event, new_correlation_id
 from app.settings import load_dotenv
 
 PUBLIC_SYNTHETIC_SCHEMA_VERSION = "qa-core-public-example-v1"
+DATACO_PROCESSED_SCHEMA_VERSION = "dataco-v1-processed"
 FORMAL_SALES_STATUSES = {"已完成", "已关闭"}
 PRODUCT_HEADERS = {
     "product_id",
@@ -66,6 +67,61 @@ ORDER_HEADERS = {
     "recorded_sales_amount",
     "recorded_profit_amount",
     "order_status",
+}
+DATACO_PRODUCT_HEADERS = {
+    "商品编号",
+    "商品名称(中文)",
+    "商品分类",
+    "商品售价",
+    "商品状态",
+    "所属部门",
+}
+DATACO_ORDER_HEADERS = {
+    "支付方式",
+    "实际发货天数",
+    "计划配送天数",
+    "单笔订单利润",
+    "客户累计消费额",
+    "配送状态",
+    "延迟发货风险",
+    "分类ID",
+    "商品分类",
+    "客户城市",
+    "客户国家",
+    "客户ID",
+    "客户类型",
+    "客户州/省",
+    "部门ID",
+    "部门名称",
+    "市场区域",
+    "收货城市",
+    "收货国家",
+    "订单客户ID",
+    "下单时间",
+    "订单ID",
+    "商品条码ID",
+    "明细折扣额",
+    "明细折扣率",
+    "订单明细ID",
+    "商品单价(原价)",
+    "明细利润率",
+    "购买数量",
+    "销售额",
+    "明细总额",
+    "订单利润",
+    "收货大区",
+    "收货州/省",
+    "订单状态",
+    "商品编号",
+    "商品分类ID",
+    "商品描述",
+    "商品图片链接",
+    "商品名称(原文)",
+    "商品售价",
+    "商品状态",
+    "发货时间",
+    "配送方式",
+    "商品名称(中文)",
 }
 FORBIDDEN_FIELD_NAMES = {
     "name",
@@ -369,7 +425,8 @@ class IngestionWorker:
     ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
         if batch["batch_type"] != "HISTORICAL_FULL":
             raise IngestionError("BATCH_TYPE_NOT_ALLOWED")
-        if batch["schema_version"] != PUBLIC_SYNTHETIC_SCHEMA_VERSION:
+        schema_version = str(batch["schema_version"])
+        if schema_version not in {PUBLIC_SYNTHETIC_SCHEMA_VERSION, DATACO_PROCESSED_SCHEMA_VERSION}:
             raise IngestionError("SCHEMA_VERSION_NOT_SUPPORTED")
         by_kind = {str(item["entity_kind"]): item for item in files}
         if set(by_kind) != {"PRODUCT_MASTER", "ORDER_DETAIL"}:
@@ -378,10 +435,16 @@ class IngestionWorker:
         orders = self._read_csv(by_kind["ORDER_DETAIL"])
         if not products or not orders:
             raise IngestionError("EMPTY_REQUIRED_FILE")
-        self._verify_headers(products, PRODUCT_HEADERS)
-        self._verify_headers(orders, ORDER_HEADERS)
-        mapped_products = [self._map_product(row) for row in products]
-        mapped_orders = [self._map_order(row) for row in orders]
+        if schema_version == PUBLIC_SYNTHETIC_SCHEMA_VERSION:
+            self._verify_headers(products, PRODUCT_HEADERS)
+            self._verify_headers(orders, ORDER_HEADERS)
+            mapped_products = [self._map_product(row) for row in products]
+            mapped_orders = [self._map_order(row) for row in orders]
+        else:
+            self._verify_headers(products, DATACO_PRODUCT_HEADERS)
+            self._verify_headers(orders, DATACO_ORDER_HEADERS)
+            mapped_products = [self._map_dataco_product(row) for row in products]
+            mapped_orders = [self._map_dataco_order(row) for row in orders]
         product_ids = [str(item["source_product_id"]) for item in mapped_products]
         if len(product_ids) != len(set(product_ids)):
             raise IngestionError("DUPLICATE_PRODUCT_ID")
@@ -461,6 +524,48 @@ class IngestionWorker:
             "discount_amount": discount,
             "recorded_sales_amount": recorded_sales,
             "recorded_profit_amount": _money(row, "recorded_profit_amount"),
+        }
+
+    @staticmethod
+    def _map_dataco_product(row: dict[str, str]) -> dict[str, object]:
+        return {
+            "source_product_id": _required(row, "商品编号"),
+            "product_name": _required(row, "商品名称(中文)"),
+            "category_name": _required(row, "商品分类"),
+            "listed_price": _money(row, "商品售价"),
+            "product_status": _required(row, "商品状态"),
+            "department_name": _required(row, "所属部门"),
+        }
+
+    @staticmethod
+    def _map_dataco_order(row: dict[str, str]) -> dict[str, object]:
+        quantity = _integer(row, "购买数量")
+        unit_price = _money(row, "商品单价(原价)")
+        gross_sales = _money(row, "销售额")
+        discount = _money(row, "明细折扣额")
+        recorded_sales = _money(row, "明细总额")
+        if (
+            quantity <= 0
+            or not _money_close(unit_price * quantity, gross_sales)
+            or not _money_close(gross_sales - discount, recorded_sales)
+        ):
+            raise IngestionError("ORDER_AMOUNT_RELATION_INVALID")
+        ordered_at = _local_datetime(row, "下单时间")
+        status = _required(row, "订单状态")
+        return {
+            "source_order_detail_id": _required(row, "订单明细ID"),
+            "source_order_id": _required(row, "订单ID"),
+            "source_product_id": _required(row, "商品编号"),
+            "ordered_at_local": ordered_at,
+            "business_date": ordered_at.date(),
+            "order_status": status,
+            "is_formal_sales_status": status in FORMAL_SALES_STATUSES,
+            "item_quantity": quantity,
+            "original_unit_price": unit_price,
+            "gross_sales_amount": gross_sales,
+            "discount_amount": discount,
+            "recorded_sales_amount": recorded_sales,
+            "recorded_profit_amount": _money(row, "订单利润"),
         }
 
     def _stage_candidate(
@@ -889,6 +994,11 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _money_close(left: Decimal, right: Decimal) -> bool:
+    """DataCo 已确认金额展示精度为最多两分误差，其他合同仍使用精确关系。"""
+    return abs(left - right) <= Decimal("0.02")
 
 
 def _checkpoint_fingerprint(manifest_fingerprint: str, reference: str, checkpoint_key: str) -> str:

@@ -63,7 +63,7 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn("document", response)
 
     def test_import_metrics_requires_the_configured_import_database(self) -> None:
-        with self.assertRaises(HTTPException) as context:
+        with patch("app.main.import_admission", None), self.assertRaises(HTTPException) as context:
             import_metrics_snapshot()
         self.assertEqual(context.exception.status_code, 503)
 

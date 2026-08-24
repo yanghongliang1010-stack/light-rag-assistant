@@ -26,6 +26,8 @@ from app.import_models import (
 )
 from app.import_publication import ImportPublicationService, PublicationError
 from app.ingestion_worker import (
+    DATACO_ORDER_HEADERS,
+    DATACO_PRODUCT_HEADERS,
     FORBIDDEN_FIELD_NAMES,
     PRODUCT_HEADERS,
     IngestionError,
@@ -338,6 +340,61 @@ class IngestionWorkerTests(unittest.TestCase):
                 row[field_name] = "not-allowed"
                 with self.assertRaisesRegex(IngestionError, "SENSITIVE_FIELD_REJECTED"):
                     IngestionWorker._verify_headers([row], PRODUCT_HEADERS)
+
+    def test_dataco_processed_schema_maps_only_allowed_operational_fields(self) -> None:
+        product = {
+            "商品编号": "D-SYN-P001",
+            "商品名称(中文)": "合成商品",
+            "商品分类": "合成分类",
+            "商品售价": "12.34",
+            "商品状态": "0",
+            "所属部门": "合成部门",
+        }
+        order = {header: "synthetic" for header in DATACO_ORDER_HEADERS}
+        order.update(
+            {
+                "订单明细ID": "D-SYN-L001",
+                "订单ID": "D-SYN-O001",
+                "商品编号": "D-SYN-P001",
+                "下单时间": "2026-01-14 10:00",
+                "购买数量": "2",
+                "商品单价(原价)": "12.34",
+                "销售额": "24.68",
+                "明细折扣额": "0.01",
+                "明细总额": "24.67",
+                "订单利润": "5.00",
+                "订单状态": "已完成",
+            }
+        )
+
+        IngestionWorker._verify_headers([product], DATACO_PRODUCT_HEADERS)
+        IngestionWorker._verify_headers([order], DATACO_ORDER_HEADERS)
+        mapped_product = IngestionWorker._map_dataco_product(product)
+        mapped_order = IngestionWorker._map_dataco_order(order)
+
+        self.assertEqual(mapped_product["source_product_id"], "D-SYN-P001")
+        self.assertEqual(mapped_product["listed_price"].as_tuple().exponent, -2)
+        self.assertEqual(mapped_order["source_order_detail_id"], "D-SYN-L001")
+        self.assertEqual(mapped_order["recorded_sales_amount"].as_tuple().exponent, -2)
+        self.assertTrue(mapped_order["is_formal_sales_status"])
+        self.assertEqual(
+            set(mapped_order),
+            {
+                "source_order_detail_id",
+                "source_order_id",
+                "source_product_id",
+                "ordered_at_local",
+                "business_date",
+                "order_status",
+                "is_formal_sales_status",
+                "item_quantity",
+                "original_unit_price",
+                "gross_sales_amount",
+                "discount_amount",
+                "recorded_sales_amount",
+                "recorded_profit_amount",
+            },
+        )
 
     def test_transient_storage_failure_creates_one_new_bounded_attempt(self) -> None:
         task_id = self._create_pending_task()
