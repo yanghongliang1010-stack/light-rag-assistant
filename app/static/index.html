@@ -14,6 +14,7 @@
         <p class="brand-note">零售运营助手</p>
         <nav class="nav-list">
           <a class="nav-link is-active" href="#question" data-view="question"><span>◌</span>运营问答</a>
+          <a class="nav-link" href="#catalog" data-view="catalog"><span>⌕</span>商品目录</a>
           <a class="nav-link" href="#import" data-view="import"><span>⇧</span>数据导入</a>
           <a class="nav-link" href="#tasks" data-view="tasks"><span>☷</span>任务状态</a>
           <a class="nav-link" href="#dashboard" data-view="dashboard"><span>▦</span>系统看板</a>
@@ -61,6 +62,20 @@
               <section class="card compact-card"><p class="eyebrow">开始前提示</p><p>本机 Pilot 可受控导入已脱敏的历史全量数据。当前 DataCo 只是本地历史学习样本，不是实时店铺数据，也不会调用外部模型。</p><a href="#import" class="inline-link" data-view-link="import">提交历史全量批次 →</a></section>
             </aside>
           </div>
+        </section>
+
+        <section class="view" id="catalog-view" data-view-panel="catalog">
+          <section class="card page-card catalog-page">
+            <p class="eyebrow">商品目录</p>
+            <h2>查询已接入商品</h2>
+            <p>可按商品编号或名称搜索，结果展示当前目录中的价格、库存与状态。</p>
+            <div class="catalog-toolbar">
+              <label class="catalog-search" for="catalog-query">搜索商品<input id="catalog-query" maxlength="100" placeholder="例如：DUMMY-1" autocomplete="off" /></label>
+              <button class="primary-button" id="search-catalog" type="button">搜索</button>
+            </div>
+            <p class="helper-text" id="catalog-summary" role="status">登录后可查看商品目录。</p>
+            <div class="catalog-results" id="catalog-results" aria-live="polite"></div>
+          </section>
         </section>
 
         <section class="view" id="import-view" data-view-panel="import">

@@ -3,7 +3,7 @@ const navLinks = document.querySelectorAll("[data-view]");
 const panels = document.querySelectorAll("[data-view-panel]");
 const pageTitle = document.querySelector("#page-title");
 const authAction = document.querySelector("#auth-action");
-const titles = { question: "运营问答", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
+const titles = { question: "运营问答", catalog: "商品目录", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
 const answerModeLabels = { local_tool: "本地工具", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "本地证据", local_retrieval: "本地检索" };
 let signedInUserId = null;
 
@@ -11,6 +11,7 @@ function showView(view) {
   panels.forEach((panel) => panel.classList.toggle("is-visible", panel.dataset.viewPanel === view));
   navLinks.forEach((link) => link.classList.toggle("is-active", link.dataset.view === view));
   pageTitle.textContent = titles[view] || titles.question;
+  if (view === "catalog") refreshCatalog();
   if (view === "tasks") refreshTaskStatus();
   if (view === "dashboard") refreshDashboard();
 }
@@ -69,6 +70,40 @@ document.querySelector("#clear-memory").addEventListener("click", async () => {
     answerTitle.textContent = "本次上下文已清除"; answerText.textContent = "已移除短期商品/订单引用和展示偏好；业务数据、导入记录和登录状态不会受影响。"; mode.textContent = "已清除";
   } catch (error) { answerTitle.textContent = "无法清除上下文"; answerText.textContent = error.message; mode.textContent = "接口异常"; }
 });
+
+function renderCatalogProduct(product) {
+  return `<article class="catalog-item"><strong>${escapeHtml(product.product_id)}</strong><h3>${escapeHtml(product.name)}</h3><dl><div><dt>价格</dt><dd>${escapeHtml(Number(product.price).toFixed(2))}</dd></div><div><dt>库存</dt><dd>${escapeHtml(product.stock)}</dd></div><div><dt>状态</dt><dd>${escapeHtml(product.status)}</dd></div></dl></article>`;
+}
+
+async function refreshCatalog() {
+  const input = document.querySelector("#catalog-query");
+  const summary = document.querySelector("#catalog-summary");
+  const results = document.querySelector("#catalog-results");
+  if (!signedInUserId) {
+    summary.textContent = "请先登录管理员账号，再查看商品目录。";
+    results.innerHTML = "";
+    return;
+  }
+  const keyword = input.value.trim();
+  summary.textContent = "正在查询商品目录…";
+  results.innerHTML = "";
+  try {
+    const response = await fetch(`/api/v1/products?keyword=${encodeURIComponent(keyword)}`);
+    const body = await response.json();
+    if (!response.ok) {
+      handleAuthenticationRequired(response);
+      throw new Error(apiErrorMessage(response, body, "商品目录暂时不可用。"));
+    }
+    summary.textContent = keyword ? `找到 ${body.length} 个匹配商品。` : `当前目录共 ${body.length} 个商品。`;
+    results.innerHTML = body.length ? body.map(renderCatalogProduct).join("") : "<p class=\"helper-text\">没有找到匹配商品，请更换编号或名称。</p>";
+  } catch (error) {
+    summary.textContent = error.message;
+    results.innerHTML = "";
+  }
+}
+
+document.querySelector("#search-catalog").addEventListener("click", refreshCatalog);
+document.querySelector("#catalog-query").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); refreshCatalog(); } });
 
 async function refreshReadiness() {
   const panel = document.querySelector("#readiness-panel");

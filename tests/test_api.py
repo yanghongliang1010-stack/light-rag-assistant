@@ -4,6 +4,7 @@ from datetime import date
 from unittest.mock import patch
 
 os.environ["RAG_PROVIDER"] = "local"
+os.environ["QA_CORE_CATALOG_SOURCE"] = "bundled"
 
 from fastapi import HTTPException
 
