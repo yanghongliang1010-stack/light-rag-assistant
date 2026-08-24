@@ -174,7 +174,7 @@
 
 ## 下一项任务
 
-阶段 10 的下一项：取得满足`DAILY_CHANGESET`或`DAILY_PARTITION_SNAPSHOT`合同的第 1 个真实每日文件包，并完成第 1 次真实每日导入。
+阶段 10 的下一项：为`DAILY_PARTITION_SNAPSHOT`启用导入接收、Worker 校验和日期分区发布，并完成第 1 次每日导入。
 
 ## 当前真实性边界
 
