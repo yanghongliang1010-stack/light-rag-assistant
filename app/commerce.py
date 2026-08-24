@@ -13,7 +13,7 @@ EXTERNAL_DUMMYJSON_CATALOG = "external_catalog_dummyjson_v1"
 _SUPPORTED_CATALOG_SOURCES = {"bundled", EXTERNAL_DUMMYJSON_CATALOG}
 _CATALOG_SOURCE_LABELS = {
     "bundled": "内置商品目录 v1",
-    EXTERNAL_DUMMYJSON_CATALOG: "外部商品目录 external_catalog_dummyjson_v1",
+    EXTERNAL_DUMMYJSON_CATALOG: "外部商品目录（版本 v1）",
 }
 
 

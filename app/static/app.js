@@ -4,6 +4,7 @@ const panels = document.querySelectorAll("[data-view-panel]");
 const pageTitle = document.querySelector("#page-title");
 const authAction = document.querySelector("#auth-action");
 const titles = { question: "运营问答", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
+const answerModeLabels = { local_tool: "本地工具", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "本地证据", local_retrieval: "本地检索" };
 let signedInUserId = null;
 
 function showView(view) {
@@ -37,7 +38,7 @@ async function askQuestion() {
       handleAuthenticationRequired(response);
       throw new Error(apiErrorMessage(response, body, "问答接口暂时不可用。"));
     }
-    answerTitle.textContent = "系统回答"; answerText.textContent = body.answer; mode.textContent = body.answer_mode || "本地工具";
+    answerTitle.textContent = "系统回答"; answerText.textContent = body.answer; mode.textContent = answerModeLabels[body.answer_mode] || "系统处理";
     const sources = (body.sources || []).map((item) => `<li><strong>${escapeHtml(item.filename)}</strong>：${escapeHtml(item.text)}</li>`).join("");
     const fallback = body.routing_reason ? `路由说明：${escapeHtml(body.routing_reason)}` : "本次没有返回可展示的文档来源。";
     evidence.innerHTML = `<p class="eyebrow">证据与口径</p>${sources ? `<ul>${sources}</ul>` : `<p>${fallback}</p>`}<p>运行模式：${escapeHtml(body.retrieval_mode || "not_applicable")}。</p>`;
