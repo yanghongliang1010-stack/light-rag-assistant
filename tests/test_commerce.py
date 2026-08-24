@@ -1,8 +1,9 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from app.commerce import CommerceStore
+from app.commerce import CatalogSourceError, CommerceStore
 from tests.factories import write_commerce_fixture
 
 
@@ -36,6 +37,75 @@ class CommerceStoreTests(unittest.TestCase):
 
     def test_store_exposes_no_write_operation(self) -> None:
         self.assertFalse(hasattr(self.store, "update_order"))
+
+    def test_external_catalog_maps_registered_product_fields(self) -> None:
+        external = Path(self.directory.name) / "external"
+        external.mkdir()
+        (external / "dummyjson_products.json").write_text(
+            json.dumps(
+                {
+                    "products": [
+                        {
+                            "id": 7,
+                            "title": "Catalog Product",
+                            "price": 19.5,
+                            "stock": 4,
+                            "availabilityStatus": "In Stock",
+                            "description": "Catalog description",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        store = CommerceStore(
+            Path(self.directory.name), catalog_source="external_catalog_dummyjson_v1"
+        )
+        product = store.get_product("dummy-7")
+        self.assertIsNotNone(product)
+        self.assertEqual(product.name, "Catalog Product")
+        self.assertEqual(product.stock, 4)
+        self.assertEqual(store.catalog_source, "external_catalog_dummyjson_v1")
+
+    def test_external_catalog_rejects_duplicate_source_ids(self) -> None:
+        external = Path(self.directory.name) / "external"
+        external.mkdir()
+        product = {
+            "id": 7,
+            "title": "Catalog Product",
+            "price": 19.5,
+            "stock": 4,
+            "availabilityStatus": "In Stock",
+            "description": "Catalog description",
+        }
+        (external / "dummyjson_products.json").write_text(
+            json.dumps({"products": [product, product]}), encoding="utf-8"
+        )
+        with self.assertRaisesRegex(CatalogSourceError, "重复商品编号"):
+            CommerceStore(Path(self.directory.name), catalog_source="external_catalog_dummyjson_v1")
+
+    def test_external_catalog_rejects_invalid_stock(self) -> None:
+        external = Path(self.directory.name) / "external"
+        external.mkdir()
+        (external / "dummyjson_products.json").write_text(
+            json.dumps(
+                {
+                    "products": [
+                        {
+                            "id": 7,
+                            "title": "Catalog Product",
+                            "price": 19.5,
+                            "stock": -1,
+                            "availabilityStatus": "In Stock",
+                            "description": "Catalog description",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(CatalogSourceError, "库存字段无效"):
+            CommerceStore(Path(self.directory.name), catalog_source="external_catalog_dummyjson_v1")
 
 
 if __name__ == "__main__":

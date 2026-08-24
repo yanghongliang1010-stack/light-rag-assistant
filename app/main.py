@@ -29,7 +29,7 @@ from app.auth_service import (
     AuthenticationService,
     service_from_environment,
 )
-from app.commerce import CommerceStore
+from app.commerce import CommerceStore, catalog_source_from_environment
 from app.document_store import MAX_DOCUMENT_BYTES, DocumentStore
 from app.execution_records import recorder_from_environment
 from app.import_admission import (
@@ -74,7 +74,7 @@ from app.schemas import (
     SystemStatusResponse,
 )
 from app.service import EcommerceAssistant
-from app.settings import bailian_rag_status
+from app.settings import bailian_rag_status, load_dotenv
 from app.structured_metrics import service_from_environment as structured_metrics_from_environment
 from app.web_security import https_enabled, issue_csrf_cookie, require_csrf
 
@@ -83,11 +83,12 @@ app = FastAPI(
     description="2026 年整理的独立开源演示版：意图路由、只读工具、会话记忆和可降级 RAG。",
     version="1.1.0",
 )
+load_dotenv()
 configure_private_file_logging_from_environment()
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 store = DocumentStore(Path("data"))
-commerce_store = CommerceStore(Path("data"))
+commerce_store = CommerceStore(Path("data"), catalog_source=catalog_source_from_environment())
 conversation_memory = ConversationMemory()
 assistant = EcommerceAssistant(
     store,
