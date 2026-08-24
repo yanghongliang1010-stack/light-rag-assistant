@@ -371,7 +371,7 @@ class EcommerceAssistant:
                     f"{item.product_id} {item.name}，价格 {item.price:.2f} 元，库存 {item.stock}，状态 {item.status}"
                     for item in shown
                 )
-                + "。"
+                + f"。数据来源：{self.commerce.catalog_source_label}。"
             )
             remembered_product = shown[0].product_id if len(shown) == 1 else product_id
         self.memory.record(session_id, question, answer, product_id=remembered_product)

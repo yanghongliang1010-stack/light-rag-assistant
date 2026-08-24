@@ -66,6 +66,7 @@ class CommerceStoreTests(unittest.TestCase):
         self.assertEqual(product.name, "Catalog Product")
         self.assertEqual(product.stock, 4)
         self.assertEqual(store.catalog_source, "external_catalog_dummyjson_v1")
+        self.assertEqual(store.catalog_source_label, "外部商品目录 external_catalog_dummyjson_v1")
 
     def test_external_catalog_rejects_duplicate_source_ids(self) -> None:
         external = Path(self.directory.name) / "external"

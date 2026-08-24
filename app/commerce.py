@@ -11,6 +11,10 @@ from typing import Any
 
 EXTERNAL_DUMMYJSON_CATALOG = "external_catalog_dummyjson_v1"
 _SUPPORTED_CATALOG_SOURCES = {"bundled", EXTERNAL_DUMMYJSON_CATALOG}
+_CATALOG_SOURCE_LABELS = {
+    "bundled": "内置商品目录 v1",
+    EXTERNAL_DUMMYJSON_CATALOG: "外部商品目录 external_catalog_dummyjson_v1",
+}
 
 
 class CatalogSourceError(ValueError):
@@ -47,6 +51,10 @@ class CommerceStore:
         self.catalog_source = normalized_source
         self.products = self._load_products(data_dir, normalized_source)
         self.orders = [Order(**item) for item in self._read(data_dir / "orders.json")]
+
+    @property
+    def catalog_source_label(self) -> str:
+        return _CATALOG_SOURCE_LABELS[self.catalog_source]
 
     @classmethod
     def _load_products(cls, data_dir: Path, catalog_source: str) -> list[Product]:

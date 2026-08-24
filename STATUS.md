@@ -169,6 +169,7 @@
 - 已建立本机 PostgreSQL Pilot 认证库、预置唯一管理员，并完成 Web 登录、登录后查询、退出后拦截、会话过期和未登录访问验证。
 - 已完成一次真实历史全量基线导入；由于 DataCo 没有可靠每日变更或完整日快照能力，尚未完成真实每日导入和应用级真实业务问答。每日真实来源的接入前置条件见`docs/project/DAILY_IMPORT_SOURCE_ONBOARDING.md`。
 - 已登记并接入`data/external/dummyjson_products.json`为首个外部商品目录标准来源：100 个唯一商品条目具备商品编号、名称、价格、库存、描述和类目字段。受限配置`QA_CORE_CATALOG_SOURCE=external_catalog_dummyjson_v1`已写入本机 Pilot 配置；重启后的本机存活检查通过，未登录商品接口继续返回 401。负责人已在浏览器完成商品价格、带商品编号的库存查询与“它多少钱？”上下文承接验收。字段映射与校验见`docs/project/EXTERNAL_PRODUCT_CATALOG_CONTRACT.md`。
+- 商品查询回答现会显示目录来源与版本标识；页面以“系统回答”和当前运行状态呈现查询结果。
 
 ## 下一项任务
 

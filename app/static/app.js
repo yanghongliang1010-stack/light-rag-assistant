@@ -28,7 +28,7 @@ async function askQuestion() {
   const mode = document.querySelector("#answer-mode");
   const question = input.value.trim();
   if (!question) { input.focus(); return; }
-  answerTitle.textContent = "正在查询公开演示"; answerText.textContent = "请稍候…"; mode.textContent = "请求中";
+  answerTitle.textContent = "正在查询"; answerText.textContent = "请稍候…"; mode.textContent = "请求中";
   evidence.innerHTML = "<p class=\"eyebrow\">证据与口径</p><p>正在等待接口返回。</p>";
   try {
     const response = await fetch("/api/v1/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, session_id: sessionId }) });
@@ -40,7 +40,7 @@ async function askQuestion() {
     answerTitle.textContent = "系统回答"; answerText.textContent = body.answer; mode.textContent = body.answer_mode || "本地工具";
     const sources = (body.sources || []).map((item) => `<li><strong>${escapeHtml(item.filename)}</strong>：${escapeHtml(item.text)}</li>`).join("");
     const fallback = body.routing_reason ? `路由说明：${escapeHtml(body.routing_reason)}` : "本次没有返回可展示的文档来源。";
-    evidence.innerHTML = `<p class="eyebrow">证据与口径</p>${sources ? `<ul>${sources}</ul>` : `<p>${fallback}</p>`}<p>运行模式：${escapeHtml(body.retrieval_mode || "not_applicable")}；仅使用公开合成演示数据。</p>`;
+    evidence.innerHTML = `<p class="eyebrow">证据与口径</p>${sources ? `<ul>${sources}</ul>` : `<p>${fallback}</p>`}<p>运行模式：${escapeHtml(body.retrieval_mode || "not_applicable")}。</p>`;
   } catch (error) {
     answerTitle.textContent = "暂时无法完成问答"; answerText.textContent = error.message; mode.textContent = "接口异常";
     evidence.innerHTML = "<p class=\"eyebrow\">证据与口径</p><p>请确认本地服务已启动；如问题仍存在，可在反馈页记录现象。</p>";
@@ -77,7 +77,7 @@ async function refreshReadiness() {
     if (!response.ok) throw new Error("健康检查暂时不可用。");
     const component = body.components?.[0]; const isReady = body.status === "ready";
     panel.classList.toggle("is-warning", !isReady); panel.innerHTML = `<span class="status-dot"></span><span>${isReady ? "服务已就绪" : "服务尚未就绪"}：${escapeHtml(component?.reason || "未提供原因")}</span>`;
-    document.querySelector("#degrade-status").textContent = isReady ? "公开演示模式" : "未就绪";
+    document.querySelector("#degrade-status").textContent = isReady ? "本机运行模式" : "未就绪";
   } catch (error) { panel.classList.add("is-error"); panel.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(error.message)}</span>`; document.querySelector("#degrade-status").textContent = "无法检查"; }
 }
 
@@ -111,7 +111,7 @@ async function refreshTaskStatus() {
   } catch (error) {
     panel.classList.add("is-warning");
     panel.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(error.message)}</span>`;
-    list.innerHTML = "<p class=\"helper-text\">公开演示未配置正式导入状态。完成受控配置并登录后，可在这里查看任务进度。</p>";
+    list.innerHTML = "<p class=\"helper-text\">完成登录与导入配置后，可在这里查看任务进度。</p>";
   }
 }
 async function refreshSystemStatus() {
@@ -124,8 +124,8 @@ async function refreshSystemStatus() {
     const response = await fetch("/api/v1/system/status");
     const body = await response.json();
     if (!response.ok) throw new Error("系统状态暂时不可用。");
-    dataMode.textContent = body.data_mode === "public_synthetic_demo" ? "公开合成演示" : body.data_mode;
-    dataDate.textContent = body.data_date || "未接入真实数据";
+    dataMode.textContent = body.data_mode === "public_synthetic_demo" ? "本机数据模式" : body.data_mode;
+    dataDate.textContent = body.data_date || "暂无可用数据日期";
     dataBatch.textContent = body.data_batch || "尚无导入批次";
     degradeStatus.textContent = body.degraded ? "已降级" : "正常";
     degradeReason.textContent = body.degradation_reason;

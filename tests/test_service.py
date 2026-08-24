@@ -52,6 +52,7 @@ class EcommerceAssistantTests(unittest.TestCase):
         self.assertEqual(result.decision.intent, Intent.PRODUCT_QUERY)
         self.assertEqual(result.tool_name, "get_product")
         self.assertIn("399.00", result.answer)
+        self.assertIn("内置商品目录 v1", result.answer)
 
     def test_product_followup_uses_same_session_fact(self) -> None:
         self.assistant.handle("s1", "查询商品 P1001")

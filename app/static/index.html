@@ -20,7 +20,7 @@
           <a class="nav-link" href="#feedback" data-view="feedback"><span>□</span>反馈</a>
         </nav>
         <div class="sidebar-footer">
-          <span class="status-dot"></span>公开合成演示
+          <span class="status-dot"></span>本机运行中
         </div>
       </aside>
 
@@ -34,7 +34,7 @@
         </header>
 
         <div class="notice" role="status">
-          <strong>公开合成演示</strong><span>当前仅使用仓库内公开示例数据；未连接真实业务数据、数据库或异步导入服务。</span>
+          <strong>本机运行中</strong><span>系统将根据当前已接入的数据、资料与服务状态提供查询和处理能力。</span>
         </div>
 
         <section class="view is-visible" id="question-view" data-view-panel="question">
@@ -138,7 +138,7 @@
       <form method="dialog" class="login-card" id="login-form">
         <button class="dialog-close" aria-label="关闭登录窗口" value="cancel" type="submit">×</button>
         <p class="eyebrow">管理员入口</p><h2 id="login-title">登录 QA Core</h2>
-        <p>管理员账号只能通过受控初始化创建；公开演示默认未配置认证数据库。</p>
+        <p>管理员账号通过受控初始化创建。</p>
         <label for="login-name">用户名</label><input id="login-name" name="login_name" autocomplete="username" minlength="3" maxlength="64" required />
         <label for="login-password">密码</label><input id="login-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required />
         <button class="primary-button full-width" type="button" id="login-submit">登录</button><p class="form-result" id="login-result" role="status"></p>
