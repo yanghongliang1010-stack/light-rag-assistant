@@ -174,6 +174,26 @@ class AuthBootstrapTests(unittest.TestCase):
                     "0011_correlation_ids",
                 )
 
+    def test_alembic_can_upgrade_and_rollback_from_the_backup_baseline(self) -> None:
+        """旧的 0002 备份必须能跨越较长 revision ID 安全升级和回退。"""
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "baseline-upgrade.sqlite3"
+            config = Config(str(ROOT / "alembic.ini"))
+            config.set_main_option("sqlalchemy.url", f"sqlite:///{database_path}")
+
+            command.upgrade(config, "0002_auth_sessions_lockout")
+            command.upgrade(config, "head")
+            command.downgrade(config, "0002_auth_sessions_lockout")
+
+            engine = create_engine(f"sqlite:///{database_path}")
+            with engine.connect() as connection:
+                self.assertEqual(
+                    connection.exec_driver_sql(
+                        "SELECT version_num FROM alembic_version"
+                    ).scalar_one(),
+                    "0002_auth_sessions_lockout",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

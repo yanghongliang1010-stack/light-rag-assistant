@@ -23,6 +23,17 @@ _PUBLISHED_TIMESTAMP_PREDICATE = (
 
 
 def upgrade() -> None:
+    # Alembic 默认创建的版本列只有 VARCHAR(32)，但本迁移的 revision ID
+    # 更长。必须在 Alembic 把当前行写成此 revision 前扩容，否则从旧备份
+    # 升级会在版本表更新时失败。SQLite 不强制 VARCHAR 长度，且不支持该
+    # ALTER COLUMN 语法，因此仅在正式 PostgreSQL 路径执行。
+    if op.get_bind().dialect.name == "postgresql":
+        op.alter_column(
+            "alembic_version",
+            "version_num",
+            existing_type=sa.String(length=32),
+            type_=sa.String(length=64),
+        )
     with op.batch_alter_table("data_version") as batch:
         batch.create_check_constraint(
             "ck_data_version_published_timestamp", _PUBLISHED_TIMESTAMP_PREDICATE
