@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `GET /api/v1/health` | 兼容公开演示的基础状态与本地 RAG 配置状态 | 不是正式依赖就绪证明 |
 | `GET /api/v1/health/live` | 当前 Python 进程是否可以执行健康处理器 | 不读取环境配置、不检查数据库/Redis/Worker/模型 |
-| `GET /api/v1/health/ready` | 当前环境允许的功能范围是否具备最小前提 | 不打开连接串、不连 PostgreSQL/Redis/Celery、不调用外部 AI |
+| `GET /api/v1/health/ready` | 当前环境允许的功能范围是否具备最小前提 | Pilot 只读检查认证数据库；不连接 Redis/Celery、不调用外部 AI |
 
 `live=ok`只说明进程处理器能返回；它不能代替`ready`，更不能代替登录、数据导入或业务问答正确性。
 
@@ -19,10 +19,10 @@
 | `QA_CORE_ENV` | 返回 | 含义 |
 | --- | --- | --- |
 | `dev`、`test`或缺省值 | `ready` + `public_demo` | 仅公开合成演示链路可运行；数据库与外部 AI不属于该链路的就绪依赖 |
-| `pilot` | `not_ready` + `formal_pilot` | PostgreSQL、Redis/Worker、登录、迁移和正式数据链路尚未实现，不能把 Pilot 写为可用 |
+| `pilot` | 认证库可用时`ready` + `pilot_login_only`；否则`not_ready` | 只证明固定本机地址可供既有管理员登录；Redis、Worker、真实导入和正式业务问答仍未启用 |
 | 其他值 | `not_ready` + `invalid_environment` | 环境名无效，不能推断为开发或 Pilot |
 
-每个组件使用`READY`、`NOT_REQUIRED`、`NOT_IMPLEMENTED`、`DISABLED_BY_POLICY`或`UNAVAILABLE`状态；语义与 [FAILURE_MATRIX.md](FAILURE_MATRIX.md) 一致。当前实现只返回静态、受控状态，不会为未接入组件制造假故障。
+每个组件使用`READY`、`NOT_REQUIRED`、`NOT_IMPLEMENTED`、`DISABLED_BY_POLICY`或`UNAVAILABLE`状态；语义与 [FAILURE_MATRIX.md](FAILURE_MATRIX.md) 一致。Pilot 的`database=READY`只通过兼容迁移、活动管理员和只读连接检查，不读取账号、会话或业务事实；它不代表 Redis、Worker、真实导入、真实业务问答或受控试运行已经可用。
 
 ## 3. 数据与安全边界
 

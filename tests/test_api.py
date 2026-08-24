@@ -24,7 +24,7 @@ from app.main import (
 )
 from app.retrieval import SearchResult
 from app.routing import Intent, RouteDecision
-from app.schemas import ChatRequest
+from app.schemas import ChatRequest, DependencyStatusResponse
 from app.service import AssistantResult
 from app.structured_metrics import MetricEvidence
 
@@ -81,12 +81,29 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.profile, "public_demo")
         self.assertEqual(response.components[0].name, "public_demo")
 
-    def test_pilot_readiness_does_not_claim_unimplemented_dependencies_are_healthy(self) -> None:
+    def test_pilot_readiness_rejects_missing_login_database_configuration(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True):
             response = health_ready()
         self.assertEqual(response.status, "not_ready")
-        self.assertEqual(response.profile, "formal_pilot")
-        self.assertEqual(response.components[0].state, "NOT_IMPLEMENTED")
+        self.assertEqual(response.profile, "pilot_login_only")
+        self.assertEqual(response.components[0].state, "UNAVAILABLE")
+
+    def test_pilot_readiness_reports_login_ready_without_claiming_worker_ready(self) -> None:
+        database = DependencyStatusResponse(
+            name="database",
+            state="READY",
+            required=True,
+            reason="safe test database readiness",
+        )
+        with (
+            patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True),
+            patch("app.readiness._pilot_database_component", return_value=database),
+        ):
+            response = health_ready()
+        self.assertEqual(response.status, "ready")
+        self.assertEqual(response.profile, "pilot_login_only")
+        self.assertEqual(response.components[0].state, "READY")
+        self.assertEqual(response.components[1].state, "NOT_REQUIRED")
 
     def test_unknown_environment_is_not_ready(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "staging"}, clear=True):
