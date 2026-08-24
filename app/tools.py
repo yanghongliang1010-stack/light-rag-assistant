@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from app.document_store import DocumentStore
 from app.retrieval import SearchResult
 
-
 TOOL_DEFINITIONS = [
     {
         "name": "list_documents",
@@ -33,7 +32,15 @@ class ToolResult:
 def choose_tool(question: str) -> tuple[str, str | None] | None:
     """第一个可解释的工具选择器，后续可替换为云端模型的原生 Tool Calling。"""
     normalized = question.strip().lower()
-    list_phrases = ("哪些文档", "上传了什么", "上传的文件", "文档列表", "列出文档", "已有文档", "有哪些文件")
+    list_phrases = (
+        "哪些文档",
+        "上传了什么",
+        "上传的文件",
+        "文档列表",
+        "列出文档",
+        "已有文档",
+        "有哪些文件",
+    )
     if any(phrase in normalized for phrase in list_phrases):
         return "list_documents", None
 
@@ -57,7 +64,12 @@ def execute_tool(name: str, store: DocumentStore, argument: str | None = None) -
 
     if name == "search_documents":
         if not argument:
-            return ToolResult(name=name, argument=None, answer="请在“搜索”后写出关键词，例如：搜索 RAG。", sources=[])
+            return ToolResult(
+                name=name,
+                argument=None,
+                answer="请在“搜索”后写出关键词，例如：搜索 RAG。",
+                sources=[],
+            )
         results = store.retriever().search(argument, top_k=3)
         matched_results = [result for result in results if result.score > 0]
         matched_names = list(dict.fromkeys(result.source for result in matched_results))

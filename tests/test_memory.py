@@ -34,10 +34,48 @@ class ConversationMemoryTests(unittest.TestCase):
             self.memory.record("a", f"问题 {index}", f"回答 {index}")
         self.assertEqual(self.memory.turn_count("a"), 8)
 
+    def test_only_allowlisted_low_risk_preferences_are_saved(self) -> None:
+        self.memory.record("a", "请用中文简洁回答，销售额是 999 元", "结果：999 元")
+
+        self.assertEqual(
+            self.memory.facts("a"),
+            {"answer_style": "concise", "answer_language": "zh-CN"},
+        )
+
+    def test_business_fact_cannot_be_exposed_or_used_if_memory_is_tainted(self) -> None:
+        self.memory.record("a", "查询 P1001", "结果")
+        self.memory._sessions["a"].facts.update(
+            {
+                "inventory": "999",
+                "sales_volume": "888",
+                "sales_amount": "777",
+                "after_sales_rule": "无限期退款",
+            }
+        )
+
+        facts = self.memory.facts("a")
+
+        self.assertEqual(facts["product_id"], "P1001")
+        self.assertNotIn("inventory", facts)
+        self.assertNotIn("sales_volume", facts)
+        self.assertNotIn("sales_amount", facts)
+        self.assertNotIn("after_sales_rule", facts)
+        self.assertNotIn("999", self.memory.resolve("a", "它多少钱？"))
+
+    def test_session_expires_after_short_inactivity_window(self) -> None:
+        now = [100.0]
+        memory = ConversationMemory(session_ttl_seconds=30, clock=lambda: now[0])
+        memory.record("a", "查询 P1001", "结果")
+        now[0] = 130.0
+
+        self.assertEqual(memory.facts("a"), {})
+        self.assertEqual(memory.turn_count("a"), 0)
+
     def test_clear_removes_session_facts(self) -> None:
         self.memory.record("a", "查询 P1001", "结果")
-        self.memory.clear("a")
+        self.assertTrue(self.memory.clear("a"))
         self.assertEqual(self.memory.facts("a"), {})
+        self.assertFalse(self.memory.clear("a"))
 
     def test_empty_session_id_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "session_id"):

@@ -127,8 +127,15 @@ def evaluate_intent_routing() -> dict[str, object]:
 def simulated_messages() -> list[dict[str, str]]:
     messages: list[dict[str, str]] = []
     for turn in range(1, 31):
-        messages.append({"role": "user", "content": f"第 {turn} 轮：继续确认商品、订单、来源和人工审核约束。"})
-        messages.append({"role": "assistant", "content": f"第 {turn} 轮：已记录订单编号、商品编号和只读操作边界。"})
+        messages.append(
+            {"role": "user", "content": f"第 {turn} 轮：继续确认商品、订单、来源和人工审核约束。"}
+        )
+        messages.append(
+            {
+                "role": "assistant",
+                "content": f"第 {turn} 轮：已记录订单编号、商品编号和只读操作边界。",
+            }
+        )
     return messages
 
 
@@ -140,7 +147,10 @@ def evaluate_context() -> dict[str, object]:
     encoding = tiktoken.get_encoding("cl100k_base")
     history = simulated_messages()
     full = count_tokens(encoding, history)
-    summary = {"role": "system", "content": "事实摘要：保留订单编号、商品编号、只读边界和最近六轮。"}
+    summary = {
+        "role": "system",
+        "content": "事实摘要：保留订单编号、商品编号、只读边界和最近六轮。",
+    }
     compact = count_tokens(encoding, [summary, *history[-12:]])
     return {
         "turn_count": 30,
@@ -161,7 +171,9 @@ def main() -> None:
         "context_text_simulation": evaluate_context(),
     }
     RESULT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RESULT_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    RESULT_PATH.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

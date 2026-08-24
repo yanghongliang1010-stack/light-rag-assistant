@@ -1,24 +1,98 @@
 import os
 import unittest
+from datetime import date
+from unittest.mock import patch
 
 os.environ["RAG_PROVIDER"] = "local"
 
 from fastapi import HTTPException
 
-from app.main import app, chat, get_order, get_product, health
+from app.authorized_rag import RagEvidence
+from app.main import (
+    ai_metrics_snapshot,
+    api_metrics_snapshot,
+    app,
+    chat,
+    clear_chat_memory,
+    get_order,
+    get_product,
+    health,
+    health_live,
+    health_ready,
+    import_metrics_snapshot,
+    system_status,
+)
+from app.retrieval import SearchResult
+from app.routing import Intent, RouteDecision
 from app.schemas import ChatRequest
+from app.service import AssistantResult
+from app.structured_metrics import MetricEvidence
 
 
 class ApiTests(unittest.TestCase):
     def test_versioned_health_route_is_registered(self) -> None:
         paths = {route.path for route in app.routes}
         self.assertIn("/api/v1/health", paths)
+        self.assertIn("/api/v1/health/live", paths)
+        self.assertIn("/api/v1/health/ready", paths)
         self.assertIn("/api/v1/chat", paths)
 
     def test_health_response_does_not_require_llm(self) -> None:
         response = health()
         self.assertEqual(response.status, "ok")
         self.assertFalse(response.llm_required)
+
+    def test_liveness_only_reports_process_response(self) -> None:
+        response = health_live()
+        self.assertEqual(response.status, "ok")
+        self.assertEqual(response.service, "nes-ai-qa-core")
+
+    def test_api_metrics_snapshot_is_registered_and_contains_no_business_detail(self) -> None:
+        paths = {route.path for route in app.routes}
+        self.assertIn("/api/v1/system/metrics/api", paths)
+        response = api_metrics_snapshot()
+        self.assertIn("total_requests", response)
+        self.assertNotIn("question", response)
+
+    def test_ai_metrics_snapshot_is_registered_and_contains_no_query_content(self) -> None:
+        paths = {route.path for route in app.routes}
+        self.assertIn("/api/v1/system/metrics/ai", paths)
+        response = ai_metrics_snapshot()
+        self.assertIn("rag_no_result_count", response)
+        self.assertNotIn("question", response)
+        self.assertNotIn("document", response)
+
+    def test_import_metrics_requires_the_configured_import_database(self) -> None:
+        with self.assertRaises(HTTPException) as context:
+            import_metrics_snapshot()
+        self.assertEqual(context.exception.status_code, 503)
+
+    def test_system_status_does_not_claim_public_demo_is_business_data(self) -> None:
+        response = system_status()
+        self.assertEqual(response.data_mode, "public_synthetic_demo")
+        self.assertIsNone(response.data_date)
+        self.assertIsNone(response.data_batch)
+        self.assertTrue(response.degraded)
+
+    def test_test_environment_is_ready_only_for_public_demo(self) -> None:
+        with patch.dict(os.environ, {"QA_CORE_ENV": "test"}, clear=True):
+            response = health_ready()
+        self.assertEqual(response.status, "ready")
+        self.assertEqual(response.profile, "public_demo")
+        self.assertEqual(response.components[0].name, "public_demo")
+
+    def test_pilot_readiness_does_not_claim_unimplemented_dependencies_are_healthy(self) -> None:
+        with patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True):
+            response = health_ready()
+        self.assertEqual(response.status, "not_ready")
+        self.assertEqual(response.profile, "formal_pilot")
+        self.assertEqual(response.components[0].state, "NOT_IMPLEMENTED")
+
+    def test_unknown_environment_is_not_ready(self) -> None:
+        with patch.dict(os.environ, {"QA_CORE_ENV": "staging"}, clear=True):
+            response = health_ready()
+        self.assertEqual(response.status, "not_ready")
+        self.assertEqual(response.profile, "invalid_environment")
 
     def test_legacy_routes_are_kept(self) -> None:
         paths = {route.path for route in app.routes}
@@ -44,6 +118,99 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.intent, "product_query")
         self.assertEqual(response.session_id, "api-test")
         self.assertEqual(response.tool_name, "get_product")
+
+    def test_clear_chat_memory_removes_only_short_term_context(self) -> None:
+        chat(ChatRequest(session_id="memory-clear", question="查询 P1001"))
+        request = type("RequestStub", (), {"cookies": {}, "headers": {}})()
+
+        with patch("app.main.auth_service", None):
+            response = clear_chat_memory("memory-clear", request)
+
+        self.assertTrue(response.cleared)
+        self.assertEqual(response.session_id, "memory-clear")
+
+    def test_chat_exposes_controlled_unavailable_reason_code(self) -> None:
+        response = chat(ChatRequest(session_id="api-test", question="现在实时库存是多少"))
+        self.assertEqual(response.intent, "unavailable")
+        self.assertEqual(response.routing_reason_code, "MISSING_INVENTORY_SNAPSHOT")
+        self.assertEqual(response.answer_mode, "evidence_unavailable")
+        self.assertEqual(response.degraded_reason, "MISSING_INVENTORY_SNAPSHOT")
+
+    def test_chat_returns_metric_formula_dates_and_data_version_evidence(self) -> None:
+        metric_evidence = MetricEvidence(
+            metric="sales_amount",
+            formula="SUM(recorded_sales_amount) WHERE is_formal_sales_status=true",
+            business_dates=(date(2026, 1, 14), date(2026, 1, 15)),
+            data_version_id="00000000-0000-4000-8000-000000000010",
+            data_version_key="public-synthetic-v1",
+            source_system="public-synthetic",
+            status_filter="is_formal_sales_status=true",
+        )
+        result = AssistantResult(
+            answer="公开合成指标答案",
+            sources=[],
+            decision=RouteDecision(
+                Intent.STRUCTURED_METRIC,
+                0.9,
+                "受控结构化指标",
+                "STRUCTURED_DATA_REQUIRED",
+            ),
+            session_id="api-metric",
+            resolved_question="比较 2026-01-14 与 2026-01-15 的销售额",
+            answer_mode="controlled_metric",
+            metric_evidence=metric_evidence,
+        )
+        with patch("app.main.assistant.handle", return_value=result):
+            response = chat(
+                ChatRequest(
+                    session_id="api-metric", question="比较 2026-01-14 与 2026-01-15 的销售额"
+                )
+            )
+
+        self.assertIsNotNone(response.metric_evidence)
+        self.assertEqual(response.metric_evidence.formula, metric_evidence.formula)
+        self.assertEqual(
+            response.metric_evidence.business_dates, list(metric_evidence.business_dates)
+        )
+        self.assertEqual(response.metric_evidence.data_version_key, "public-synthetic-v1")
+
+    def test_chat_returns_rag_source_scores_and_knowledge_base_version(self) -> None:
+        rag_evidence = RagEvidence(
+            knowledge_base_version_id="kb-id",
+            knowledge_base_version_key="kb-public-synthetic-v1",
+            retrieval_contract_version="retrieval-local-v1",
+            retrieval_mode="authorized_local_tfidf",
+        )
+        result = AssistantResult(
+            answer="公开合成授权资料答案",
+            sources=[
+                SearchResult(
+                    text="七天内可以申请退货。",
+                    score=0.85,
+                    position=1,
+                    source="public-policy.txt",
+                    document_version_id="doc-id",
+                )
+            ],
+            decision=RouteDecision(
+                Intent.RAG_DOCUMENT,
+                0.9,
+                "授权文档检索",
+                "AUTHORIZED_DOCUMENT_REQUIRED",
+            ),
+            session_id="api-rag",
+            resolved_question="七天无理由规则是什么？",
+            answer_mode="authorized_rag",
+            retrieval_mode="authorized_local_tfidf",
+            rag_evidence=rag_evidence,
+        )
+        with patch("app.main.assistant.handle", return_value=result):
+            response = chat(ChatRequest(session_id="api-rag", question="七天无理由规则是什么？"))
+
+        self.assertEqual(response.sources[0].score, 0.85)
+        self.assertEqual(response.sources[0].document_version_id, "doc-id")
+        self.assertIsNotNone(response.rag_evidence)
+        self.assertEqual(response.rag_evidence.knowledge_base_version_key, "kb-public-synthetic-v1")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,37 @@
+"""Celery Worker 入口；消息参数只允许内部 task_id。"""
+
+from __future__ import annotations
+
+from celery import Celery
+
+from app.import_admission import INGEST_QUEUE_NAME, INGEST_TASK_NAME
+from app.ingestion_worker import service_from_environment
+from app.runtime_reliability import configure_celery_reliability
+
+celery_app = Celery("qa_core")
+configure_celery_reliability(celery_app)
+
+
+@celery_app.task(name=INGEST_TASK_NAME)
+def ingest_and_publish(task_id: str) -> dict[str, str | None]:
+    result = service_from_environment().run(task_id)
+    if result.retry_task_id is not None:
+        try:
+            celery_app.send_task(
+                INGEST_TASK_NAME,
+                args=[result.retry_task_id],
+                kwargs={},
+                queue=INGEST_QUEUE_NAME,
+                countdown=10,
+            )
+        except Exception:
+            # 新尝试已由数据库记录为 pending；broker 恢复后只能投递该 task_id。
+            pass
+    return {
+        "task_id": result.task_id,
+        "state": result.state,
+        "candidate_data_version_id": result.candidate_data_version_id,
+        "index_result": result.index_result,
+        "cache_cleanup_state": result.cache_cleanup_state,
+        "retry_task_id": result.retry_task_id,
+    }

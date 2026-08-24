@@ -1,34 +1,442 @@
 """NES-AI 前置问答能力独立演示版的 FastAPI 入口。"""
 
+from datetime import date
 from pathlib import Path
+from time import perf_counter
+from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.base import RequestResponseEndpoint
 
+from app.ai_metrics import ai_runtime_metrics
+from app.auth_service import (
+    SESSION_COOKIE_NAME,
+    AuthenticationError,
+    AuthenticationService,
+    service_from_environment,
+)
 from app.commerce import CommerceStore
-from app.document_store import DocumentStore
+from app.document_store import MAX_DOCUMENT_BYTES, DocumentStore
+from app.execution_records import recorder_from_environment
+from app.import_admission import (
+    ImportAdmissionError,
+    ImportSubmission,
+)
+from app.import_admission import (
+    service_from_environment as import_service_from_environment,
+)
+from app.import_metrics import ImportMetricsService
+from app.import_status import ImportStatusService
 from app.memory import ConversationMemory
+from app.observability import (
+    api_request_metrics,
+    configure_private_file_logging_from_environment,
+    correlation_context,
+    log_event,
+    new_correlation_id,
+)
+from app.readiness import liveness, readiness
 from app.schemas import (
+    AiMetricsSnapshotResponse,
+    ApiMetricsSnapshotResponse,
+    AuthSessionResponse,
     ChatRequest,
     ChatResponse,
     DocumentResponse,
     HealthResponse,
+    ImportAdmissionResponse,
+    ImportCompletedStepResponse,
+    ImportMetricsSnapshotResponse,
+    ImportTaskStatusResponse,
+    LivenessResponse,
+    LoginRequest,
+    MemoryClearResponse,
+    MetricEvidenceResponse,
     OrderResponse,
     ProductResponse,
+    RagEvidenceResponse,
+    ReadinessResponse,
     SourceResponse,
+    SystemStatusResponse,
 )
 from app.service import EcommerceAssistant
 from app.settings import bailian_rag_status
-
+from app.structured_metrics import service_from_environment as structured_metrics_from_environment
+from app.web_security import https_enabled, issue_csrf_cookie, require_csrf
 
 app = FastAPI(
     title="NES-AI 电商智能问答 Core",
     description="2026 年整理的独立开源演示版：意图路由、只读工具、会话记忆和可降级 RAG。",
     version="1.1.0",
 )
+configure_private_file_logging_from_environment()
+STATIC_DIR = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 store = DocumentStore(Path("data"))
 commerce_store = CommerceStore(Path("data"))
 conversation_memory = ConversationMemory()
-assistant = EcommerceAssistant(store, commerce_store, conversation_memory)
+assistant = EcommerceAssistant(
+    store,
+    commerce_store,
+    conversation_memory,
+    structured_metrics=structured_metrics_from_environment(),
+    execution_recorder=recorder_from_environment(),
+)
+auth_service = service_from_environment()
+import_admission = import_service_from_environment()
+
+
+@app.middleware("http")
+async def request_context(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    """为每个 API 请求建立同一条受控关联链路。"""
+    request_id = str(uuid4())
+    correlation_id = new_correlation_id()
+    request.state.request_id = request_id
+    request.state.correlation_id = correlation_id
+    started_at = perf_counter()
+    with correlation_context(correlation_id):
+        try:
+            if _requires_authenticated_user(request):
+                response = _authenticate_api_request(request)
+                if response is None:
+                    response = await call_next(request)
+            else:
+                response = await call_next(request)
+        except Exception as error:
+            response = await unexpected_error(request, error)
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Correlation-ID"] = correlation_id
+        latency_ms = _elapsed_ms(started_at)
+        log_event(
+            "request.completed",
+            component="api",
+            request_id=request_id,
+            http_method=request.method,
+            route_template=_route_template(request),
+            http_status=response.status_code,
+            outcome="success" if response.status_code < 400 else "failed",
+            latency_ms=latency_ms,
+        )
+        if _is_api_metric_request(request.url.path):
+            api_request_metrics.record(
+                endpoint_group=_api_endpoint_group(_route_template(request)),
+                status_code=response.status_code,
+                latency_ms=latency_ms,
+            )
+    return response
+
+
+def _route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    return path if isinstance(path, str) else "unmatched"
+
+
+def _elapsed_ms(started_at: float) -> int:
+    return max(0, round((perf_counter() - started_at) * 1_000))
+
+
+def _api_endpoint_group(route_template: str) -> str:
+    """以代码固定组别聚合 API 指标，不能把 URL 参数作为标签。"""
+    if route_template.startswith("/api/v1/health") or route_template == "/health":
+        return "health"
+    if route_template.startswith("/api/v1/auth"):
+        return "auth"
+    if route_template.startswith("/api/v1/chat") or route_template == "/chat":
+        return "chat"
+    if route_template.startswith("/api/v1/imports"):
+        return "imports"
+    if route_template.startswith(("/api/v1/products", "/api/v1/orders")):
+        return "commerce"
+    if route_template.startswith("/api/v1/system"):
+        return "system"
+    return "other"
+
+
+def _is_api_metric_request(path: str) -> bool:
+    """只统计 API 及其兼容入口，不把页面和静态资源计入 API 指标。"""
+    return path.startswith("/api/") or path in {"/health", "/chat", "/documents"}
+
+
+def _requires_authenticated_user(request: Request) -> bool:
+    """公开合成演示保持开放；配置认证数据库后保护业务查询与资料接口。"""
+    if auth_service is None:
+        return False
+    return request.url.path in {
+        "/chat",
+        "/documents",
+        "/api/v1/chat",
+        "/api/v1/documents",
+        "/api/v1/imports",
+    } or request.url.path.startswith(
+        ("/api/v1/chat/sessions/", "/api/v1/products", "/api/v1/orders", "/api/v1/imports")
+    )
+
+
+def _authenticate_api_request(request: Request) -> Response | None:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        return _error_response(
+            request, status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。"
+        )
+    try:
+        request.state.user_id = auth_service.authenticated_user(token)  # type: ignore[union-attr]
+    except AuthenticationError:
+        return _error_response(
+            request,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="登录状态无效或已过期，请重新登录。",
+        )
+    return None
+
+
+def _request_id(request: Request) -> str:
+    """异常处理器也能安全取得请求编号。"""
+    return str(getattr(request.state, "request_id", uuid4()))
+
+
+def _correlation_id(request: Request) -> str:
+    """导入任务只接收 API 入口生成的随机关联 ID。"""
+    return str(getattr(request.state, "correlation_id", new_correlation_id()))
+
+
+def _error_response(request: Request, *, status_code: int, detail: str) -> JSONResponse:
+    request_id = _request_id(request)
+    response = JSONResponse(
+        status_code=status_code,
+        content={"detail": detail, "request_id": request_id},
+    )
+    response.headers["X-Request-ID"] = request_id
+    return response
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handled_http_exception(request: Request, error: StarletteHTTPException) -> JSONResponse:
+    """将 HTTP 错误统一成不泄露实现细节的用户提示。"""
+    if error.status_code >= 500:
+        detail = "服务暂时无法完成请求，请稍后重试。"
+    elif error.status_code == status.HTTP_404_NOT_FOUND:
+        detail = "请求的页面或接口不存在。"
+    elif isinstance(error.detail, str):
+        detail = error.detail
+    else:
+        detail = "请求无法完成，请检查后重试。"
+    return _error_response(request, status_code=error.status_code, detail=detail)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, _: RequestValidationError) -> JSONResponse:
+    """不向页面返回字段结构、值或框架校验细节。"""
+    return _error_response(
+        request,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail="请求参数不符合要求，请检查后重试。",
+    )
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, _: Exception) -> JSONResponse:
+    """兜底异常只暴露请求编号，日志保持白名单元数据。"""
+    request_id = _request_id(request)
+    log_event(
+        "request.unexpected_error",
+        component="api",
+        request_id=request_id,
+        route_template=_route_template(request),
+        outcome="failed",
+        reason_code="UNEXPECTED_ERROR",
+    )
+    return _error_response(
+        request,
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="服务暂时无法完成请求，请稍后重试。",
+    )
+
+
+def _require_auth_service() -> AuthenticationService:
+    if auth_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="认证服务尚未配置。",
+        )
+    return auth_service
+
+
+def _require_import_admission() -> tuple[object, object]:
+    if import_admission is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="真实数据导入尚未配置。",
+        )
+    return import_admission
+
+
+def _require_import_status_service() -> ImportStatusService:
+    """状态页复用已通过 Pilot 配置门禁的受控数据库连接。"""
+    service, _ = _require_import_admission()
+    return ImportStatusService(service.engine)  # type: ignore[union-attr]
+
+
+def _require_import_metrics_service() -> ImportMetricsService:
+    """指标只读取已通过 Pilot 门禁的任务数据库，不读取文件或 broker。"""
+    service, _ = _require_import_admission()
+    return ImportMetricsService(service.engine)  # type: ignore[union-attr]
+
+
+@app.post("/api/v1/auth/login", response_model=AuthSessionResponse, summary="管理员登录")
+def login(payload: LoginRequest, response: Response) -> AuthSessionResponse:
+    try:
+        session = _require_auth_service().login(payload.login_name, payload.password)
+    except AuthenticationError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录失败。") from None
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session.token,
+        httponly=True,
+        samesite="strict",
+        secure=https_enabled(),
+        max_age=int((_require_auth_service().session_ttl).total_seconds()),
+        path="/",
+    )
+    issue_csrf_cookie(response)
+    return AuthSessionResponse(user_id=session.user_id)
+
+
+@app.post("/api/v1/auth/logout", status_code=status.HTTP_204_NO_CONTENT, summary="退出登录")
+def logout(request: Request, response: Response) -> Response:
+    require_csrf(request)
+    service = _require_auth_service()
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if token:
+        service.logout(token)
+    response.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    response.delete_cookie("qa_core_csrf", path="/")
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
+@app.get("/api/v1/auth/me", response_model=AuthSessionResponse, summary="当前登录状态")
+def current_user(request: Request) -> AuthSessionResponse:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。")
+    try:
+        user_id = _require_auth_service().authenticated_user(token)
+    except AuthenticationError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。") from None
+    return AuthSessionResponse(user_id=user_id)
+
+
+@app.post(
+    "/api/v1/imports",
+    response_model=ImportAdmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="接收真实数据导入批次",
+)
+async def admit_import(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    entity_kinds: list[str] = Form(...),
+    source_system: str = Form(..., min_length=1, max_length=64),
+    source_export_id: str = Form(..., min_length=1, max_length=128),
+    schema_version: str = Form(..., min_length=1, max_length=64),
+    authorization_scope_ref: str = Form(..., min_length=1, max_length=128),
+    business_date_start: date | None = Form(None),
+    business_date_end: date | None = Form(None),
+) -> ImportAdmissionResponse:
+    """先持久化待处理任务，再向受控队列投递其内部 ID。"""
+    require_csrf(request)
+    if len(files) != len(entity_kinds):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="文件类型参数不匹配。"
+        )
+    service, storage = _require_import_admission()
+    staged_files = []
+    try:
+        for uploaded_file, entity_kind in zip(files, entity_kinds, strict=True):
+            staged_files.append(await storage.stage(uploaded_file, entity_kind=entity_kind))
+        result = service.admit(
+            submitted_by_user_id=request.state.user_id,
+            submission=ImportSubmission(
+                source_system=source_system,
+                source_export_id=source_export_id,
+                schema_version=schema_version,
+                authorization_scope_ref=authorization_scope_ref,
+                business_date_start=business_date_start,
+                business_date_end=business_date_end,
+            ),
+            staged_files=staged_files,
+            correlation_id=_correlation_id(request),
+        )
+        if result.reused:
+            storage.remove(staged_files)
+    except ImportAdmissionError as error:
+        storage.remove(staged_files)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="导入文件或信息不符合要求。"
+        ) from error
+    except Exception:
+        storage.remove(staged_files)
+        raise
+    return ImportAdmissionResponse(**result.__dict__)
+
+
+@app.get(
+    "/api/v1/imports/tasks",
+    response_model=list[ImportTaskStatusResponse],
+    summary="查看当前管理员的导入任务状态",
+)
+def list_import_tasks(
+    request: Request, limit: int = Query(default=20, ge=1, le=50)
+) -> list[ImportTaskStatusResponse]:
+    """仅展示当前管理员创建的任务，不返回文件或业务数据。"""
+    statuses = _require_import_status_service().list_for_user(request.state.user_id, limit=limit)
+    return [
+        ImportTaskStatusResponse(
+            task_id=task_status.task_id,
+            batch_id=task_status.batch_id,
+            state=task_status.state,
+            state_label=task_status.state_label,
+            attempt_no=task_status.attempt_no,
+            created_at=task_status.created_at,
+            state_changed_at=task_status.state_changed_at,
+            finished_at=task_status.finished_at,
+            completed_step_count=task_status.completed_step_count,
+            total_step_count=task_status.total_step_count,
+            latest_completed_step=(
+                ImportCompletedStepResponse(**task_status.latest_completed_step.__dict__)
+                if task_status.latest_completed_step is not None
+                else None
+            ),
+            completed_steps=[
+                ImportCompletedStepResponse(**step.__dict__) for step in task_status.completed_steps
+            ],
+            failed_step=task_status.failed_step,
+            failure_message=task_status.failure_message,
+            recommended_action=task_status.recommended_action,
+        )
+        for task_status in statuses
+    ]
+
+
+@app.get("/", include_in_schema=False)
+def web_home() -> FileResponse:
+    """提供不包含真实数据的最小 Web 壳；业务权限由后续任务接入。"""
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/health", response_model=HealthResponse, summary="健康检查（兼容入口）")
@@ -42,6 +450,61 @@ def health() -> HealthResponse:
         llm_required=False,
         cloud_rag_configured=configured,
         cloud_rag_status=rag_status,
+    )
+
+
+@app.get("/api/v1/health/live", response_model=LivenessResponse, summary="进程存活检查")
+def health_live() -> LivenessResponse:
+    return liveness()
+
+
+@app.get("/api/v1/health/ready", response_model=ReadinessResponse, summary="当前范围依赖就绪检查")
+def health_ready() -> ReadinessResponse:
+    return readiness()
+
+
+@app.get(
+    "/api/v1/system/metrics/api",
+    response_model=ApiMetricsSnapshotResponse,
+    summary="查看本进程 API 指标聚合快照",
+)
+def api_metrics_snapshot() -> dict[str, object]:
+    """仅返回固定低基数聚合；当前请求将在响应完成后计入下一次快照。"""
+    return api_request_metrics.snapshot()
+
+
+@app.get(
+    "/api/v1/system/metrics/imports",
+    response_model=ImportMetricsSnapshotResponse,
+    summary="查看导入任务运行指标聚合快照",
+)
+def import_metrics_snapshot() -> dict[str, object]:
+    """只聚合任务状态；pending 是数据库队列深度代理，不是 Redis broker 深度。"""
+    return _require_import_metrics_service().snapshot().as_response()
+
+
+@app.get(
+    "/api/v1/system/metrics/ai",
+    response_model=AiMetricsSnapshotResponse,
+    summary="查看 RAG、模型和现有缓存的聚合指标",
+)
+def ai_metrics_snapshot() -> dict[str, object]:
+    """仅返回进程内受控聚合；Token 只统计模型明确回传的 usage。"""
+    return ai_runtime_metrics.snapshot()
+
+
+@app.get("/api/v1/system/status", response_model=SystemStatusResponse, summary="当前数据与降级状态")
+def system_status() -> SystemStatusResponse:
+    """返回页面所需的真实系统边界，绝不把公开示例标记为业务数据批次。"""
+    return SystemStatusResponse(
+        data_date=None,
+        data_batch=None,
+        data_mode="public_synthetic_demo",
+        degraded=True,
+        degradation_reason=(
+            "当前为公开合成演示：未接入真实业务数据、正式数据库或导入批次；"
+            "问答仅使用仓库内公开示例与本地检索。"
+        ),
     )
 
 
@@ -59,7 +522,8 @@ def health() -> HealthResponse:
 )
 async def upload_document(file: UploadFile = File(...)) -> DocumentResponse:
     try:
-        document = store.add(file.filename or "unnamed.txt", await file.read())
+        content = await file.read(MAX_DOCUMENT_BYTES + 1)
+        document = store.add(file.filename or "", content)
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     return DocumentResponse(**document.__dict__)
@@ -79,11 +543,19 @@ def chat(request: ChatRequest) -> ChatResponse:
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     except RuntimeError as error:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
+        ) from error
     return ChatResponse(
         answer=result.answer,
         sources=[
-            SourceResponse(filename=source.source, position=source.position, text=source.text, score=source.score)
+            SourceResponse(
+                filename=source.source,
+                position=source.position,
+                text=source.text,
+                score=source.score,
+                document_version_id=source.document_version_id,
+            )
             for source in result.sources
         ],
         tool_name=result.tool_name,
@@ -91,6 +563,7 @@ def chat(request: ChatRequest) -> ChatResponse:
         session_id=result.session_id,
         intent=result.decision.intent.value,
         routing_reason=result.decision.reason,
+        routing_reason_code=result.decision.reason_code,
         resolved_question=result.resolved_question,
         answer_mode=result.answer_mode,
         needs_human_confirmation=result.needs_human_confirmation,
@@ -98,7 +571,46 @@ def chat(request: ChatRequest) -> ChatResponse:
         retrieval_mode=result.retrieval_mode,
         rerank_applied=result.rerank_applied,
         degraded_reason=result.degraded_reason,
+        metric_evidence=(
+            MetricEvidenceResponse(
+                metric=result.metric_evidence.metric,
+                formula=result.metric_evidence.formula,
+                business_dates=list(result.metric_evidence.business_dates),
+                data_version_id=result.metric_evidence.data_version_id,
+                data_version_key=result.metric_evidence.data_version_key,
+                source_system=result.metric_evidence.source_system,
+                status_filter=result.metric_evidence.status_filter,
+            )
+            if result.metric_evidence is not None
+            else None
+        ),
+        rag_evidence=(
+            RagEvidenceResponse(
+                knowledge_base_version_id=result.rag_evidence.knowledge_base_version_id,
+                knowledge_base_version_key=result.rag_evidence.knowledge_base_version_key,
+                retrieval_contract_version=result.rag_evidence.retrieval_contract_version,
+                retrieval_mode=result.rag_evidence.retrieval_mode,
+            )
+            if result.rag_evidence is not None
+            else None
+        ),
     )
+
+
+@app.delete(
+    "/api/v1/chat/sessions/{session_id}/memory",
+    response_model=MemoryClearResponse,
+    summary="清除本次短期会话上下文",
+)
+def clear_chat_memory(session_id: str, request: Request) -> MemoryClearResponse:
+    """只删除本进程的实体/偏好，不删除业务数据、导入记录或登录会话。"""
+    if auth_service is not None:
+        require_csrf(request)
+    try:
+        cleared = conversation_memory.clear(session_id)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+    return MemoryClearResponse(session_id=session_id, cleared=cleared)
 
 
 @app.get("/api/v1/products", response_model=list[ProductResponse], summary="只读查询商品")
@@ -106,7 +618,9 @@ def search_products(keyword: str = Query(default="", max_length=100)) -> list[Pr
     return [ProductResponse(**item.__dict__) for item in commerce_store.search_products(keyword)]
 
 
-@app.get("/api/v1/products/{product_id}", response_model=ProductResponse, summary="按编号只读查询商品")
+@app.get(
+    "/api/v1/products/{product_id}", response_model=ProductResponse, summary="按编号只读查询商品"
+)
 def get_product(product_id: str) -> ProductResponse:
     product = commerce_store.get_product(product_id)
     if not product:
@@ -114,7 +628,9 @@ def get_product(product_id: str) -> ProductResponse:
     return ProductResponse(**product.__dict__)
 
 
-@app.get("/api/v1/orders/{order_id}", response_model=OrderResponse, summary="按编号只读查询模拟订单")
+@app.get(
+    "/api/v1/orders/{order_id}", response_model=OrderResponse, summary="按编号只读查询模拟订单"
+)
 def get_order(order_id: str) -> OrderResponse:
     order = commerce_store.get_order(order_id)
     if not order:

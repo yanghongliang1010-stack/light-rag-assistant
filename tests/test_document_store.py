@@ -5,7 +5,7 @@ from pathlib import Path
 
 os.environ["RAG_PROVIDER"] = "local"
 
-from app.document_store import DocumentStore
+from app.document_store import MAX_DOCUMENT_BYTES, DocumentStore
 
 
 class DocumentStoreTests(unittest.TestCase):
@@ -21,3 +21,13 @@ class DocumentStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "只支持"):
                 DocumentStore(Path(directory)).add("guide.pdf", b"not a PDF parser yet")
+
+    def test_oversized_document_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "不能超过 1 MiB"):
+                DocumentStore(Path(directory)).add("guide.txt", b"a" * (MAX_DOCUMENT_BYTES + 1))
+
+    def test_unsafe_filename_is_rejected_instead_of_being_sanitized(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "不能包含路径"):
+                DocumentStore(Path(directory)).add("../guide.txt", b"safe content")

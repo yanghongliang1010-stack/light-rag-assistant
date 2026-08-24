@@ -18,6 +18,7 @@ class SearchResult:
     score: float
     position: int
     source: str = "未知文档"
+    document_version_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,9 @@ def split_text(text: str, chunk_size: int = 120) -> list[str]:
     if chunk_size <= 0:
         raise ValueError("chunk_size 必须大于 0")
 
-    sentences = [item.strip() for item in re.split(r"(?<=[。！？.!?])\s*|\n+", text) if item.strip()]
+    sentences = [
+        item.strip() for item in re.split(r"(?<=[。！？.!?])\s*|\n+", text) if item.strip()
+    ]
     chunks: list[str] = []
     current = ""
     for sentence in sentences:
@@ -51,7 +54,10 @@ def split_text(text: str, chunk_size: int = 120) -> list[str]:
             if current:
                 chunks.append(current)
                 current = ""
-            pieces = [sentence[index : index + chunk_size] for index in range(0, len(sentence), chunk_size)]
+            pieces = [
+                sentence[index : index + chunk_size]
+                for index in range(0, len(sentence), chunk_size)
+            ]
             chunks.extend(pieces[:-1])
             current = pieces[-1]
             continue
@@ -98,7 +104,9 @@ class TfidfRetriever:
         query_counts = Counter(_tokens(question))
         query_vector = self._vector(query_counts)
         results: list[SearchResult] = []
-        for position, (chunk, counts, source) in enumerate(zip(self.chunks, self.chunk_counts, self.sources), start=1):
+        for position, (chunk, counts, source) in enumerate(
+            zip(self.chunks, self.chunk_counts, self.sources), start=1
+        ):
             score = _cosine_similarity(query_vector, self._vector(counts))
             results.append(SearchResult(text=chunk, score=score, position=position, source=source))
         ranked = sorted(results, key=lambda result: result.score, reverse=True)[:top_k]
@@ -110,7 +118,8 @@ class TfidfRetriever:
             return {}
         document_count = len(self.chunks)
         return {
-            token: (count / total) * (math.log((document_count + 1) / (self.document_frequency[token] + 1)) + 1)
+            token: (count / total)
+            * (math.log((document_count + 1) / (self.document_frequency[token] + 1)) + 1)
             for token, count in counts.items()
         }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import ssl
+import time
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -12,7 +13,6 @@ import certifi
 
 from app.retrieval import RetrievalOutcome, Retriever, SearchResult
 from app.settings import get_llm_settings
-
 
 _SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 
@@ -49,7 +49,13 @@ def answer_question(question: str, retriever: Retriever, top_k: int = 3) -> Answ
         ],
     }
     try:
-        response = _post_json(settings["LLM_BASE_URL"], settings["LLM_API_KEY"], body)
+        response = _post_json(
+            str(settings["LLM_BASE_URL"]),
+            str(settings["LLM_API_KEY"]),
+            body,
+            timeout_seconds=float(settings.get("LLM_TIMEOUT_SECONDS", 30.0)),
+            max_retries=int(settings.get("LLM_MAX_RETRIES", 1)),
+        )
     except RuntimeError:
         return _retrieval_fallback(outcome)
     try:
@@ -96,17 +102,40 @@ def _build_user_message(question: str, sources: list[SearchResult]) -> str:
     return f"问题：{question}\n\n可用资料：\n{material}"
 
 
-def _post_json(url: str, api_key: str, body: dict[str, object]) -> dict[str, object]:
+def _post_json(
+    url: str,
+    api_key: str,
+    body: dict[str, object],
+    *,
+    timeout_seconds: float = 30.0,
+    max_retries: int = 0,
+) -> dict[str, object]:
+    """调用兼容模型接口；只重试明确的暂时性读取失败。"""
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     request = Request(
         url,
         data=json.dumps(body).encode("utf-8"),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
-    try:
-        with urlopen(request, timeout=30, context=_SSL_CONTEXT) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except HTTPError as error:
-        raise RuntimeError(f"云端模型请求失败（HTTP {error.code}）。") from error
-    except URLError as error:
-        raise RuntimeError(f"无法连接云端模型：{error.reason}") from error
+    for attempt in range(max_retries + 1):
+        try:
+            with urlopen(request, timeout=timeout_seconds, context=_SSL_CONTEXT) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            if (error.code == 429 or error.code >= 500) and attempt < max_retries:
+                _retry_pause(attempt)
+                continue
+            raise RuntimeError(f"云端模型请求失败（HTTP {error.code}）。") from error
+        except (URLError, TimeoutError, OSError) as error:
+            if attempt < max_retries:
+                _retry_pause(attempt)
+                continue
+            raise RuntimeError("无法连接云端模型。") from error
+    raise RuntimeError("云端模型请求失败。")
+
+
+def _retry_pause(attempt: int) -> None:
+    time.sleep(min(0.25 * (2**attempt), 1.0))

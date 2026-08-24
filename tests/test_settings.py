@@ -2,12 +2,15 @@ import os
 import unittest
 from unittest.mock import patch
 
-from app.settings import get_bailian_rag_settings
+from app.settings import get_bailian_rag_settings, get_mixed_model_settings
 
 
 class BailianSettingsTests(unittest.TestCase):
     def test_auto_without_configuration_uses_local_mode(self) -> None:
-        with patch.dict(os.environ, {"RAG_PROVIDER": "auto"}, clear=True), patch("app.settings.load_dotenv"):
+        with (
+            patch.dict(os.environ, {"RAG_PROVIDER": "auto"}, clear=True),
+            patch("app.settings.load_dotenv"),
+        ):
             self.assertIsNone(get_bailian_rag_settings())
 
     def test_local_provider_ignores_existing_cloud_key(self) -> None:
@@ -75,6 +78,52 @@ class BailianSettingsTests(unittest.TestCase):
         with patch.dict(os.environ, environment, clear=True), patch("app.settings.load_dotenv"):
             with self.assertRaises(RuntimeError):
                 get_bailian_rag_settings()
+
+
+class MixedModelSettingsTests(unittest.TestCase):
+    def test_local_loopback_model_can_omit_api_key(self) -> None:
+        environment = {
+            "LLM_BASE_URL": "http://127.0.0.1:11434/v1/chat/completions",
+            "LLM_MODEL": "public-synthetic-model",
+        }
+        with patch.dict(os.environ, environment, clear=True), patch("app.settings.load_dotenv"):
+            settings = get_mixed_model_settings()
+        self.assertEqual(settings["MODEL_RUNTIME_MODE"], "LOCAL_MODEL_APPROVED")
+        self.assertEqual(settings["LLM_API_KEY"], "")
+        self.assertEqual(settings["LLM_TIMEOUT_SECONDS"], 30.0)
+        self.assertEqual(settings["LLM_MAX_RETRIES"], 1)
+
+    def test_external_model_requires_explicit_switch_and_key(self) -> None:
+        environment = {
+            "LLM_BASE_URL": "https://example.test/v1/chat/completions",
+            "LLM_MODEL": "public-synthetic-model",
+            "LLM_API_KEY": "test-secret-key",
+            "QA_CORE_EXTERNAL_AI_ENABLED": "false",
+        }
+        with patch.dict(os.environ, environment, clear=True), patch("app.settings.load_dotenv"):
+            with self.assertRaisesRegex(RuntimeError, "外部模型尚未启用"):
+                get_mixed_model_settings()
+
+    def test_external_model_uses_external_approved_mode_after_explicit_switch(self) -> None:
+        environment = {
+            "LLM_BASE_URL": "https://example.test/v1/chat/completions",
+            "LLM_MODEL": "public-synthetic-model",
+            "LLM_API_KEY": "test-secret-key",
+            "QA_CORE_EXTERNAL_AI_ENABLED": "true",
+        }
+        with patch.dict(os.environ, environment, clear=True), patch("app.settings.load_dotenv"):
+            settings = get_mixed_model_settings()
+        self.assertEqual(settings["MODEL_RUNTIME_MODE"], "EXTERNAL_MODEL_APPROVED")
+
+    def test_model_transport_timeout_and_retry_bounds_are_enforced(self) -> None:
+        environment = {
+            "LLM_BASE_URL": "http://127.0.0.1:11434/v1/chat/completions",
+            "LLM_MODEL": "public-synthetic-model",
+            "LLM_TIMEOUT_SECONDS": "121",
+        }
+        with patch.dict(os.environ, environment, clear=True), patch("app.settings.load_dotenv"):
+            with self.assertRaisesRegex(RuntimeError, "LLM_TIMEOUT_SECONDS"):
+                get_mixed_model_settings()
 
 
 if __name__ == "__main__":

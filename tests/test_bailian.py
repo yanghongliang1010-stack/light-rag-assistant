@@ -3,8 +3,8 @@ import ssl
 import tempfile
 import unittest
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 from app.bailian import (
     BailianClient,
@@ -58,14 +58,21 @@ class BailianClientTests(unittest.TestCase):
 
     def test_rerank_parses_index_and_score(self) -> None:
         client = BailianClient(settings())
-        response = {"results": [{"index": 1, "relevance_score": 0.91}, {"index": 0, "relevance_score": 0.22}]}
+        response = {
+            "results": [
+                {"index": 1, "relevance_score": 0.91},
+                {"index": 0, "relevance_score": 0.22},
+            ]
+        }
         with patch.object(client, "_post_json", return_value=response):
             ranked = client.rerank("问题", ["片段一", "片段二"], top_n=2)
         self.assertEqual(ranked, [(1, 0.91), (0, 0.22)])
 
     def test_rerank_rejects_duplicate_or_invalid_indices(self) -> None:
         client = BailianClient(settings())
-        response = {"results": [{"index": 0, "relevance_score": 0.8}, {"index": 0, "relevance_score": 0.7}]}
+        response = {
+            "results": [{"index": 0, "relevance_score": 0.8}, {"index": 0, "relevance_score": 0.7}]
+        }
         with patch.object(client, "_post_json", return_value=response):
             with self.assertRaises(BailianRequestError) as context:
                 client.rerank("问题", ["片段一"], top_n=1)
@@ -90,8 +97,13 @@ class BailianClientTests(unittest.TestCase):
 
     def test_500_is_retried_with_a_bounded_attempt_count(self) -> None:
         client = BailianClient(settings(retries=2))
-        error = HTTPError(client.settings.embedding_url, 500, "Server Error", hdrs=None, fp=io.BytesIO(b"{}"))
-        with patch("app.bailian.urlopen", side_effect=error) as request, patch("app.bailian._retry_pause"):
+        error = HTTPError(
+            client.settings.embedding_url, 500, "Server Error", hdrs=None, fp=io.BytesIO(b"{}")
+        )
+        with (
+            patch("app.bailian.urlopen", side_effect=error) as request,
+            patch("app.bailian._retry_pause"),
+        ):
             with self.assertRaises(BailianRequestError):
                 client.embed_texts(["测试"])
         self.assertEqual(request.call_count, 3)
@@ -119,11 +131,14 @@ class BailianRetrieverTests(unittest.TestCase):
                 settings(),
                 Path(directory) / "vectors.json",
             )
-            with patch.object(
-                retriever.client,
-                "embed_texts",
-                side_effect=[[[1.0, 0.0], [0.0, 1.0]], [[0.0, 1.0]]],
-            ), patch.object(retriever.client, "rerank", return_value=[(0, 0.95), (1, 0.2)]):
+            with (
+                patch.object(
+                    retriever.client,
+                    "embed_texts",
+                    side_effect=[[[1.0, 0.0], [0.0, 1.0]], [[0.0, 1.0]]],
+                ),
+                patch.object(retriever.client, "rerank", return_value=[(0, 0.95), (1, 0.2)]),
+            ):
                 outcome = retriever.retrieve("多久可以退货？", top_k=2)
 
         self.assertEqual(outcome.mode, "cloud_embedding_rerank")
@@ -139,11 +154,16 @@ class BailianRetrieverTests(unittest.TestCase):
                 settings(),
                 Path(directory) / "vectors.json",
             )
-            with patch.object(
-                retriever.client,
-                "embed_texts",
-                side_effect=[[[1.0, 0.0], [0.0, 1.0]], [[0.0, 1.0]]],
-            ), patch.object(retriever.client, "rerank", side_effect=BailianRequestError("timeout")):
+            with (
+                patch.object(
+                    retriever.client,
+                    "embed_texts",
+                    side_effect=[[[1.0, 0.0], [0.0, 1.0]], [[0.0, 1.0]]],
+                ),
+                patch.object(
+                    retriever.client, "rerank", side_effect=BailianRequestError("timeout")
+                ),
+            ):
                 outcome = retriever.retrieve("多久可以退货？", top_k=1)
 
         self.assertEqual(outcome.mode, "cloud_embedding")
@@ -159,7 +179,9 @@ class BailianRetrieverTests(unittest.TestCase):
                 settings(),
                 Path(directory) / "vectors.json",
             )
-            with patch.object(retriever.client, "embed_texts", side_effect=BailianRequestError("network_error")):
+            with patch.object(
+                retriever.client, "embed_texts", side_effect=BailianRequestError("network_error")
+            ):
                 outcome = retriever.retrieve("七天退货", top_k=1)
 
         self.assertEqual(outcome.mode, "tfidf_fallback")
@@ -172,16 +194,22 @@ class BailianRetrieverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             cache_path = Path(directory) / "vectors.json"
             first = BailianRetriever(chunks, sources, settings(), cache_path)
-            with patch.object(
-                first.client,
-                "embed_texts",
-                side_effect=[[[1.0, 0.0], [0.0, 1.0]], [[0.0, 1.0]]],
-            ) as first_embed, patch.object(first.client, "rerank", return_value=[(0, 0.9)]):
+            with (
+                patch.object(
+                    first.client,
+                    "embed_texts",
+                    side_effect=[[[1.0, 0.0], [0.0, 1.0]], [[0.0, 1.0]]],
+                ) as first_embed,
+                patch.object(first.client, "rerank", return_value=[(0, 0.9)]),
+            ):
                 first.retrieve("退货时间", top_k=1)
 
             second = BailianRetriever(chunks, sources, settings(), cache_path)
-            with patch.object(second.client, "embed_texts", return_value=[[0.0, 1.0]]) as second_embed, patch.object(
-                second.client, "rerank", return_value=[(0, 0.9)]
+            with (
+                patch.object(
+                    second.client, "embed_texts", return_value=[[0.0, 1.0]]
+                ) as second_embed,
+                patch.object(second.client, "rerank", return_value=[(0, 0.9)]),
             ):
                 second.retrieve("退货期限", top_k=1)
 

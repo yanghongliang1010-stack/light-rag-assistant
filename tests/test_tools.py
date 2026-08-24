@@ -7,13 +7,15 @@ os.environ["RAG_PROVIDER"] = "local"
 
 from app.document_store import DocumentStore
 from app.tools import choose_tool, execute_tool
+from tests.factories import synthetic_document
 
 
 class ToolTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.store = DocumentStore(Path(self.temporary_directory.name))
-        self.store.add("rag-guide.txt", "RAG 会先检索资料，再根据资料回答问题。".encode("utf-8"))
+        filename, content = synthetic_document()
+        self.store.add(filename, content)
 
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()

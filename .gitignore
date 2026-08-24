@@ -8,3 +8,20 @@ data/uploads/
 data/documents.json
 data/.cache/
 benchmarks/.cache/
+
+# Real business data and runtime artifacts must never enter the public repo.
+data/private/
+runtime/
+private-data/
+backups/
+exports/
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+*.csv
+*.xlsx
+*.xls
+!data/example_*.csv
+!data/example_*.xlsx

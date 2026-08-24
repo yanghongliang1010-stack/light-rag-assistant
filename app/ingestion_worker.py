@@ -1,0 +1,928 @@
+"""受控导入 Worker：只处理已登记的 task_id 与私有 CSV 引用。"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import os
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from celery.exceptions import SoftTimeLimitExceeded
+from sqlalchemy import func, select, update
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.import_models import (
+    data_version,
+    import_batch,
+    import_failure_report,
+    import_file,
+    import_task,
+    import_task_checkpoint,
+    order_detail_fact,
+    product,
+    product_snapshot,
+)
+from app.import_publication import ImportPublicationService, PublicationError
+from app.ingestion_checkpoints import (
+    CANDIDATE_VERSION_ALLOCATED,
+    CHECKPOINT_HANDLER_VERSION,
+    INDEX_REQUIREMENT_DECIDED,
+    INDEX_VERIFIED_OR_NA,
+    INPUTS_VERIFIED,
+    MANIFEST_LOCKED,
+    ORDER_FACTS_STAGED,
+    PRODUCT_SNAPSHOT_STAGED,
+    RECONCILIATION_PASSED,
+    SCHEMA_AND_KEYS_VALIDATED,
+    checkpoint_summary,
+)
+from app.observability import correlation_context, log_event, new_correlation_id
+from app.settings import load_dotenv
+
+PUBLIC_SYNTHETIC_SCHEMA_VERSION = "qa-core-public-example-v1"
+FORMAL_SALES_STATUSES = {"已完成", "已关闭"}
+PRODUCT_HEADERS = {
+    "product_id",
+    "product_name",
+    "category_name",
+    "listed_price",
+    "product_status",
+    "department_name",
+}
+ORDER_HEADERS = {
+    "order_detail_id",
+    "order_id",
+    "ordered_at",
+    "product_id",
+    "item_quantity",
+    "original_unit_price",
+    "gross_sales_amount",
+    "discount_amount",
+    "recorded_sales_amount",
+    "recorded_profit_amount",
+    "order_status",
+}
+FORBIDDEN_FIELD_NAMES = {
+    "name",
+    "full_name",
+    "phone",
+    "mobile",
+    "address",
+    "id_card",
+    "payment_account",
+    "order_note",
+}
+MAX_IMPORT_ATTEMPTS = 3
+TRANSIENT_FAILURE_CODES = {
+    "DEPENDENCY_TEMPORARILY_UNAVAILABLE",
+    "PRIVATE_STORAGE_TEMPORARILY_UNAVAILABLE",
+    "WORKER_TIME_LIMIT_EXCEEDED",
+}
+
+_FAILURE_REPORTS = {
+    "SENSITIVE_FIELD_REJECTED": (
+        "data_privacy",
+        "文件包含不允许导入的个人或敏感字段。",
+        "删除这些字段后，以新的导出文件重新提交。",
+    ),
+    "INPUT_FINGERPRINT_MISMATCH": (
+        "input_integrity",
+        "导入文件与提交时登记的内容不一致，无法继续处理。",
+        "重新取得完整文件后，重新提交新的导入批次。",
+    ),
+    "TASK_INPUTS_MISSING": (
+        "input_integrity",
+        "导入所需文件不完整，无法继续处理。",
+        "补齐完整文件后，重新提交新的导入批次。",
+    ),
+    "INPUT_STORAGE_REFERENCE_REJECTED": (
+        "input_integrity",
+        "导入文件引用不符合安全要求，无法继续处理。",
+        "从受控来源重新提交文件，不要复用当前批次。",
+    ),
+    "CSV_ENCODING_REJECTED": (
+        "data_format",
+        "文件编码不符合当前导入格式要求。",
+        "按 UTF-8 CSV 格式重新导出后再提交。",
+    ),
+    "CSV_HEADER_MISSING": (
+        "data_format",
+        "文件缺少必需的表头，无法识别字段。",
+        "使用当前模板重新导出完整文件后再提交。",
+    ),
+    "CSV_SCHEMA_MISMATCH": (
+        "data_format",
+        "文件字段与当前导入模板不一致。",
+        "核对模板和字段版本后，重新导出并提交。",
+    ),
+    "CSV_PARSE_INVALID": (
+        "data_format",
+        "文件格式无法正确解析。",
+        "重新导出完整 CSV 文件后再提交。",
+    ),
+    "EMPTY_REQUIRED_FILE": (
+        "data_quality",
+        "必需文件没有可用数据，无法建立完整批次。",
+        "确认来源导出范围后，重新提交完整文件。",
+    ),
+    "DUPLICATE_PRODUCT_ID": (
+        "data_quality",
+        "商品编号存在重复，无法确定唯一商品记录。",
+        "在来源文件中修正重复商品编号后重新提交。",
+    ),
+    "DUPLICATE_ORDER_DETAIL_ID": (
+        "data_quality",
+        "订单明细编号存在重复，无法避免重复累计。",
+        "在来源文件中修正重复明细后重新提交。",
+    ),
+    "UNKNOWN_PRODUCT_ID": (
+        "data_quality",
+        "订单明细引用了商品文件中不存在的商品。",
+        "补齐商品资料或修正订单商品编号后重新提交。",
+    ),
+    "ORDER_AMOUNT_RELATION_INVALID": (
+        "data_quality",
+        "订单金额、数量或折扣之间的关系不符合校验规则。",
+        "核对来源金额和数量后重新导出并提交。",
+    ),
+}
+_DATA_FORMAT_FAILURE_CODES = {
+    "SCHEMA_VERSION_NOT_SUPPORTED",
+    "BATCH_TYPE_NOT_ALLOWED",
+    "REQUIRED_FILES_MISSING",
+    "REQUIRED_FIELD_MISSING",
+    "INTEGER_FIELD_INVALID",
+    "MONEY_FIELD_INVALID",
+    "DATETIME_FIELD_INVALID",
+}
+
+
+class IngestionError(ValueError):
+    """Worker 使用的受控失败码，绝不包含输入行或私有路径。"""
+
+
+class TransientIngestionError(RuntimeError):
+    """只允许列入白名单的基础设施问题创建下一次受控尝试。"""
+
+    def __init__(self, failure_code: str) -> None:
+        if failure_code not in TRANSIENT_FAILURE_CODES:
+            raise ValueError("TRANSIENT_FAILURE_CODE_REJECTED")
+        super().__init__(failure_code)
+
+
+@dataclass(frozen=True)
+class WorkerResult:
+    task_id: str
+    state: str
+    candidate_data_version_id: str | None
+    index_result: str
+    cache_cleanup_state: str | None = None
+    retry_task_id: str | None = None
+
+
+class IngestionWorker:
+    """处理公开合成 CSV 合同，并在全部当前门禁通过后发布版本。"""
+
+    def __init__(
+        self,
+        engine: Engine,
+        private_root: Path,
+        *,
+        publication_service: ImportPublicationService | None = None,
+    ) -> None:
+        self.engine = engine
+        self.private_root = private_root.resolve()
+        self.incoming_root = (self.private_root / "incoming").resolve()
+        self.quarantine_root = (self.private_root / "quarantine").resolve()
+        self.publication_service = publication_service or ImportPublicationService(engine)
+
+    def run(self, task_id: str, *, now: datetime | None = None) -> WorkerResult:
+        task_id = str(UUID(task_id))
+        current_time = now or datetime.now(UTC)
+        task = self._claim(task_id, current_time)
+        correlation_id = str(task.get("correlation_id") or new_correlation_id())
+        with correlation_context(correlation_id):
+            log_event(
+                "import.worker_started",
+                component="worker",
+                task_id=task_id,
+                task_state=str(task["state"]),
+                outcome="success",
+            )
+            if task["state"] != "validating":
+                return WorkerResult(task_id, task["state"], None, "not_started")
+            failure_state = "validating"
+            try:
+                batch, files = self._load_inputs(task_id)
+                self._ensure_manifest_checkpoint(task, files, current_time)
+                self._record_checkpoint(
+                    task_id,
+                    INPUTS_VERIFIED,
+                    str(task["manifest_fingerprint"]),
+                    checkpoint_summary(
+                        file_count=len(files),
+                        total_byte_count=sum(int(item["byte_size"]) for item in files),
+                    ),
+                    current_time,
+                )
+                products, orders = self._read_and_validate(batch, files)
+                self._record_checkpoint(
+                    task_id,
+                    SCHEMA_AND_KEYS_VALIDATED,
+                    str(task["manifest_fingerprint"]),
+                    checkpoint_summary(product_count=len(products), order_detail_count=len(orders)),
+                    current_time,
+                )
+                failure_state = "processing"
+                candidate_id = self._stage_candidate(
+                    batch,
+                    task_id,
+                    str(task["manifest_fingerprint"]),
+                    products,
+                    orders,
+                    current_time,
+                )
+                self._finish_indexing(task_id, str(task["manifest_fingerprint"]), current_time)
+                publication = self.publication_service.publish(task_id, now=current_time)
+            except IngestionError as error:
+                failure_code = str(error)
+                self._fail(task_id, failure_state, failure_code, current_time)
+                self._quarantine_permanent_failure(task_id, failure_code, current_time)
+                return WorkerResult(task_id, "failed", None, "not_applicable")
+            except PublicationError as error:
+                self._fail(task_id, "indexing", str(error), current_time)
+                return WorkerResult(task_id, "failed", None, "not_applicable")
+            except TransientIngestionError as error:
+                failure_code = str(error)
+                self._fail(task_id, failure_state, failure_code, current_time)
+                retry_task_id = self._create_recovery_attempt(task_id, failure_code, current_time)
+                return WorkerResult(
+                    task_id,
+                    "failed",
+                    None,
+                    "not_applicable",
+                    retry_task_id=retry_task_id,
+                )
+            except (ConnectionError, TimeoutError):
+                failure_code = "DEPENDENCY_TEMPORARILY_UNAVAILABLE"
+                self._fail(task_id, failure_state, failure_code, current_time)
+                retry_task_id = self._create_recovery_attempt(task_id, failure_code, current_time)
+                return WorkerResult(
+                    task_id,
+                    "failed",
+                    None,
+                    "not_applicable",
+                    retry_task_id=retry_task_id,
+                )
+            except SoftTimeLimitExceeded:
+                failure_code = "WORKER_TIME_LIMIT_EXCEEDED"
+                self._fail(task_id, failure_state, failure_code, current_time)
+                retry_task_id = self._create_recovery_attempt(task_id, failure_code, current_time)
+                return WorkerResult(
+                    task_id,
+                    "failed",
+                    None,
+                    "not_applicable",
+                    retry_task_id=retry_task_id,
+                )
+            except Exception:
+                self._fail(task_id, failure_state, "UNEXPECTED_INGESTION_FAILURE", current_time)
+                return WorkerResult(task_id, "failed", None, "not_applicable")
+            return WorkerResult(
+                task_id,
+                "completed",
+                candidate_id,
+                "not_applicable_no_authorized_documents",
+                cache_cleanup_state=publication.cache_cleanup_state,
+            )
+
+    def _claim(self, task_id: str, current_time: datetime) -> dict[str, object]:
+        with self.engine.begin() as connection:
+            claimed = connection.execute(
+                update(import_task)
+                .where(import_task.c.task_id == task_id, import_task.c.state == "pending")
+                .values(state="validating", state_changed_at=current_time, claimed_at=current_time)
+            )
+            task = (
+                connection.execute(select(import_task).where(import_task.c.task_id == task_id))
+                .mappings()
+                .one_or_none()
+            )
+        if task is None:
+            raise IngestionError("TASK_NOT_FOUND")
+        if claimed.rowcount == 0:
+            return dict(task)
+        return {**dict(task), "state": "validating"}
+
+    def _ensure_manifest_checkpoint(
+        self, task: dict[str, object], files: list[dict[str, object]], current_time: datetime
+    ) -> None:
+        """兼容旧的已登记任务；新任务在接收事务内已创建该记录。"""
+        with self.engine.begin() as connection:
+            exists = connection.execute(
+                select(import_task_checkpoint.c.checkpoint_id).where(
+                    import_task_checkpoint.c.task_id == str(task["task_id"]),
+                    import_task_checkpoint.c.checkpoint_key == MANIFEST_LOCKED[1],
+                )
+            ).scalar_one_or_none()
+            if exists is None:
+                self._insert_checkpoint(
+                    connection,
+                    str(task["task_id"]),
+                    MANIFEST_LOCKED,
+                    str(task["manifest_fingerprint"]),
+                    checkpoint_summary(
+                        file_count=len(files),
+                        total_byte_count=sum(int(item["byte_size"]) for item in files),
+                    ),
+                    current_time,
+                )
+
+    def _load_inputs(self, task_id: str) -> tuple[dict[str, object], list[dict[str, object]]]:
+        with self.engine.connect() as connection:
+            row = (
+                connection.execute(
+                    select(import_batch, import_file)
+                    .join(import_file, import_file.c.batch_id == import_batch.c.batch_id)
+                    .join(import_task, import_task.c.batch_id == import_batch.c.batch_id)
+                    .where(import_task.c.task_id == task_id)
+                    .order_by(import_file.c.entity_kind)
+                )
+                .mappings()
+                .all()
+            )
+        if not row:
+            raise IngestionError("TASK_INPUTS_MISSING")
+        batch = {key: value for key, value in row[0].items() if key in import_batch.c}
+        files = [
+            {key: value for key, value in item.items() if key in import_file.c} for item in row
+        ]
+        return batch, files
+
+    def _read_and_validate(
+        self, batch: dict[str, object], files: list[dict[str, object]]
+    ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+        if batch["batch_type"] != "HISTORICAL_FULL":
+            raise IngestionError("BATCH_TYPE_NOT_ALLOWED")
+        if batch["schema_version"] != PUBLIC_SYNTHETIC_SCHEMA_VERSION:
+            raise IngestionError("SCHEMA_VERSION_NOT_SUPPORTED")
+        by_kind = {str(item["entity_kind"]): item for item in files}
+        if set(by_kind) != {"PRODUCT_MASTER", "ORDER_DETAIL"}:
+            raise IngestionError("REQUIRED_FILES_MISSING")
+        products = self._read_csv(by_kind["PRODUCT_MASTER"])
+        orders = self._read_csv(by_kind["ORDER_DETAIL"])
+        if not products or not orders:
+            raise IngestionError("EMPTY_REQUIRED_FILE")
+        self._verify_headers(products, PRODUCT_HEADERS)
+        self._verify_headers(orders, ORDER_HEADERS)
+        mapped_products = [self._map_product(row) for row in products]
+        mapped_orders = [self._map_order(row) for row in orders]
+        product_ids = [str(item["source_product_id"]) for item in mapped_products]
+        if len(product_ids) != len(set(product_ids)):
+            raise IngestionError("DUPLICATE_PRODUCT_ID")
+        order_detail_ids = [str(item["source_order_detail_id"]) for item in mapped_orders]
+        if len(order_detail_ids) != len(set(order_detail_ids)):
+            raise IngestionError("DUPLICATE_ORDER_DETAIL_ID")
+        if any(str(item["source_product_id"]) not in set(product_ids) for item in mapped_orders):
+            raise IngestionError("UNKNOWN_PRODUCT_ID")
+        return mapped_products, mapped_orders
+
+    def _read_csv(self, file_record: dict[str, object]) -> list[dict[str, str]]:
+        storage_key = str(file_record["storage_key"])
+        path = (self.private_root / storage_key).resolve()
+        if path.parent != self.incoming_root or path.suffix.lower() != ".csv":
+            raise IngestionError("INPUT_STORAGE_REFERENCE_REJECTED")
+        try:
+            if not path.is_file() or _sha256(path) != file_record["file_sha256"]:
+                raise IngestionError("INPUT_FINGERPRINT_MISMATCH")
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                reader = csv.DictReader(handle)
+                if reader.fieldnames is None:
+                    raise IngestionError("CSV_HEADER_MISSING")
+                return [dict(row) for row in reader]
+        except UnicodeDecodeError as error:
+            raise IngestionError("CSV_ENCODING_REJECTED") from error
+        except csv.Error as error:
+            raise IngestionError("CSV_PARSE_INVALID") from error
+        except OSError as error:
+            raise TransientIngestionError("PRIVATE_STORAGE_TEMPORARILY_UNAVAILABLE") from error
+
+    @staticmethod
+    def _verify_headers(rows: list[dict[str, str]], expected: set[str]) -> None:
+        headers = set(rows[0])
+        normalized_headers = {header.casefold() for header in headers}
+        if normalized_headers & FORBIDDEN_FIELD_NAMES:
+            raise IngestionError("SENSITIVE_FIELD_REJECTED")
+        if headers != expected:
+            raise IngestionError("CSV_SCHEMA_MISMATCH")
+
+    @staticmethod
+    def _map_product(row: dict[str, str]) -> dict[str, object]:
+        product_id = _required(row, "product_id")
+        return {
+            "source_product_id": product_id,
+            "product_name": _required(row, "product_name"),
+            "category_name": _required(row, "category_name"),
+            "listed_price": _money(row, "listed_price"),
+            "product_status": _required(row, "product_status"),
+            "department_name": _required(row, "department_name"),
+        }
+
+    @staticmethod
+    def _map_order(row: dict[str, str]) -> dict[str, object]:
+        quantity = _integer(row, "item_quantity")
+        unit_price = _money(row, "original_unit_price")
+        gross_sales = _money(row, "gross_sales_amount")
+        discount = _money(row, "discount_amount")
+        recorded_sales = _money(row, "recorded_sales_amount")
+        if (
+            quantity <= 0
+            or unit_price * quantity != gross_sales
+            or gross_sales - discount != recorded_sales
+        ):
+            raise IngestionError("ORDER_AMOUNT_RELATION_INVALID")
+        ordered_at = _local_datetime(row, "ordered_at")
+        return {
+            "source_order_detail_id": _required(row, "order_detail_id"),
+            "source_order_id": _required(row, "order_id"),
+            "source_product_id": _required(row, "product_id"),
+            "ordered_at_local": ordered_at,
+            "business_date": ordered_at.date(),
+            "order_status": _required(row, "order_status"),
+            "is_formal_sales_status": _required(row, "order_status") in FORMAL_SALES_STATUSES,
+            "item_quantity": quantity,
+            "original_unit_price": unit_price,
+            "gross_sales_amount": gross_sales,
+            "discount_amount": discount,
+            "recorded_sales_amount": recorded_sales,
+            "recorded_profit_amount": _money(row, "recorded_profit_amount"),
+        }
+
+    def _stage_candidate(
+        self,
+        batch: dict[str, object],
+        task_id: str,
+        manifest_fingerprint: str,
+        products: list[dict[str, object]],
+        orders: list[dict[str, object]],
+        current_time: datetime,
+    ) -> str:
+        candidate_id = str(uuid4())
+        batch_id = str(batch["batch_id"])
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(import_task)
+                .where(import_task.c.task_id == task_id, import_task.c.state == "validating")
+                .values(state="processing", state_changed_at=current_time)
+            )
+            connection.execute(
+                data_version.insert().values(
+                    data_version_id=candidate_id,
+                    version_key=f"candidate-{batch_id}",
+                    origin_batch_id=batch_id,
+                    schema_version=batch["schema_version"],
+                    source_system=batch["source_system"],
+                    session_mode=batch["session_mode"],
+                    data_date_start=min(item["business_date"] for item in orders),
+                    data_date_end=max(item["business_date"] for item in orders),
+                    source_exported_at=batch["source_exported_at"],
+                    received_at=batch["received_at"],
+                    visibility_state="candidate",
+                    published_at=None,
+                    retired_at=None,
+                    rejection_reason_code=None,
+                    created_at=current_time,
+                )
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                CANDIDATE_VERSION_ALLOCATED,
+                _checkpoint_fingerprint(
+                    manifest_fingerprint, candidate_id, CANDIDATE_VERSION_ALLOCATED[1]
+                ),
+                checkpoint_summary(candidate_data_version_id=candidate_id),
+                current_time,
+            )
+            product_keys = self._upsert_products(
+                connection, str(batch["source_system"]), products, current_time
+            )
+            connection.execute(
+                product_snapshot.insert(),
+                [
+                    {
+                        "product_snapshot_id": str(uuid4()),
+                        "data_version_id": candidate_id,
+                        "product_key": product_keys[str(item["source_product_id"])],
+                        **{key: value for key, value in item.items() if key != "source_product_id"},
+                        "created_at": current_time,
+                    }
+                    for item in products
+                ],
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                PRODUCT_SNAPSHOT_STAGED,
+                _checkpoint_fingerprint(
+                    manifest_fingerprint, candidate_id, PRODUCT_SNAPSHOT_STAGED[1]
+                ),
+                checkpoint_summary(product_count=len(products)),
+                current_time,
+            )
+            connection.execute(
+                order_detail_fact.insert(),
+                [
+                    {
+                        "order_detail_fact_id": str(uuid4()),
+                        "data_version_id": candidate_id,
+                        "product_key": product_keys[str(item["source_product_id"])],
+                        **{key: value for key, value in item.items() if key != "source_product_id"},
+                        "created_at": current_time,
+                    }
+                    for item in orders
+                ],
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                ORDER_FACTS_STAGED,
+                _checkpoint_fingerprint(manifest_fingerprint, candidate_id, ORDER_FACTS_STAGED[1]),
+                checkpoint_summary(order_detail_count=len(orders)),
+                current_time,
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                RECONCILIATION_PASSED,
+                _checkpoint_fingerprint(
+                    manifest_fingerprint, candidate_id, RECONCILIATION_PASSED[1]
+                ),
+                checkpoint_summary(product_count=len(products), order_detail_count=len(orders)),
+                current_time,
+            )
+        return candidate_id
+
+    @staticmethod
+    def _upsert_products(
+        connection, source_system: str, products, current_time: datetime
+    ) -> dict[str, str]:
+        product_ids = [str(item["source_product_id"]) for item in products]
+        known = {
+            row["source_product_id"]: row["product_key"]
+            for row in connection.execute(
+                select(product.c.source_product_id, product.c.product_key).where(
+                    product.c.source_system == source_system,
+                    product.c.source_product_id.in_(product_ids),
+                )
+            ).mappings()
+        }
+        missing = [product_id for product_id in product_ids if product_id not in known]
+        if missing:
+            connection.execute(
+                product.insert(),
+                [
+                    {
+                        "product_key": str(uuid4()),
+                        "source_system": source_system,
+                        "source_product_id": product_id,
+                        "created_at": current_time,
+                        "retired_at": None,
+                    }
+                    for product_id in missing
+                ],
+            )
+            known.update(
+                {
+                    row["source_product_id"]: row["product_key"]
+                    for row in connection.execute(
+                        select(product.c.source_product_id, product.c.product_key).where(
+                            product.c.source_system == source_system,
+                            product.c.source_product_id.in_(missing),
+                        )
+                    ).mappings()
+                }
+            )
+        return known
+
+    def _finish_indexing(
+        self, task_id: str, manifest_fingerprint: str, current_time: datetime
+    ) -> None:
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(import_task)
+                .where(import_task.c.task_id == task_id, import_task.c.state == "processing")
+                .values(state="indexing", state_changed_at=current_time)
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                INDEX_REQUIREMENT_DECIDED,
+                _checkpoint_fingerprint(
+                    manifest_fingerprint, task_id, INDEX_REQUIREMENT_DECIDED[1]
+                ),
+                checkpoint_summary(index_required=False),
+                current_time,
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                INDEX_VERIFIED_OR_NA,
+                _checkpoint_fingerprint(manifest_fingerprint, task_id, INDEX_VERIFIED_OR_NA[1]),
+                checkpoint_summary(index_result="not_applicable_no_authorized_documents"),
+                current_time,
+            )
+
+    def _record_checkpoint(
+        self,
+        task_id: str,
+        checkpoint: tuple[int, str],
+        input_fingerprint: str,
+        summary: dict[str, int | bool | str],
+        current_time: datetime,
+    ) -> None:
+        with self.engine.begin() as connection:
+            self._insert_checkpoint(
+                connection, task_id, checkpoint, input_fingerprint, summary, current_time
+            )
+
+    @staticmethod
+    def _insert_checkpoint(
+        connection,
+        task_id: str,
+        checkpoint: tuple[int, str],
+        input_fingerprint: str,
+        summary: dict[str, int | bool | str],
+        current_time: datetime,
+    ) -> None:
+        connection.execute(
+            import_task_checkpoint.insert().values(
+                checkpoint_id=str(uuid4()),
+                task_id=task_id,
+                checkpoint_key=checkpoint[1],
+                sequence_no=checkpoint[0],
+                input_fingerprint=input_fingerprint,
+                handler_version=CHECKPOINT_HANDLER_VERSION,
+                summary_json=summary,
+                completed_at=current_time,
+            )
+        )
+
+    def _fail(self, task_id: str, state: str, failure_code: str, current_time: datetime) -> None:
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(import_task)
+                .where(import_task.c.task_id == task_id)
+                .values(
+                    state="failed",
+                    state_changed_at=current_time,
+                    finished_at=current_time,
+                    failed_from_state=state,
+                    failure_code=failure_code,
+                )
+            )
+
+    def _create_recovery_attempt(
+        self, failed_task_id: str, failure_code: str, current_time: datetime
+    ) -> str | None:
+        """为短暂故障新建至多两次尝试；失败任务本身永不回跳。"""
+        if failure_code not in TRANSIENT_FAILURE_CODES:
+            return None
+        try:
+            with self.engine.begin() as connection:
+                failed_task = (
+                    connection.execute(
+                        select(import_task).where(import_task.c.task_id == failed_task_id)
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if (
+                    failed_task is None
+                    or failed_task["state"] != "failed"
+                    or failed_task["failure_code"] != failure_code
+                    or int(failed_task["attempt_no"]) >= MAX_IMPORT_ATTEMPTS
+                ):
+                    return None
+                batch_id = str(failed_task["batch_id"])
+                published_version = connection.execute(
+                    select(data_version.c.data_version_id).where(
+                        data_version.c.origin_batch_id == batch_id,
+                        data_version.c.visibility_state == "published",
+                    )
+                ).scalar_one_or_none()
+                if published_version is not None:
+                    return None
+                active_task = connection.execute(
+                    select(import_task.c.task_id).where(
+                        import_task.c.batch_id == batch_id,
+                        import_task.c.state.in_(
+                            ("pending", "validating", "processing", "indexing")
+                        ),
+                    )
+                ).scalar_one_or_none()
+                if active_task is not None:
+                    return None
+                file_count, total_byte_count = connection.execute(
+                    select(
+                        func.count(import_file.c.import_file_id),
+                        func.coalesce(func.sum(import_file.c.byte_size), 0),
+                    ).where(import_file.c.batch_id == batch_id)
+                ).one()
+                retry_task_id = str(uuid4())
+                retry_attempt_no = int(failed_task["attempt_no"]) + 1
+                connection.execute(
+                    import_task.insert().values(
+                        task_id=retry_task_id,
+                        correlation_id=failed_task["correlation_id"],
+                        batch_id=batch_id,
+                        attempt_no=retry_attempt_no,
+                        recovered_from_task_id=failed_task_id,
+                        manifest_fingerprint=failed_task["manifest_fingerprint"],
+                        task_type=failed_task["task_type"],
+                        state="pending",
+                        created_at=current_time,
+                        state_changed_at=current_time,
+                        claimed_at=None,
+                        finished_at=None,
+                        failed_from_state=None,
+                        failure_code=None,
+                        created_by_user_id=failed_task["created_by_user_id"],
+                    )
+                )
+                self._insert_checkpoint(
+                    connection,
+                    retry_task_id,
+                    MANIFEST_LOCKED,
+                    str(failed_task["manifest_fingerprint"]),
+                    checkpoint_summary(
+                        file_count=int(file_count), total_byte_count=int(total_byte_count)
+                    ),
+                    current_time,
+                )
+        except IntegrityError:
+            return None
+        return retry_task_id
+
+    def _quarantine_permanent_failure(
+        self, task_id: str, failure_code: str, current_time: datetime
+    ) -> None:
+        """保存安全报告，并将正常登记的私有输入原子移入隔离区。"""
+        category, user_message, recommended_action = _failure_report_details(failure_code)
+        self._record_failure_report(
+            task_id, failure_code, category, user_message, recommended_action, current_time
+        )
+        with self.engine.connect() as connection:
+            files = (
+                connection.execute(
+                    select(import_file)
+                    .join(import_task, import_task.c.batch_id == import_file.c.batch_id)
+                    .where(import_task.c.task_id == task_id)
+                    .order_by(import_file.c.import_file_id)
+                )
+                .mappings()
+                .all()
+            )
+        moves: list[tuple[str, Path, Path]] = []
+        try:
+            self.quarantine_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            for file_record in files:
+                if file_record["storage_state"] != "incoming":
+                    continue
+                source = (self.private_root / str(file_record["storage_key"])).resolve()
+                if source.parent != self.incoming_root or not source.is_file():
+                    continue
+                destination = self.quarantine_root / f"{uuid4()}{source.suffix.lower()}"
+                os.replace(source, destination)
+                moves.append((str(file_record["import_file_id"]), source, destination))
+            if not moves:
+                return
+            with self.engine.begin() as connection:
+                for import_file_id, _, destination in moves:
+                    connection.execute(
+                        update(import_file)
+                        .where(import_file.c.import_file_id == import_file_id)
+                        .values(
+                            storage_key=f"quarantine/{destination.name}",
+                            storage_state="quarantined",
+                            quarantined_at=current_time,
+                        )
+                    )
+        except (OSError, SQLAlchemyError):
+            for _, source, destination in reversed(moves):
+                try:
+                    if destination.is_file():
+                        os.replace(destination, source)
+                except OSError:
+                    pass
+
+    def _record_failure_report(
+        self,
+        task_id: str,
+        failure_code: str,
+        category: str,
+        user_message: str,
+        recommended_action: str,
+        current_time: datetime,
+    ) -> None:
+        with self.engine.begin() as connection:
+            existing = connection.execute(
+                select(import_failure_report.c.failure_report_id).where(
+                    import_failure_report.c.task_id == task_id
+                )
+            ).scalar_one_or_none()
+            if existing is None:
+                connection.execute(
+                    import_failure_report.insert().values(
+                        failure_report_id=str(uuid4()),
+                        task_id=task_id,
+                        failure_code=failure_code,
+                        error_category=category,
+                        user_message=user_message,
+                        recommended_action=recommended_action,
+                        created_at=current_time,
+                    )
+                )
+
+
+def _required(row: dict[str, str], key: str) -> str:
+    value = row.get(key, "").strip()
+    if not value:
+        raise IngestionError("REQUIRED_FIELD_MISSING")
+    return value
+
+
+def _integer(row: dict[str, str], key: str) -> int:
+    try:
+        value = int(_required(row, key))
+    except ValueError as error:
+        raise IngestionError("INTEGER_FIELD_INVALID") from error
+    return value
+
+
+def _money(row: dict[str, str], key: str) -> Decimal:
+    try:
+        value = Decimal(_required(row, key))
+    except (InvalidOperation, ValueError) as error:
+        raise IngestionError("MONEY_FIELD_INVALID") from error
+    if value < 0:
+        raise IngestionError("MONEY_FIELD_INVALID")
+    return value
+
+
+def _local_datetime(row: dict[str, str], key: str) -> datetime:
+    try:
+        value = datetime.fromisoformat(_required(row, key))
+    except ValueError as error:
+        raise IngestionError("DATETIME_FIELD_INVALID") from error
+    return value.replace(tzinfo=None)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _checkpoint_fingerprint(manifest_fingerprint: str, reference: str, checkpoint_key: str) -> str:
+    payload = f"{manifest_fingerprint}\x1f{reference}\x1f{checkpoint_key}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _failure_report_details(failure_code: str) -> tuple[str, str, str]:
+    if failure_code in _FAILURE_REPORTS:
+        return _FAILURE_REPORTS[failure_code]
+    if failure_code in _DATA_FORMAT_FAILURE_CODES:
+        return (
+            "data_format",
+            "导入文件不符合当前格式或字段规则，无法继续处理。",
+            "核对模板、字段和数据类型后，重新导出并提交。",
+        )
+    return (
+        "import_contract",
+        "当前导入批次不符合系统接入规则，无法继续处理。",
+        "核对来源、授权范围和导入要求后，重新提交新的批次。",
+    )
+
+
+def service_from_environment() -> IngestionWorker:
+    """只允许完整 Pilot 环境启动真实文件 Worker。"""
+    load_dotenv()
+    if os.getenv("QA_CORE_ENV", "").strip().lower() != "pilot":
+        raise RuntimeError("INGESTION_WORKER_NOT_CONFIGURED")
+    if os.getenv("QA_CORE_TESTING", "false").strip().lower() == "true":
+        raise RuntimeError("INGESTION_WORKER_NOT_CONFIGURED")
+    database_url = os.getenv("QA_CORE_DATABASE_URL", "").strip()
+    private_root = os.getenv("QA_CORE_PRIVATE_ROOT", "").strip()
+    if not database_url or not private_root:
+        raise RuntimeError("INGESTION_WORKER_NOT_CONFIGURED")
+    from app.runtime_reliability import create_runtime_engine
+
+    return IngestionWorker(create_runtime_engine(database_url), Path(private_root))

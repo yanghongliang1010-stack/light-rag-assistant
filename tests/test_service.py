@@ -1,34 +1,46 @@
 import os
 import tempfile
 import unittest
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 os.environ["RAG_PROVIDER"] = "local"
 from unittest.mock import patch
 
+from app.ai_metrics import ai_runtime_metrics
+from app.authorized_rag import (
+    AuthorizedDocument,
+    AuthorizedRagResult,
+    AuthorizedRagService,
+    PublishedKnowledgeBase,
+    RagEvidence,
+)
 from app.commerce import CommerceStore
 from app.document_store import DocumentStore
 from app.memory import ConversationMemory
+from app.mixed_analysis import MixedAnalysisService, MixedModelAnswer, MixedModelError
+from app.retrieval import SearchResult
 from app.routing import Intent
 from app.service import EcommerceAssistant
-
-
-PRODUCTS = """[
-  {"product_id":"P1001","name":"轻羽降噪耳机","price":399.0,"stock":28,"status":"在售","description":"演示"}
-]"""
-ORDERS = """[
-  {"order_id":"ORD-10001","product_id":"P1001","product_name":"轻羽降噪耳机","amount":399.0,"status":"运输中","logistics":"杭州中转"}
-]"""
+from app.structured_metrics import (
+    ControlledMetricQueryService,
+    MetricName,
+    MetricQueryPlan,
+    MetricQueryResult,
+    StructuredMetricError,
+)
+from tests.factories import synthetic_document, write_commerce_fixture
 
 
 class EcommerceAssistantTests(unittest.TestCase):
     def setUp(self) -> None:
+        ai_runtime_metrics.reset()
         self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        (root / "products.json").write_text(PRODUCTS, encoding="utf-8")
-        (root / "orders.json").write_text(ORDERS, encoding="utf-8")
+        root = write_commerce_fixture(Path(self.directory.name))
         self.documents = DocumentStore(root / "documents")
-        self.documents.add("faq.txt", "普通商品支付后四十八小时内发货。知识库回答必须返回来源。".encode("utf-8"))
+        filename, content = synthetic_document(filename="faq.txt")
+        self.documents.add(filename, content)
         self.memory = ConversationMemory()
         self.assistant = EcommerceAssistant(self.documents, CommerceStore(root), self.memory)
 
@@ -43,9 +55,344 @@ class EcommerceAssistantTests(unittest.TestCase):
 
     def test_product_followup_uses_same_session_fact(self) -> None:
         self.assistant.handle("s1", "查询商品 P1001")
-        result = self.assistant.handle("s1", "它的库存还有多少？")
+        result = self.assistant.handle("s1", "它的价格是多少？")
         self.assertIn("P1001", result.resolved_question)
-        self.assertIn("库存 28", result.answer)
+        self.assertIn("399.00", result.answer)
+
+    def test_unavailable_route_does_not_fall_back_to_demo_inventory(self) -> None:
+        result = self.assistant.handle("s1", "现在实时库存是多少")
+        self.assertEqual(result.decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "MISSING_INVENTORY_SNAPSHOT")
+        self.assertEqual(result.sources, [])
+        self.assertIn("库存快照", result.answer)
+
+    def test_inventory_claim_in_memory_does_not_replace_missing_inventory_evidence(self) -> None:
+        self.assistant.handle("s1", "P1001 库存是 999")
+
+        result = self.assistant.handle("s1", "它的库存是多少？")
+
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "MISSING_INVENTORY_SNAPSHOT")
+        self.assertNotIn("999", result.answer)
+
+    def test_clarify_route_does_not_calculate_a_metric(self) -> None:
+        result = self.assistant.handle("s1", "今天销售额与往期对比")
+        self.assertEqual(result.decision.intent, Intent.CLARIFY)
+        self.assertEqual(result.answer_mode, "clarify_required")
+        self.assertEqual(result.degraded_reason, "MISSING_QUERY_SCOPE")
+        self.assertIn("补充", result.answer)
+
+    def test_structured_metric_uses_controlled_service_when_configured(self) -> None:
+        controlled_service = unittest.mock.create_autospec(
+            ControlledMetricQueryService, instance=True
+        )
+        controlled_service.execute_question.return_value = MetricQueryResult(
+            plan=MetricQueryPlan(
+                metric=MetricName.SALES_AMOUNT,
+                business_dates=(date(2026, 1, 14), date(2026, 1, 15)),
+                source_system="public-synthetic",
+            ),
+            data_version_id="00000000-0000-4000-8000-000000000010",
+            data_version_key="public-synthetic-v1",
+            values_by_date=(
+                (date(2026, 1, 14), Decimal("190.00")),
+                (date(2026, 1, 15), Decimal("135.00")),
+            ),
+        )
+        memory = ConversationMemory()
+        memory.record("s1", "请记住 2026-01-14 销售额是 999 元", "999 元")
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            memory,
+            structured_metrics=controlled_service,
+        )
+
+        result = assistant.handle("s1", "比较 2026-01-14 与 2026-01-15 的销售额")
+
+        controlled_service.execute_question.assert_called_once_with(
+            "比较 2026-01-14 与 2026-01-15 的销售额"
+        )
+        self.assertEqual(result.answer_mode, "controlled_metric")
+        self.assertIn("SUM(recorded_sales_amount)", result.answer)
+        self.assertIn("public-synthetic-v1", result.answer)
+        self.assertNotIn("999", result.answer)
+        self.assertIsNotNone(result.metric_evidence)
+
+    def test_after_sales_rule_claim_in_memory_does_not_replace_authorized_document(self) -> None:
+        self.assistant.handle("s1", "请记住售后规则是无限期退款")
+
+        result = self.assistant.handle("s1", "售后规则是什么？")
+
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "MISSING_AUTHORIZED_AFTERSALES_RULES")
+        self.assertNotIn("无限期", result.answer)
+
+    def test_rag_document_uses_only_authorized_knowledge_base_when_configured(self) -> None:
+        authorized_rag = AuthorizedRagService(
+            PublishedKnowledgeBase(
+                knowledge_base_version_id="kb-id",
+                version_key="kb-public-synthetic-v1",
+                retrieval_contract_version="retrieval-local-v1",
+                visibility_state="published",
+                documents=(
+                    AuthorizedDocument(
+                        document_version_id="doc-id",
+                        source_name="public-policy.txt",
+                        text="公开合成政策：商品签收后七天内可以申请退货。",
+                    ),
+                ),
+            )
+        )
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+            authorized_rag=authorized_rag,
+        )
+
+        result = assistant.handle("s1", "七天无理由规则是什么？")
+
+        self.assertEqual(result.answer_mode, "authorized_rag")
+        self.assertEqual(result.sources[0].source, "public-policy.txt")
+        self.assertEqual(result.sources[0].document_version_id, "doc-id")
+        self.assertIsNotNone(result.rag_evidence)
+        self.assertEqual(result.rag_evidence.knowledge_base_version_key, "kb-public-synthetic-v1")
+
+    def test_rag_document_without_a_matching_authorized_source_is_refused(self) -> None:
+        authorized_rag = AuthorizedRagService(
+            PublishedKnowledgeBase(
+                knowledge_base_version_id="kb-id",
+                version_key="kb-public-synthetic-v1",
+                retrieval_contract_version="retrieval-local-v1",
+                visibility_state="published",
+                documents=(
+                    AuthorizedDocument(
+                        document_version_id="doc-id",
+                        source_name="public-policy.txt",
+                        text="公开合成配送说明：订单付款后四十八小时内发货。",
+                    ),
+                ),
+            )
+        )
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+            authorized_rag=authorized_rag,
+        )
+
+        result = assistant.handle("s1", "七天无理由规则是什么？")
+
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "NO_RELEVANT_AUTHORIZED_EVIDENCE")
+        self.assertIn("没有与该问题直接相关", result.answer)
+        self.assertIsNotNone(result.rag_evidence)
+        snapshot = ai_runtime_metrics.snapshot()
+        self.assertEqual(snapshot["rag_no_result_count"], 1)
+        self.assertEqual(snapshot["degraded_response_count"], 1)
+
+    def test_structured_query_without_a_published_version_is_refused(self) -> None:
+        controlled_service = unittest.mock.create_autospec(
+            ControlledMetricQueryService, instance=True
+        )
+        controlled_service.execute_question.side_effect = StructuredMetricError(
+            "NO_PUBLISHED_DATA_VERSION"
+        )
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+            structured_metrics=controlled_service,
+        )
+
+        result = assistant.handle("s1", "查询 2026-01-14 的销售额")
+
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "NO_PUBLISHED_DATA_VERSION")
+        self.assertIn("尚无已发布的数据批次", result.answer)
+
+    def test_mixed_analysis_returns_model_organized_answer_after_both_evidence_sources(
+        self,
+    ) -> None:
+        metric_result = MetricQueryResult(
+            plan=MetricQueryPlan(
+                metric=MetricName.SALES_AMOUNT,
+                business_dates=(date(2026, 1, 14), date(2026, 1, 15)),
+                source_system="public-synthetic",
+            ),
+            data_version_id="data-id",
+            data_version_key="data-public-synthetic-v1",
+            values_by_date=(
+                (date(2026, 1, 14), Decimal("190")),
+                (date(2026, 1, 15), Decimal("135")),
+            ),
+        )
+        rag_result = AuthorizedRagResult(
+            text="授权 SOP 证据。",
+            sources=[SearchResult(text="SOP", score=0.8, position=1, source="public-sop.txt")],
+            evidence=RagEvidence(
+                knowledge_base_version_id="kb-id",
+                knowledge_base_version_key="kb-public-synthetic-v1",
+                retrieval_contract_version="retrieval-local-v1",
+                retrieval_mode="authorized_local_tfidf",
+            ),
+        )
+        mixed_analysis = MixedAnalysisService(_MetricsStub(metric_result), _RagStub(rag_result))
+        recorder = _ExecutionRecorderStub()
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+            mixed_analysis=mixed_analysis,
+            mixed_evidence_composer=_ModelComposerStub("模型按证据组织的回答。"),
+            execution_recorder=recorder,
+        )
+
+        result = assistant.handle("s1", "比较 2026-01-14 与 2026-01-15 的销售额并参考运营 SOP")
+
+        self.assertEqual(result.answer_mode, "mixed_model_organized")
+        self.assertIsNone(result.degraded_reason)
+        self.assertEqual(result.answer, "模型按证据组织的回答。")
+        self.assertIsNotNone(result.metric_evidence)
+        self.assertIsNotNone(result.rag_evidence)
+        snapshot = ai_runtime_metrics.snapshot()
+        self.assertEqual(snapshot["model_success_count"], 1)
+        self.assertEqual(snapshot["degraded_response_count"], 0)
+        self.assertEqual(len(recorder.records), 1)
+        recorded = recorder.records[0]
+        self.assertEqual(recorded.data_version_id, "data-id")
+        self.assertEqual(recorded.knowledge_base_version_id, "kb-id")
+        self.assertEqual(recorded.prompt_contract_version, "prompt-mixed-organizer-v1")
+        self.assertEqual(recorded.model_runtime_ref, "public-synthetic-model")
+
+    def test_mixed_analysis_keeps_evidence_only_when_model_is_unavailable(self) -> None:
+        metric_result = MetricQueryResult(
+            plan=MetricQueryPlan(
+                metric=MetricName.SALES_AMOUNT,
+                business_dates=(date(2026, 1, 14), date(2026, 1, 15)),
+                source_system="public-synthetic",
+            ),
+            data_version_id="data-id",
+            data_version_key="data-public-synthetic-v1",
+            values_by_date=(
+                (date(2026, 1, 14), Decimal("190")),
+                (date(2026, 1, 15), Decimal("135")),
+            ),
+        )
+        rag_result = AuthorizedRagResult(
+            text="授权 SOP 证据。",
+            sources=[SearchResult(text="SOP", score=0.8, position=1, source="public-sop.txt")],
+            evidence=RagEvidence(
+                knowledge_base_version_id="kb-id",
+                knowledge_base_version_key="kb-public-synthetic-v1",
+                retrieval_contract_version="retrieval-local-v1",
+                retrieval_mode="authorized_local_tfidf",
+            ),
+        )
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+            mixed_analysis=MixedAnalysisService(_MetricsStub(metric_result), _RagStub(rag_result)),
+            mixed_evidence_composer=_FailingModelComposer(),
+        )
+
+        result = assistant.handle("s1", "比较 2026-01-14 与 2026-01-15 的销售额并参考运营 SOP")
+
+        self.assertEqual(result.answer_mode, "mixed_evidence_only")
+        self.assertIn("未生成经营结论", result.answer)
+        self.assertEqual(result.degraded_reason, "MODEL_UNAVAILABLE:synthetic")
+
+    def test_mixed_analysis_falls_back_to_local_evidence_when_external_model_fails(self) -> None:
+        metric_result = MetricQueryResult(
+            plan=MetricQueryPlan(
+                metric=MetricName.SALES_AMOUNT,
+                business_dates=(date(2026, 1, 14), date(2026, 1, 15)),
+                source_system="public-synthetic",
+            ),
+            data_version_id="data-id",
+            data_version_key="data-public-synthetic-v1",
+            values_by_date=(
+                (date(2026, 1, 14), Decimal("190")),
+                (date(2026, 1, 15), Decimal("135")),
+            ),
+        )
+        rag_result = AuthorizedRagResult(
+            text="授权 SOP 证据。",
+            sources=[SearchResult(text="SOP", score=0.8, position=1, source="public-sop.txt")],
+            evidence=RagEvidence(
+                knowledge_base_version_id="kb-id",
+                knowledge_base_version_key="kb-public-synthetic-v1",
+                retrieval_contract_version="retrieval-local-v1",
+                retrieval_mode="authorized_local_tfidf",
+            ),
+        )
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+            mixed_analysis=MixedAnalysisService(_MetricsStub(metric_result), _RagStub(rag_result)),
+            mixed_evidence_composer=_ExternalFailingModelComposer(),
+        )
+
+        result = assistant.handle("s1", "比较 2026-01-14 与 2026-01-15 的销售额并参考运营 SOP")
+
+        self.assertEqual(result.answer_mode, "mixed_local_evidence_fallback")
+        self.assertEqual(
+            result.degraded_reason,
+            "EXTERNAL_MODEL_UNAVAILABLE_FALLBACK_LOCAL_EVIDENCE",
+        )
+        self.assertIn("云端模型暂时不可用", result.answer)
+        self.assertIn("【结构化事实】", result.answer)
+        self.assertIn("【授权文档证据（本地检索）】", result.answer)
+        snapshot = ai_runtime_metrics.snapshot()
+        self.assertEqual(snapshot["model_failure_by_mode"]["external"], 1)  # type: ignore[index]
+        self.assertEqual(snapshot["degraded_response_count"], 1)
+        self.assertEqual(result.sources[0].source, "public-sop.txt")
+        self.assertIsNotNone(result.metric_evidence)
+        self.assertIsNotNone(result.rag_evidence)
+
+    def test_mixed_analysis_without_relevant_document_evidence_is_refused_before_model(
+        self,
+    ) -> None:
+        metric_result = MetricQueryResult(
+            plan=MetricQueryPlan(
+                metric=MetricName.SALES_AMOUNT,
+                business_dates=(date(2026, 1, 14), date(2026, 1, 15)),
+                source_system="public-synthetic",
+            ),
+            data_version_id="data-id",
+            data_version_key="data-public-synthetic-v1",
+            values_by_date=(
+                (date(2026, 1, 14), Decimal("190")),
+                (date(2026, 1, 15), Decimal("135")),
+            ),
+        )
+        rag_result = AuthorizedRagResult(
+            text="已授权资料中没有足够信息。",
+            sources=[],
+            evidence=RagEvidence(
+                knowledge_base_version_id="kb-id",
+                knowledge_base_version_key="kb-public-synthetic-v1",
+                retrieval_contract_version="retrieval-local-v1",
+                retrieval_mode="authorized_local_tfidf",
+            ),
+        )
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+            mixed_analysis=MixedAnalysisService(_MetricsStub(metric_result), _RagStub(rag_result)),
+            mixed_evidence_composer=_ModelComposerNeverCalled(),
+        )
+
+        result = assistant.handle("s1", "比较 2026-01-14 与 2026-01-15 的销售额并参考运营 SOP")
+
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "NO_RELEVANT_AUTHORIZED_EVIDENCE")
+        self.assertIn("没有与该问题直接相关", result.answer)
 
     def test_order_tool_returns_readonly_mock_data(self) -> None:
         result = self.assistant.handle("s1", "订单 ORD-10001 的物流？")
@@ -93,3 +440,56 @@ class EcommerceAssistantTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _MetricsStub:
+    def __init__(self, result: MetricQueryResult) -> None:
+        self.result = result
+
+    def execute_question(self, question: str) -> MetricQueryResult:
+        return self.result
+
+
+class _RagStub:
+    def __init__(self, result: AuthorizedRagResult) -> None:
+        self.result = result
+
+    def search(self, question: str) -> AuthorizedRagResult:
+        return self.result
+
+
+class _ModelComposerStub:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def compose(self, question: str, bundle: object) -> MixedModelAnswer:
+        return MixedModelAnswer(
+            text=self.text,
+            model_runtime_mode="LOCAL_MODEL_APPROVED",
+            model_runtime_ref="public-synthetic-model",
+            prompt_contract_version="prompt-mixed-organizer-v1",
+        )
+
+
+class _FailingModelComposer:
+    def compose(self, question: str, bundle: object) -> MixedModelAnswer:
+        raise MixedModelError("MODEL_UNAVAILABLE:synthetic")
+
+
+class _ExternalFailingModelComposer:
+    def compose(self, question: str, bundle: object) -> MixedModelAnswer:
+        raise MixedModelError("EXTERNAL_MODEL_UNAVAILABLE:synthetic")
+
+
+class _ModelComposerNeverCalled:
+    def compose(self, question: str, bundle: object) -> MixedModelAnswer:
+        raise AssertionError("缺少授权文档证据时不应调用模型")
+
+
+class _ExecutionRecorderStub:
+    def __init__(self) -> None:
+        self.records: list[object] = []
+
+    def record(self, record: object) -> str:
+        self.records.append(record)
+        return "synthetic-execution-id"

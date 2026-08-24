@@ -1,0 +1,255 @@
+"""阶段 6 导入接收层的持久化对象。"""
+
+from __future__ import annotations
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+    Table,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+
+from app.auth_bootstrap import metadata
+
+IMPORT_STATES = ("pending", "validating", "processing", "indexing", "completed", "failed")
+CURRENT_PUBLISHED_VERSION_PREDICATE = "visibility_state = 'published' AND retired_at IS NULL"
+
+import_batch = Table(
+    "import_batch",
+    metadata,
+    Column("batch_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "submitted_by_user_id", Uuid(as_uuid=False), ForeignKey("app_user.user_id"), nullable=False
+    ),
+    Column("batch_type", String(32), nullable=False),
+    Column("source_system", String(64), nullable=False),
+    Column("source_export_id", String(128), nullable=False),
+    Column("schema_version", String(64), nullable=False),
+    Column("idempotency_key", String(64), nullable=False),
+    Column("source_exported_at", DateTime(timezone=True), nullable=True),
+    Column("received_at", DateTime(timezone=True), nullable=False),
+    Column("time_basis", String(64), nullable=False),
+    Column("timezone", String(64), nullable=True),
+    Column("currency", String(16), nullable=True),
+    Column("session_mode", String(32), nullable=False),
+    Column("business_date_start", Date(), nullable=True),
+    Column("business_date_end", Date(), nullable=True),
+    Column("complete_snapshot", Boolean(), nullable=False),
+    Column("previous_cursor", String(256), nullable=True),
+    Column("current_cursor", String(256), nullable=True),
+    Column("authorization_scope_ref", String(128), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "batch_type IN ('HISTORICAL_FULL', 'DAILY_CHANGESET', 'DAILY_PARTITION_SNAPSHOT')",
+        name="ck_import_batch_type",
+    ),
+    CheckConstraint(
+        "session_mode IN ('NO_SESSION', 'SESSION_LINKED')", name="ck_import_session_mode"
+    ),
+    UniqueConstraint("idempotency_key", name="uq_import_batch_idempotency_key"),
+)
+
+import_file = Table(
+    "import_file",
+    metadata,
+    Column("import_file_id", Uuid(as_uuid=False), primary_key=True),
+    Column("batch_id", Uuid(as_uuid=False), ForeignKey("import_batch.batch_id"), nullable=False),
+    Column("entity_kind", String(32), nullable=False),
+    Column("file_sha256", String(64), nullable=False),
+    Column("storage_key", String(256), nullable=False),
+    Column("storage_state", String(16), nullable=False),
+    Column("quarantined_at", DateTime(timezone=True), nullable=True),
+    Column("byte_size", Integer(), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("batch_id", "entity_kind", "file_sha256", name="uq_import_file_in_batch"),
+    UniqueConstraint("storage_key", name="uq_import_file_storage_key"),
+    CheckConstraint(
+        "storage_state IN ('incoming', 'quarantined')", name="ck_import_file_storage_state"
+    ),
+)
+
+import_failure_report = Table(
+    "import_failure_report",
+    metadata,
+    Column("failure_report_id", Uuid(as_uuid=False), primary_key=True),
+    Column("task_id", Uuid(as_uuid=False), ForeignKey("import_task.task_id"), nullable=False),
+    Column("failure_code", String(64), nullable=False),
+    Column("error_category", String(32), nullable=False),
+    Column("user_message", String(256), nullable=False),
+    Column("recommended_action", String(256), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("task_id", name="uq_import_failure_report_task"),
+    CheckConstraint(
+        "error_category IN ('data_privacy', 'input_integrity', 'data_format', "
+        "'data_quality', 'import_contract')",
+        name="ck_import_failure_report_category",
+    ),
+)
+
+import_task = Table(
+    "import_task",
+    metadata,
+    Column("task_id", Uuid(as_uuid=False), primary_key=True),
+    Column("correlation_id", String(36), nullable=True),
+    Column("batch_id", Uuid(as_uuid=False), ForeignKey("import_batch.batch_id"), nullable=False),
+    Column("attempt_no", Integer(), nullable=False),
+    Column("recovered_from_task_id", Uuid(as_uuid=False), ForeignKey("import_task.task_id")),
+    Column("manifest_fingerprint", String(64), nullable=False),
+    Column("task_type", String(32), nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("state_changed_at", DateTime(timezone=True), nullable=False),
+    Column("claimed_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("failed_from_state", String(16), nullable=True),
+    Column("failure_code", String(64), nullable=True),
+    Column(
+        "created_by_user_id", Uuid(as_uuid=False), ForeignKey("app_user.user_id"), nullable=False
+    ),
+    CheckConstraint(
+        "state IN ('pending', 'validating', 'processing', 'indexing', 'completed', 'failed')",
+        name="ck_import_task_state",
+    ),
+    CheckConstraint("task_type = 'INGEST_AND_PUBLISH'", name="ck_import_task_type"),
+    CheckConstraint("attempt_no >= 1", name="ck_import_task_attempt_no"),
+    UniqueConstraint("batch_id", "attempt_no", name="uq_import_task_batch_attempt"),
+    CheckConstraint("attempt_no <= 3", name="ck_import_task_attempt_no_upper"),
+    Index(
+        "uq_import_task_one_active_batch",
+        "batch_id",
+        unique=True,
+        postgresql_where=text("state IN ('pending', 'validating', 'processing', 'indexing')"),
+        sqlite_where=text("state IN ('pending', 'validating', 'processing', 'indexing')"),
+    ),
+)
+
+import_task_checkpoint = Table(
+    "import_task_checkpoint",
+    metadata,
+    Column("checkpoint_id", Uuid(as_uuid=False), primary_key=True),
+    Column("task_id", Uuid(as_uuid=False), ForeignKey("import_task.task_id"), nullable=False),
+    Column("checkpoint_key", String(64), nullable=False),
+    Column("sequence_no", SmallInteger(), nullable=False),
+    Column("input_fingerprint", String(64), nullable=False),
+    Column("handler_version", String(64), nullable=False),
+    Column("summary_json", JSON().with_variant(JSONB(), "postgresql"), nullable=False),
+    Column("completed_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("task_id", "checkpoint_key", name="uq_import_checkpoint_task_key"),
+    UniqueConstraint("task_id", "sequence_no", name="uq_import_checkpoint_task_sequence"),
+)
+
+data_version = Table(
+    "data_version",
+    metadata,
+    Column("data_version_id", Uuid(as_uuid=False), primary_key=True),
+    Column("version_key", String(128), nullable=False, unique=True),
+    Column(
+        "origin_batch_id",
+        Uuid(as_uuid=False),
+        ForeignKey("import_batch.batch_id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("schema_version", String(64), nullable=False),
+    Column("source_system", String(64), nullable=False),
+    Column("session_mode", String(32), nullable=False),
+    Column("data_date_start", Date(), nullable=True),
+    Column("data_date_end", Date(), nullable=True),
+    Column("source_exported_at", DateTime(timezone=True), nullable=True),
+    Column("received_at", DateTime(timezone=True), nullable=False),
+    Column("visibility_state", String(16), nullable=False),
+    Column("published_at", DateTime(timezone=True), nullable=True),
+    Column("retired_at", DateTime(timezone=True), nullable=True),
+    Column("rejection_reason_code", String(64), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "visibility_state IN ('candidate', 'published', 'rejected', 'quarantined')",
+        name="ck_data_version_visibility",
+    ),
+    CheckConstraint(
+        "(visibility_state = 'published' AND published_at IS NOT NULL) "
+        "OR (visibility_state != 'published' AND published_at IS NULL)",
+        name="ck_data_version_published_timestamp",
+    ),
+    Index(
+        "uq_data_version_one_current_published_source",
+        "source_system",
+        unique=True,
+        postgresql_where=text(CURRENT_PUBLISHED_VERSION_PREDICATE),
+        sqlite_where=text(CURRENT_PUBLISHED_VERSION_PREDICATE),
+    ),
+)
+
+product = Table(
+    "product",
+    metadata,
+    Column("product_key", Uuid(as_uuid=False), primary_key=True),
+    Column("source_system", String(64), nullable=False),
+    Column("source_product_id", String(128), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("retired_at", DateTime(timezone=True), nullable=True),
+    UniqueConstraint("source_system", "source_product_id", name="uq_product_source_identity"),
+)
+
+product_snapshot = Table(
+    "product_snapshot",
+    metadata,
+    Column("product_snapshot_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "data_version_id",
+        Uuid(as_uuid=False),
+        ForeignKey("data_version.data_version_id"),
+        nullable=False,
+    ),
+    Column("product_key", Uuid(as_uuid=False), ForeignKey("product.product_key"), nullable=False),
+    Column("product_name", String(256), nullable=False),
+    Column("category_name", String(128), nullable=False),
+    Column("listed_price", Numeric(18, 2), nullable=False),
+    Column("product_status", String(64), nullable=False),
+    Column("department_name", String(128), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("data_version_id", "product_key", name="uq_product_snapshot_version_product"),
+)
+
+order_detail_fact = Table(
+    "order_detail_fact",
+    metadata,
+    Column("order_detail_fact_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "data_version_id",
+        Uuid(as_uuid=False),
+        ForeignKey("data_version.data_version_id"),
+        nullable=False,
+    ),
+    Column("source_order_detail_id", String(128), nullable=False),
+    Column("source_order_id", String(128), nullable=False),
+    Column("product_key", Uuid(as_uuid=False), ForeignKey("product.product_key"), nullable=False),
+    Column("ordered_at_local", DateTime(timezone=False), nullable=False),
+    Column("business_date", Date(), nullable=False),
+    Column("order_status", String(64), nullable=False),
+    Column("is_formal_sales_status", Boolean(), nullable=False),
+    Column("item_quantity", Integer(), nullable=False),
+    Column("original_unit_price", Numeric(18, 2), nullable=False),
+    Column("gross_sales_amount", Numeric(18, 2), nullable=False),
+    Column("discount_amount", Numeric(18, 2), nullable=False),
+    Column("recorded_sales_amount", Numeric(18, 2), nullable=False),
+    Column("recorded_profit_amount", Numeric(18, 2), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint(
+        "data_version_id", "source_order_detail_id", name="uq_order_fact_version_source_detail"
+    ),
+)

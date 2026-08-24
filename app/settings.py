@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-
 REQUIRED_SETTINGS = ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")
 
 
@@ -38,13 +37,59 @@ def load_dotenv(path: Path = Path(".env")) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def get_llm_settings() -> dict[str, str]:
+def get_llm_settings() -> dict[str, str | float | int]:
     load_dotenv()
     missing = [name for name in REQUIRED_SETTINGS if not os.getenv(name)]
     if missing:
         joined = "、".join(missing)
         raise RuntimeError(f"尚未配置 {joined}。请复制 .env.example 为 .env 后填写。")
-    return {name: os.environ[name] for name in REQUIRED_SETTINGS}
+    return {
+        **{name: os.environ[name] for name in REQUIRED_SETTINGS},
+        **_llm_transport_settings(),
+    }
+
+
+def get_mixed_model_settings() -> dict[str, str | float | int]:
+    """读取混合分析模型配置，并阻止未经明确开关的外部调用。
+
+    本机回环模型可以不使用 API Key；外部模型必须同时提供 Key 并显式
+    设置 ``QA_CORE_EXTERNAL_AI_ENABLED=true``。该函数只读取配置，不发起网络请求。
+    """
+    load_dotenv()
+    base_url = os.getenv("LLM_BASE_URL", "").strip()
+    model = os.getenv("LLM_MODEL", "").strip()
+    api_key = os.getenv("LLM_API_KEY", "").strip()
+    if not base_url or not model:
+        raise RuntimeError("尚未配置 LLM_BASE_URL、LLM_MODEL。")
+
+    parsed = urlsplit(base_url)
+    hostname = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or not hostname:
+        raise RuntimeError("LLM_BASE_URL 必须是完整 HTTP(S) 地址。")
+
+    is_local = hostname in {"127.0.0.1", "::1", "localhost"}
+    if not is_local:
+        if os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "false").strip().lower() != "true":
+            raise RuntimeError("外部模型尚未启用：请显式设置 QA_CORE_EXTERNAL_AI_ENABLED=true。")
+        if not api_key:
+            raise RuntimeError("外部模型缺少 LLM_API_KEY。")
+    return {
+        "LLM_BASE_URL": base_url,
+        "LLM_API_KEY": api_key,
+        "LLM_MODEL": model,
+        "MODEL_RUNTIME_MODE": "LOCAL_MODEL_APPROVED" if is_local else "EXTERNAL_MODEL_APPROVED",
+        **_llm_transport_settings(),
+    }
+
+
+def _llm_transport_settings() -> dict[str, float | int]:
+    """读取模型请求的有限等待与重试上限。"""
+    return {
+        "LLM_TIMEOUT_SECONDS": _bounded_float(
+            "LLM_TIMEOUT_SECONDS", default=30.0, minimum=1.0, maximum=120.0
+        ),
+        "LLM_MAX_RETRIES": _bounded_int("LLM_MAX_RETRIES", default=1, minimum=0, maximum=2),
+    }
 
 
 def get_bailian_rag_settings() -> BailianRagSettings | None:
@@ -75,7 +120,9 @@ def get_bailian_rag_settings() -> BailianRagSettings | None:
     if not embedding_url or not rerank_url:
         raise RuntimeError("百炼配置不完整：请填写 BAILIAN_API_HOST，或分别填写两个完整接口地址。")
 
-    dimensions = _bounded_int("BAILIAN_EMBEDDING_DIMENSIONS", default=1024, minimum=64, maximum=2048)
+    dimensions = _bounded_int(
+        "BAILIAN_EMBEDDING_DIMENSIONS", default=1024, minimum=64, maximum=2048
+    )
     if dimensions not in {64, 128, 256, 512, 768, 1024, 1536, 2048}:
         raise RuntimeError("BAILIAN_EMBEDDING_DIMENSIONS 不是 text-embedding-v4 支持的维度。")
 
@@ -87,7 +134,9 @@ def get_bailian_rag_settings() -> BailianRagSettings | None:
         or "text-embedding-v4",
         rerank_model=os.getenv("BAILIAN_RERANK_MODEL", "qwen3-rerank").strip() or "qwen3-rerank",
         embedding_dimensions=dimensions,
-        timeout_seconds=_bounded_float("BAILIAN_TIMEOUT_SECONDS", default=20.0, minimum=1.0, maximum=60.0),
+        timeout_seconds=_bounded_float(
+            "BAILIAN_TIMEOUT_SECONDS", default=20.0, minimum=1.0, maximum=60.0
+        ),
         max_retries=_bounded_int("BAILIAN_MAX_RETRIES", default=1, minimum=0, maximum=2),
         candidate_k=_bounded_int("RAG_CANDIDATE_K", default=20, minimum=3, maximum=100),
     )
@@ -157,4 +206,6 @@ def _bounded_float(name: str, *, default: float, minimum: float, maximum: float)
 
 def _is_placeholder(value: str) -> bool:
     normalized = value.lower()
-    return not value or any(marker in normalized for marker in ("replace_with", "your_key", "sk-xxx", "示例"))
+    return not value or any(
+        marker in normalized for marker in ("replace_with", "your_key", "sk-xxx", "示例")
+    )

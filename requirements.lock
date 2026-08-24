@@ -1,0 +1,24 @@
+# QA Core direct dependency pin set, reviewed 2026-08-23.
+# Install only after a separate authorization: python -m pip install -r requirements.txt
+# This is not a hash-verified, platform-specific artifact lock; see docs/project/DEPENDENCY_POLICY.md.
+
+# HTTP API and current public demo
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+python-multipart==0.0.32
+tiktoken==0.14.0
+certifi==2026.7.22
+
+# Formal Pilot persistence, migrations, and administrator password hashing
+SQLAlchemy==2.0.52
+alembic==1.19.1
+psycopg[binary]==3.3.4
+argon2-cffi==25.1.0
+
+# Formal asynchronous import boundary; no worker or Redis service is started by this file.
+celery==5.6.3
+redis==8.1.0
+
+# Code quality baseline
+ruff==0.16.1
+httpx==0.28.1

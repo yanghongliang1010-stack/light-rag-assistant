@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 import certifi
 
+from app.ai_metrics import ai_runtime_metrics
 from app.retrieval import RetrievalOutcome, SearchResult, TfidfRetriever
 from app.settings import BailianRagSettings, get_bailian_rag_settings
 
@@ -60,7 +61,10 @@ class EmbeddingCache:
     def get(self, text: str) -> list[float] | None:
         with self._lock:
             vector = self._vectors.get(_text_hash(text))
-            return list(vector) if vector is not None else None
+        ai_runtime_metrics.record_cache_access(
+            cache_kind="embedding_vector", hit=vector is not None
+        )
+        return list(vector) if vector is not None else None
 
     def set_many(self, texts: list[str], vectors: list[list[float]]) -> None:
         if len(texts) != len(vectors):
@@ -149,7 +153,11 @@ class BailianClient:
                     raise BailianRequestError("invalid_response")
                 index = item.get("index")
                 vector = item.get("embedding")
-                if not isinstance(index, int) or not 0 <= index < len(batch) or not isinstance(vector, list):
+                if (
+                    not isinstance(index, int)
+                    or not 0 <= index < len(batch)
+                    or not isinstance(vector, list)
+                ):
                     raise BailianRequestError("invalid_response")
                 _validate_vector(vector, self.settings.embedding_dimensions)
                 parsed = [float(value) for value in vector]
@@ -256,7 +264,9 @@ class BailianRetriever:
         self.settings = settings
         self.local = TfidfRetriever(chunks, sources=sources)
         self.client = BailianClient(settings)
-        self.cache = EmbeddingCache(cache_path, settings.embedding_model, settings.embedding_dimensions)
+        self.cache = EmbeddingCache(
+            cache_path, settings.embedding_model, settings.embedding_dimensions
+        )
         self._document_vectors: list[list[float]] | None = None
         self._vector_lock = Lock()
 
@@ -357,7 +367,11 @@ def _validate_vector(vector: list[object], dimensions: int) -> None:
     if len(vector) != dimensions:
         raise BailianRequestError("invalid_response")
     for value in vector:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+        ):
             raise BailianRequestError("invalid_response")
 
 

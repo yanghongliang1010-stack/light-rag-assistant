@@ -4,20 +4,24 @@ from app.routing import Intent, route_question
 
 
 class RoutingTests(unittest.TestCase):
-    def test_default_route_is_knowledge_qa(self) -> None:
-        self.assertEqual(route_question("七天无理由规则是什么？").intent, Intent.KNOWLEDGE_QA)
+    def test_document_rule_routes_to_rag_document(self) -> None:
+        decision = route_question("七天无理由规则是什么？")
+        self.assertEqual(decision.intent, Intent.RAG_DOCUMENT)
+        self.assertEqual(decision.reason_code, "AUTHORIZED_DOCUMENT_REQUIRED")
 
-    def test_generic_shipping_policy_is_knowledge_qa(self) -> None:
-        self.assertEqual(route_question("普通商品多久发货？").intent, Intent.KNOWLEDGE_QA)
+    def test_generic_shipping_policy_routes_to_rag_document(self) -> None:
+        self.assertEqual(route_question("普通商品多久发货？").intent, Intent.RAG_DOCUMENT)
 
-    def test_refund_policy_is_knowledge_qa(self) -> None:
-        self.assertEqual(route_question("退款政策是什么？").intent, Intent.KNOWLEDGE_QA)
+    def test_refund_policy_routes_to_rag_document(self) -> None:
+        self.assertEqual(route_question("退款政策是什么？").intent, Intent.RAG_DOCUMENT)
 
     def test_product_price_routes_to_product_query(self) -> None:
         self.assertEqual(route_question("这个商品多少钱？").intent, Intent.PRODUCT_QUERY)
 
-    def test_product_stock_routes_to_product_query(self) -> None:
-        self.assertEqual(route_question("P1001 库存多少？").intent, Intent.PRODUCT_QUERY)
+    def test_inventory_is_unavailable_before_product_demo_route(self) -> None:
+        decision = route_question("P1001 库存多少？")
+        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(decision.reason_code, "MISSING_INVENTORY_SNAPSHOT")
 
     def test_order_number_routes_to_order_query(self) -> None:
         self.assertEqual(route_question("查询 ORD-10001").intent, Intent.ORDER_QUERY)
@@ -37,10 +41,58 @@ class RoutingTests(unittest.TestCase):
     def test_change_address_requires_human_confirmation(self) -> None:
         self.assertEqual(route_question("修改订单收货地址").intent, Intent.HUMAN_CONFIRMATION)
 
+    def test_refund_action_has_priority_over_missing_refund_facts(self) -> None:
+        self.assertEqual(route_question("帮我处理退款订单").intent, Intent.HUMAN_CONFIRMATION)
+
+    def test_realtime_question_is_unavailable(self) -> None:
+        decision = route_question("现在的实时数据与前日对比")
+        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(decision.reason_code, "MISSING_REALTIME_FEED")
+
+    def test_after_sales_rule_is_unavailable_without_authorized_document(self) -> None:
+        decision = route_question("售后规则是怎么样的")
+        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(decision.reason_code, "MISSING_AUTHORIZED_AFTERSALES_RULES")
+
+    def test_ambiguous_metric_question_requires_clarification(self) -> None:
+        decision = route_question("今天销售额与往期对比")
+        self.assertEqual(decision.intent, Intent.CLARIFY)
+        self.assertEqual(decision.reason_code, "MISSING_QUERY_SCOPE")
+
+    def test_ranked_product_question_without_a_sort_metric_requires_clarification(self) -> None:
+        decision = route_question("2026-01-14 销售最好的商品是什么")
+        self.assertEqual(decision.intent, Intent.CLARIFY)
+        self.assertEqual(decision.reason_code, "MISSING_QUERY_SCOPE")
+
+    def test_explicit_dates_allow_structured_metric_route(self) -> None:
+        decision = route_question("比较 2026-01-14 与 2026-01-15 的销售额")
+        self.assertEqual(decision.intent, Intent.STRUCTURED_METRIC)
+        self.assertEqual(decision.reason_code, "STRUCTURED_DATA_REQUIRED")
+
+    def test_explicit_dates_allow_recorded_profit_route(self) -> None:
+        self.assertEqual(
+            route_question("比较 2026-01-14 与 2026-01-15 的记录利润").intent,
+            Intent.STRUCTURED_METRIC,
+        )
+
+    def test_explicit_dates_allow_mixed_analysis_route(self) -> None:
+        decision = route_question("分析 2026-01-14 与 2026-01-15 的业绩并参考运营SOP")
+        self.assertEqual(decision.intent, Intent.MIXED_ANALYSIS)
+        self.assertEqual(decision.reason_code, "MIXED_FACT_AND_RULE")
+
+    def test_explicit_structured_and_rag_evidence_request_routes_to_mixed_analysis(self) -> None:
+        decision = route_question("比较 2026-01-14 与 2026-01-15 的销售额并参考运营 SOP")
+        self.assertEqual(decision.intent, Intent.MIXED_ANALYSIS)
+
     def test_route_contains_explainable_reason(self) -> None:
         decision = route_question("商品价格")
         self.assertGreater(decision.confidence, 0.9)
         self.assertIn("商品", decision.reason)
+
+    def test_unknown_question_stays_in_the_non_business_knowledge_route(self) -> None:
+        decision = route_question("你能介绍一下自己吗")
+        self.assertEqual(decision.intent, Intent.KNOWLEDGE_QA)
+        self.assertEqual(decision.reason_code, "DEMO_KNOWLEDGE_QA")
 
 
 if __name__ == "__main__":

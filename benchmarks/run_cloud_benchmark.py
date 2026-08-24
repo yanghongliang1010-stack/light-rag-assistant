@@ -129,7 +129,9 @@ def main() -> None:
         "disclaimer": "真实云模型在5篇单段公开演示文档、20条固定人工标注问题上的小样本功能回归；有效候选为全部5篇文档，不能据此证明Embedding召回或Rerank增益，也不代表生产准确率、用户满意度或SLA。",
     }
     RESULT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RESULT_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    RESULT_PATH.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

@@ -1,0 +1,18 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["data", "migrations"]
+
+[tool.ruff.lint]
+# Keep the first baseline small and deterministic: syntax/import errors and import ordering.
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# These command-line tools intentionally make the repository root importable before app imports.
+"benchmarks/run_benchmark.py" = ["E402"]
+"benchmarks/run_cloud_benchmark.py" = ["E402"]
+"benchmarks/run_small_scale_capacity.py" = ["E402"]
+"scripts/verify_bailian.py" = ["E402"]
+"scripts/qa_core_admin.py" = ["E402"]
+"scripts/create_pilot_backup.py" = ["E402"]
+"scripts/run_isolated_restore_drill.py" = ["E402"]

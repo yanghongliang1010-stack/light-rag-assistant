@@ -17,7 +17,7 @@
 | 订单查询 | 订单号识别 + 本地只读订单工具 | `data/orders.json` 模拟数据，不按姓名或手机号查询 |
 | 文档管理 | 上传、列表、关键词搜索 | UTF-8 TXT，本地文件与 JSON 索引 |
 | 人工确认 | 退款、退货、取消、改地址等高风险动作拦截 | 只提示人工核验，绝不修改订单或资金状态 |
-| 会话状态 | `session_id` 隔离并保留最近 8 轮记录；仅商品/订单关键事实用于指代 | 历史轮次不送入回答链；进程重启后清空 |
+| 会话状态 | `session_id`隔离的商品/订单编号与有限展示偏好；最多计数 8 次交互 | 不保存完整问答或业务事实；空闲 30 分钟或进程重启后清空，可在页面主动清除 |
 | 指代消解 | 将“这个订单”“它的库存”等补全为最近实体编号 | 简单规则，不是通用语义指代模型 |
 
 ## 明确未实现
@@ -75,14 +75,14 @@ flowchart LR
 
 详细演进边界见 [`docs/ARCHITECTURE_EVOLUTION.md`](docs/ARCHITECTURE_EVOLUTION.md)。
 
-## 3 分钟启动
+## 3 分钟公开演示
 
-需要 Python 3.10 或更高版本。下面的方式适合 Intel Mac，无需安装 Docker。
+正式 QA Core 工程基线固定使用 CPython 3.12.0（见 [`.python-version`](.python-version) 与[依赖策略](docs/project/DEPENDENCY_POLICY.md)）。下面仅启动公开合成演示，不会读取真实数据、启动数据库/Redis/Worker或启用外部 AI。
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --port 8010
+zsh scripts/start_local_demo.sh
 ```
 
 浏览器打开：
@@ -94,10 +94,10 @@ http://127.0.0.1:8010/docs
 健康检查：
 
 ```bash
-curl http://127.0.0.1:8010/api/v1/health
+curl http://127.0.0.1:8010/api/v1/health/live
 ```
 
-返回 `llm_required: false` 表示没有 API Key 也能演示；`cloud_rag_configured` 用于确认百炼配置是否已加载，但健康检查本身不会调用云端。
+停止演示：`zsh scripts/stop_local_demo.sh`。详细的前提、日志位置、失败处理和安全边界见[本地演示运行手册](docs/project/LOCAL_DEMO_RUNBOOK.md)。`live=ok`只代表 Python 进程响应，不能代替登录、真实数据导入或正式依赖就绪。
 
 ## 最短演示路径
 
@@ -148,6 +148,11 @@ curl http://127.0.0.1:8010/api/v1/health
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/api/v1/health` | 健康检查 |
+| GET | `/api/v1/health/live` | 仅检查进程是否可响应，不检查外部依赖 |
+| GET | `/api/v1/health/ready` | 报告当前环境的可用范围；Pilot 未实现依赖会明确返回未就绪 |
+| GET | `/api/v1/system/metrics/api` | 查看本进程 API 请求量、4xx/5xx 比例和延迟聚合；不返回请求或业务明细 |
+| GET | `/api/v1/system/metrics/imports` | 查看导入尝试成功/失败率、等待队列深度和最老等待时间；需配置任务数据库 |
+| GET | `/api/v1/system/metrics/ai` | 查看 RAG 无结果、降级、模型调用/Token 和 embedding 缓存聚合；不返回内容 |
 | POST | `/api/v1/chat` | 意图路由、问答和工具调用 |
 | POST | `/api/v1/documents` | 上传 UTF-8 TXT |
 | GET | `/api/v1/documents` | 查看文档 |
@@ -165,7 +170,7 @@ curl http://127.0.0.1:8010/api/v1/health
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-当前 75 项 `unittest` 覆盖路由优先级、商品/订单只读查询、会话隔离、关键事实、指代消解、无 Key 兜底、百炼请求解析、批处理、缓存、重试、分级降级、来源字段和版本化接口。自动测试全部使用 Mock，不会调用真实百炼或消耗额度。
+当前 85 项 `unittest` 覆盖路由优先级、商品/订单只读查询、会话隔离、关键事实、指代消解、无 Key 兜底、百炼请求解析、批处理、缓存、重试、分级降级、来源字段、版本化接口、结构化日志和公开合成测试数据工厂。自动测试全部使用公开合成数据、临时目录或 Mock，不会调用真实百炼或消耗额度。
 
 运行本地基准：
 

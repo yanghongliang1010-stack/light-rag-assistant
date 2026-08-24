@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="QA Core 本地零售运营问答演示" />
+    <title>QA Core · 运营问答</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <aside class="sidebar" aria-label="主导航">
+        <a class="brand" href="#question" aria-label="QA Core 首页">QA <span>Core</span></a>
+        <p class="brand-note">零售运营助手</p>
+        <nav class="nav-list">
+          <a class="nav-link is-active" href="#question" data-view="question"><span>◌</span>运营问答</a>
+          <a class="nav-link" href="#import" data-view="import"><span>⇧</span>数据导入</a>
+          <a class="nav-link" href="#tasks" data-view="tasks"><span>☷</span>任务状态</a>
+          <a class="nav-link" href="#dashboard" data-view="dashboard"><span>▦</span>系统看板</a>
+          <a class="nav-link" href="#feedback" data-view="feedback"><span>□</span>反馈</a>
+        </nav>
+        <div class="sidebar-footer">
+          <span class="status-dot"></span>公开合成演示
+        </div>
+      </aside>
+
+      <section class="main-area">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">当前工作区</p>
+            <h1 id="page-title">运营问答</h1>
+          </div>
+          <button class="text-button" id="auth-action" type="button">管理员登录</button>
+        </header>
+
+        <div class="notice" role="status">
+          <strong>公开合成演示</strong><span>当前仅使用仓库内公开示例数据；未连接真实业务数据、数据库或异步导入服务。</span>
+        </div>
+
+        <section class="view is-visible" id="question-view" data-view-panel="question">
+          <div class="question-layout">
+            <div>
+              <section class="card composer-card">
+                <label for="question-input">你想查询什么？</label>
+                <textarea id="question-input" maxlength="1000" placeholder="例如：P1001 商品多少钱？"></textarea>
+                <div class="composer-actions">
+                  <span class="helper-text">仅保留短期商品/订单引用和展示偏好；不写入日志。</span>
+                  <div class="composer-buttons"><button class="outline-button" id="clear-memory" type="button">清除本次上下文</button><button class="primary-button" id="ask-question" type="button">发送问题</button></div>
+                </div>
+              </section>
+
+              <section class="card answer-card" aria-live="polite">
+                <div class="card-heading"><div><p class="eyebrow">回答</p><h2 id="answer-title">等待提问</h2></div><span class="tag" id="answer-mode">未运行</span></div>
+                <p class="answer-text" id="answer-text">输入一个问题后，系统会调用当前公开演示接口。回答内容来自公开合成数据或本地文档，不代表真实经营结论。</p>
+                <div class="evidence" id="evidence"><p class="eyebrow">证据与口径</p><p>尚无证据。系统将在完成问答后显示接口返回的来源或路由说明。</p></div>
+                <div class="inline-feedback" aria-label="回答反馈"><span>这条回答是否有帮助？</span><button class="outline-button feedback-vote" type="button" data-vote="helpful">有帮助</button><button class="outline-button feedback-vote" type="button" data-vote="not-helpful">需改进</button></div>
+              </section>
+            </div>
+            <aside class="side-stack">
+              <section class="card compact-card"><p class="eyebrow">数据状态</p><h2 id="data-mode">正在检查</h2><dl><div><dt>数据日期</dt><dd id="data-date">检查中</dd></div><div><dt>数据批次</dt><dd id="data-batch">检查中</dd></div><div><dt>系统降级</dt><dd id="degrade-status">检查中</dd></div></dl><p class="status-detail" id="degrade-reason">正在获取当前系统边界。</p></section>
+              <section class="card compact-card"><p class="eyebrow">开始前提示</p><p>真实数据导入、任务排队和管理员数据库仍在后续阶段实现。本页不会把演示状态伪装成正式业务结果。</p><a href="#import" class="inline-link" data-view-link="import">查看数据导入状态 →</a></section>
+            </aside>
+          </div>
+        </section>
+
+        <section class="view" id="import-view" data-view-panel="import">
+          <section class="card page-card"><p class="eyebrow">数据导入</p><h2>提交历史全量批次</h2><p>仅在完成受控 Pilot 配置并登录后接收文件。系统先登记批次，再由异步任务校验、处理和发布；未完成或失败的批次不会进入问答。</p><form id="import-form" novalidate>
+            <div class="import-grid">
+              <label for="import-source-system">来源系统<input id="import-source-system" name="source_system" maxlength="64" required placeholder="例如：retail-export" autocomplete="off" /></label>
+              <label for="import-source-export-id">来源导出编号<input id="import-source-export-id" name="source_export_id" maxlength="128" required placeholder="每次导出使用新的稳定编号" autocomplete="off" /></label>
+              <label for="import-schema-version">导入格式版本<input id="import-schema-version" name="schema_version" maxlength="64" required placeholder="例如：qa-core-public-example-v1" autocomplete="off" /></label>
+              <label for="import-authorization-scope">授权登记编号<input id="import-authorization-scope" name="authorization_scope_ref" maxlength="128" required placeholder="用于追溯已确认的数据用途" autocomplete="off" /></label>
+              <label for="import-date-start">业务日期开始（可选）<input id="import-date-start" name="business_date_start" type="date" /></label>
+              <label for="import-date-end">业务日期结束（可选）<input id="import-date-end" name="business_date_end" type="date" /></label>
+            </div>
+            <div class="import-file-grid">
+              <label for="import-product-file">商品主表 <span class="required-mark">必填</span><input id="import-product-file" type="file" accept=".csv,.xlsx" required /></label>
+              <label for="import-order-file">订单明细 <span class="required-mark">必填</span><input id="import-order-file" type="file" accept=".csv,.xlsx" required /></label>
+              <label for="import-inventory-file">库存快照（可选）<input id="import-inventory-file" type="file" accept=".csv,.xlsx" /></label>
+              <label for="import-after-sale-file">售后记录（可选）<input id="import-after-sale-file" type="file" accept=".csv,.xlsx" /></label>
+            </div>
+            <p class="helper-text">支持 CSV 或 Excel，单文件不超过 100 MiB；不要上传姓名、手机号、地址、订单备注等第一版不需要的个人信息。</p>
+            <div class="form-actions"><button class="primary-button" id="submit-import" type="submit">提交并开始处理</button><span id="import-result" class="form-result" role="status"></span></div>
+          </form><a class="inline-link" href="#tasks" data-view-link="tasks">查看本人导入任务状态 →</a></section>
+        </section>
+
+        <section class="view" id="tasks-view" data-view-panel="tasks">
+          <section class="card page-card"><p class="eyebrow">任务状态</p><h2>查看导入进度与处理结果</h2><p>登录并完成受控导入配置后，可查看本人导入任务的完成步骤、失败环节和完成时间。页面不展示文件路径、原始数据或内部错误详情。</p><div class="task-status" id="readiness-panel"><span class="status-dot"></span><span>正在检查本地服务状态…</span></div><div id="task-list" class="task-list" aria-live="polite"></div><button class="outline-button" id="refresh-readiness" type="button">刷新状态</button></section>
+        </section>
+
+        <section class="view" id="dashboard-view" data-view-panel="dashboard">
+          <section class="dashboard-header">
+            <div><p class="eyebrow">运行总览</p><h2>系统看板</h2><p>仅展示本进程安全聚合，不包含问题、答案、文件、订单、缓存键或模型原文。刷新不会写入业务数据。</p></div>
+            <div class="dashboard-actions"><span class="helper-text" id="dashboard-window" role="status">尚未读取指标</span><button class="outline-button" id="refresh-dashboard" type="button">刷新 Dashboard</button></div>
+          </section>
+
+          <section class="dashboard-section" aria-labelledby="service-dashboard-title">
+            <div class="section-heading"><div><p class="eyebrow">服务总览</p><h2 id="service-dashboard-title">接口与就绪状态</h2></div><span class="tag" id="service-dashboard-status">等待读取</span></div>
+            <div class="metric-grid">
+              <article class="metric-card"><p>服务就绪</p><strong id="service-readiness">—</strong><small id="service-readiness-detail">读取健康状态后显示</small></article>
+              <article class="metric-card"><p>API 请求量</p><strong id="service-api-total">—</strong><small>当前进程窗口；不含页面和静态资源</small></article>
+              <article class="metric-card"><p>API 5xx 比例</p><strong id="service-api-error-rate">—</strong><small id="service-api-error-detail">以全部 API 请求为分母</small></article>
+              <article class="metric-card"><p>API P95 延迟</p><strong id="service-api-p95">—</strong><small>延迟桶上界；无样本时不显示数值</small></article>
+            </div>
+          </section>
+
+          <section class="dashboard-section" aria-labelledby="import-dashboard-title">
+            <div class="section-heading"><div><p class="eyebrow">数据导入</p><h2 id="import-dashboard-title">导入质量与等待状态</h2></div><span class="tag" id="import-dashboard-status">等待读取</span></div>
+            <div class="metric-grid">
+              <article class="metric-card"><p>终态成功率</p><strong id="import-success-rate">—</strong><small id="import-success-detail">分母为 completed + failed</small></article>
+              <article class="metric-card"><p>等待队列深度</p><strong id="import-queue-depth">—</strong><small>仅数据库 pending 任务，不代表 Redis</small></article>
+              <article class="metric-card"><p>最老等待时间</p><strong id="import-oldest-pending">—</strong><small>从进入 pending 状态起计算</small></article>
+              <article class="metric-card"><p>活跃任务</p><strong id="import-active-count">—</strong><small>validating / processing / indexing</small></article>
+            </div>
+            <p class="dashboard-note" id="import-dashboard-note">正式导入数据库未配置时，本区会显示“未配置”，不会伪造 0 值。</p>
+          </section>
+
+          <section class="dashboard-section" aria-labelledby="ai-dashboard-title">
+            <div class="section-heading"><div><p class="eyebrow">AI 质量</p><h2 id="ai-dashboard-title">RAG、降级、模型与缓存</h2></div><span class="tag" id="ai-dashboard-status">等待读取</span></div>
+            <div class="metric-grid metric-grid-wide">
+              <article class="metric-card"><p>完成问答</p><strong id="ai-query-count">—</strong><small id="ai-degraded-detail">降级比例：—</small></article>
+              <article class="metric-card"><p>RAG 无结果</p><strong id="ai-rag-no-result">—</strong><small>分母为已完成授权 RAG 搜索</small></article>
+              <article class="metric-card"><p>模型失败</p><strong id="ai-model-failures">—</strong><small id="ai-model-detail">未配置与失败分开统计</small></article>
+              <article class="metric-card"><p>Token</p><strong id="ai-token-count">—</strong><small id="ai-token-detail">仅模型明确返回 usage 时计入</small></article>
+              <article class="metric-card"><p>向量缓存命中率</p><strong id="ai-cache-hit-rate">—</strong><small id="ai-cache-detail">仅 EmbeddingCache，不代表 Redis</small></article>
+            </div>
+            <p class="dashboard-note" id="ai-dashboard-note">AI 指标随服务进程重启而清零；没有趋势、成本或真实模型调用结论。</p>
+          </section>
+        </section>
+
+        <section class="view" id="feedback-view" data-view-panel="feedback">
+          <section class="card page-card"><p class="eyebrow">反馈</p><h2>记录需要改进的地方</h2><p>这一版仅提供本地反馈入口，提交内容暂不保存到服务端。正式反馈表和权限边界会随正式数据链路接入。</p><label for="feedback-input">你的反馈</label><textarea id="feedback-input" maxlength="1000" placeholder="例如：回答缺少数据日期、指标口径或来源说明。"></textarea><div class="form-actions"><button class="primary-button" id="send-feedback" type="button">提交本地反馈</button><span id="feedback-result" role="status"></span></div></section>
+        </section>
+      </section>
+    </main>
+
+    <dialog class="login-dialog" id="login-dialog" aria-labelledby="login-title">
+      <form method="dialog" class="login-card" id="login-form">
+        <button class="dialog-close" aria-label="关闭登录窗口" value="cancel" type="submit">×</button>
+        <p class="eyebrow">管理员入口</p><h2 id="login-title">登录 QA Core</h2>
+        <p>管理员账号只能通过受控初始化创建；公开演示默认未配置认证数据库。</p>
+        <label for="login-name">用户名</label><input id="login-name" name="login_name" autocomplete="username" minlength="3" maxlength="64" required />
+        <label for="login-password">密码</label><input id="login-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required />
+        <button class="primary-button full-width" type="button" id="login-submit">登录</button><p class="form-result" id="login-result" role="status"></p>
+      </form>
+    </dialog>
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

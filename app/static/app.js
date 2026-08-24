@@ -1,0 +1,300 @@
+const sessionId = `web-${crypto.randomUUID()}`;
+const navLinks = document.querySelectorAll("[data-view]");
+const panels = document.querySelectorAll("[data-view-panel]");
+const pageTitle = document.querySelector("#page-title");
+const authAction = document.querySelector("#auth-action");
+const titles = { question: "运营问答", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
+let signedInUserId = null;
+
+function showView(view) {
+  panels.forEach((panel) => panel.classList.toggle("is-visible", panel.dataset.viewPanel === view));
+  navLinks.forEach((link) => link.classList.toggle("is-active", link.dataset.view === view));
+  pageTitle.textContent = titles[view] || titles.question;
+  if (view === "tasks") refreshTaskStatus();
+  if (view === "dashboard") refreshDashboard();
+}
+
+function routeFromHash() { showView(location.hash.replace("#", "") || "question"); }
+navLinks.forEach((link) => link.addEventListener("click", () => showView(link.dataset.view)));
+document.querySelectorAll("[data-view-link]").forEach((link) => link.addEventListener("click", () => showView(link.dataset.viewLink)));
+window.addEventListener("hashchange", routeFromHash);
+routeFromHash();
+
+async function askQuestion() {
+  const input = document.querySelector("#question-input");
+  const answerTitle = document.querySelector("#answer-title");
+  const answerText = document.querySelector("#answer-text");
+  const evidence = document.querySelector("#evidence");
+  const mode = document.querySelector("#answer-mode");
+  const question = input.value.trim();
+  if (!question) { input.focus(); return; }
+  answerTitle.textContent = "正在查询公开演示"; answerText.textContent = "请稍候…"; mode.textContent = "请求中";
+  evidence.innerHTML = "<p class=\"eyebrow\">证据与口径</p><p>正在等待接口返回。</p>";
+  try {
+    const response = await fetch("/api/v1/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, session_id: sessionId }) });
+    const body = await response.json();
+    if (!response.ok) {
+      handleAuthenticationRequired(response);
+      throw new Error(apiErrorMessage(response, body, "问答接口暂时不可用。"));
+    }
+    answerTitle.textContent = "公开演示回答"; answerText.textContent = body.answer; mode.textContent = body.answer_mode || "本地演示";
+    const sources = (body.sources || []).map((item) => `<li><strong>${escapeHtml(item.filename)}</strong>：${escapeHtml(item.text)}</li>`).join("");
+    const fallback = body.routing_reason ? `路由说明：${escapeHtml(body.routing_reason)}` : "本次没有返回可展示的文档来源。";
+    evidence.innerHTML = `<p class="eyebrow">证据与口径</p>${sources ? `<ul>${sources}</ul>` : `<p>${fallback}</p>`}<p>运行模式：${escapeHtml(body.retrieval_mode || "not_applicable")}；仅使用公开合成演示数据。</p>`;
+  } catch (error) {
+    answerTitle.textContent = "暂时无法完成问答"; answerText.textContent = error.message; mode.textContent = "接口异常";
+    evidence.innerHTML = "<p class=\"eyebrow\">证据与口径</p><p>请确认本地服务已启动；如问题仍存在，可在反馈页记录现象。</p>";
+  }
+}
+
+function escapeHtml(value) { const node = document.createElement("span"); node.textContent = String(value); return node.innerHTML; }
+function apiErrorMessage(response, body, fallback) {
+  const detail = typeof body?.detail === "string" ? body.detail : fallback;
+  const requestId = body?.request_id || response.headers.get("X-Request-ID");
+  return requestId ? `${detail}（请求编号：${requestId}）` : detail;
+}
+document.querySelector("#ask-question").addEventListener("click", askQuestion);
+document.querySelector("#question-input").addEventListener("keydown", (event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") askQuestion(); });
+document.querySelector("#clear-memory").addEventListener("click", async () => {
+  const answerTitle = document.querySelector("#answer-title"); const answerText = document.querySelector("#answer-text"); const mode = document.querySelector("#answer-mode");
+  try {
+    const headers = signedInUserId ? { "X-CSRF-Token": csrfToken() } : {};
+    const response = await fetch(`/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/memory`, { method: "DELETE", headers });
+    const body = await response.json();
+    if (!response.ok) {
+      handleAuthenticationRequired(response);
+      throw new Error(apiErrorMessage(response, body, "无法清除本次上下文。"));
+    }
+    answerTitle.textContent = "本次上下文已清除"; answerText.textContent = "已移除短期商品/订单引用和展示偏好；业务数据、导入记录和登录状态不会受影响。"; mode.textContent = "已清除";
+  } catch (error) { answerTitle.textContent = "无法清除上下文"; answerText.textContent = error.message; mode.textContent = "接口异常"; }
+});
+
+async function refreshReadiness() {
+  const panel = document.querySelector("#readiness-panel");
+  panel.className = "task-status"; panel.innerHTML = "<span class=\"status-dot\"></span><span>正在检查本地服务状态…</span>";
+  try {
+    const response = await fetch("/api/v1/health/ready"); const body = await response.json();
+    if (!response.ok) throw new Error("健康检查暂时不可用。");
+    const component = body.components?.[0]; const isReady = body.status === "ready";
+    panel.classList.toggle("is-warning", !isReady); panel.innerHTML = `<span class="status-dot"></span><span>${isReady ? "服务已就绪" : "服务尚未就绪"}：${escapeHtml(component?.reason || "未提供原因")}</span>`;
+    document.querySelector("#degrade-status").textContent = isReady ? "公开演示模式" : "未就绪";
+  } catch (error) { panel.classList.add("is-error"); panel.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(error.message)}</span>`; document.querySelector("#degrade-status").textContent = "无法检查"; }
+}
+
+function formatTime(value) {
+  if (!value) return "尚未完成";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "时间不可用" : parsed.toLocaleString("zh-CN", { hour12: false });
+}
+
+function renderTask(task) {
+  const latest = task.latest_completed_step?.label || "尚未完成步骤";
+  const failure = task.failure_message ? `<div class="task-failure"><p><strong>失败环节：</strong>${escapeHtml(task.failed_step || "处理过程")}</p><p>${escapeHtml(task.failure_message)}</p><p><strong>建议：</strong>${escapeHtml(task.recommended_action || "请通过受控流程重新提交。")}</p></div>` : "";
+  return `<article class="task-card"><h3>${escapeHtml(task.state_label)}</h3><p class="task-meta">任务 ${escapeHtml(task.task_id)} · 第 ${escapeHtml(task.attempt_no)} 次尝试</p><dl><div><dt>完成进度</dt><dd>${escapeHtml(task.completed_step_count)}/${escapeHtml(task.total_step_count)}</dd></div><div><dt>最近完成步骤</dt><dd>${escapeHtml(latest)}</dd></div><div><dt>完成时间</dt><dd>${escapeHtml(formatTime(task.finished_at))}</dd></div><div><dt>状态更新时间</dt><dd>${escapeHtml(formatTime(task.state_changed_at))}</dd></div></dl>${failure}</article>`;
+}
+
+async function refreshTaskStatus() {
+  const panel = document.querySelector("#readiness-panel");
+  const list = document.querySelector("#task-list");
+  panel.className = "task-status";
+  panel.innerHTML = "<span class=\"status-dot\"></span><span>正在读取任务状态…</span>";
+  list.innerHTML = "";
+  try {
+    const response = await fetch("/api/v1/imports/tasks?limit=20");
+    const body = await response.json();
+    if (!response.ok) {
+      handleAuthenticationRequired(response);
+      throw new Error(apiErrorMessage(response, body, "任务状态暂时不可用。"));
+    }
+    panel.innerHTML = "<span class=\"status-dot\"></span><span>已更新本人导入任务状态。</span>";
+    list.innerHTML = body.length ? body.map(renderTask).join("") : "<p class=\"helper-text\">当前没有可显示的导入任务。</p>";
+  } catch (error) {
+    panel.classList.add("is-warning");
+    panel.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(error.message)}</span>`;
+    list.innerHTML = "<p class=\"helper-text\">公开演示未配置正式导入状态。完成受控配置并登录后，可在这里查看任务进度。</p>";
+  }
+}
+async function refreshSystemStatus() {
+  const dataMode = document.querySelector("#data-mode");
+  const dataDate = document.querySelector("#data-date");
+  const dataBatch = document.querySelector("#data-batch");
+  const degradeStatus = document.querySelector("#degrade-status");
+  const degradeReason = document.querySelector("#degrade-reason");
+  try {
+    const response = await fetch("/api/v1/system/status");
+    const body = await response.json();
+    if (!response.ok) throw new Error("系统状态暂时不可用。");
+    dataMode.textContent = body.data_mode === "public_synthetic_demo" ? "公开合成演示" : body.data_mode;
+    dataDate.textContent = body.data_date || "未接入真实数据";
+    dataBatch.textContent = body.data_batch || "尚无导入批次";
+    degradeStatus.textContent = body.degraded ? "已降级" : "正常";
+    degradeReason.textContent = body.degradation_reason;
+  } catch (error) {
+    dataMode.textContent = "状态不可用"; dataDate.textContent = "无法检查"; dataBatch.textContent = "无法检查";
+    degradeStatus.textContent = "无法检查"; degradeReason.textContent = error.message;
+  }
+}
+document.querySelector("#refresh-readiness").addEventListener("click", refreshTaskStatus); refreshReadiness(); refreshSystemStatus();
+
+async function submitImport(event) {
+  event.preventDefault();
+  const result = document.querySelector("#import-result");
+  result.className = "form-result";
+  if (!signedInUserId) {
+    result.textContent = "请先登录管理员账号，再提交受控导入。";
+    loginDialog.showModal();
+    return;
+  }
+  const productFile = document.querySelector("#import-product-file").files[0];
+  const orderFile = document.querySelector("#import-order-file").files[0];
+  if (!productFile || !orderFile) {
+    result.textContent = "请同时选择商品主表和订单明细文件。";
+    return;
+  }
+  const formData = new FormData();
+  [
+    [productFile, "PRODUCT_MASTER"],
+    [orderFile, "ORDER_DETAIL"],
+    [document.querySelector("#import-inventory-file").files[0], "INVENTORY_SNAPSHOT"],
+    [document.querySelector("#import-after-sale-file").files[0], "AFTER_SALE"],
+  ].forEach(([file, entityKind]) => {
+    if (file) { formData.append("files", file); formData.append("entity_kinds", entityKind); }
+  });
+  const importFields = {
+    source_system: "#import-source-system",
+    source_export_id: "#import-source-export-id",
+    schema_version: "#import-schema-version",
+    authorization_scope_ref: "#import-authorization-scope",
+    business_date_start: "#import-date-start",
+    business_date_end: "#import-date-end",
+  };
+  Object.entries(importFields).forEach(([name, selector]) => {
+    const value = document.querySelector(selector).value.trim();
+    if (value) formData.append(name, value);
+  });
+  result.textContent = "正在受控提交；文件内容不会显示在页面或日志中。";
+  try {
+    const response = await fetch("/api/v1/imports", { method: "POST", headers: { "X-CSRF-Token": csrfToken() }, body: formData });
+    const body = await response.json();
+    if (!response.ok) {
+      handleAuthenticationRequired(response);
+      throw new Error(apiErrorMessage(response, body, "导入提交暂时不可用。"));
+    }
+    result.classList.add("is-success");
+    result.textContent = body.reused ? "已识别为同一批次，无需重复提交。" : "已提交。请在任务状态页等待处理完成。";
+    location.hash = "tasks";
+    showView("tasks");
+  } catch (error) { result.textContent = error.message; }
+}
+document.querySelector("#import-form").addEventListener("submit", submitImport);
+
+function metricText(selector, value) { document.querySelector(selector).textContent = value; }
+function displayNumber(value) { return Number.isFinite(value) ? new Intl.NumberFormat("zh-CN").format(value) : "—"; }
+function displayRate(value) { return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—"; }
+function displaySeconds(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (value < 60) return `${value} 秒`;
+  if (value < 3600) return `${Math.floor(value / 60)} 分 ${value % 60} 秒`;
+  return `${Math.floor(value / 3600)} 小时 ${Math.floor((value % 3600) / 60)} 分`;
+}
+function dashboardError(response, body, fallback) { return apiErrorMessage(response, body, fallback); }
+async function fetchDashboardMetric(path, fallback) {
+  const response = await fetch(path);
+  const body = await response.json();
+  if (!response.ok) throw new Error(dashboardError(response, body, fallback));
+  return body;
+}
+function setServiceDashboard(ready, api) {
+  const isReady = ready.status === "ready";
+  metricText("#service-readiness", isReady ? "已就绪" : "未就绪");
+  metricText("#service-readiness-detail", ready.components?.[0]?.reason || "未提供原因");
+  metricText("#service-dashboard-status", isReady ? "服务可响应" : "需要关注");
+  metricText("#service-api-total", displayNumber(api.total_requests));
+  metricText("#service-api-error-rate", displayRate(api.server_error_rate));
+  metricText("#service-api-error-detail", `5xx：${displayNumber(api.server_error_requests)} / ${displayNumber(api.total_requests)} 次 API 请求`);
+  metricText("#service-api-p95", api.latency?.p95_upper_bound_ms == null ? "暂无样本" : `≤ ${displayNumber(api.latency.p95_upper_bound_ms)} ms`);
+  return api.window_started_at;
+}
+function setImportDashboard(snapshot) {
+  metricText("#import-dashboard-status", "已读取");
+  metricText("#import-success-rate", displayRate(snapshot.success_rate));
+  metricText("#import-success-detail", `终态：${displayNumber(snapshot.completed_task_count)} 完成 / ${displayNumber(snapshot.terminal_task_count)} 次尝试`);
+  metricText("#import-queue-depth", displayNumber(snapshot.queue_depth));
+  metricText("#import-oldest-pending", snapshot.oldest_pending_seconds == null ? "暂无等待" : displaySeconds(snapshot.oldest_pending_seconds));
+  metricText("#import-active-count", displayNumber(snapshot.active_task_count));
+  metricText("#import-dashboard-note", "pending 只是数据库等待队列代理；本页不展示 Redis broker 深度、任务 ID、文件或业务数据。");
+}
+function setImportDashboardUnavailable(message) {
+  metricText("#import-dashboard-status", "未配置");
+  ["#import-success-rate", "#import-queue-depth", "#import-oldest-pending", "#import-active-count"].forEach((selector) => metricText(selector, "—"));
+  metricText("#import-success-detail", "无导入任务数据库，无法生成汇总");
+  metricText("#import-dashboard-note", message);
+}
+function setAiDashboard(snapshot) {
+  metricText("#ai-dashboard-status", "已读取");
+  metricText("#ai-query-count", displayNumber(snapshot.query_count));
+  metricText("#ai-degraded-detail", `降级：${displayNumber(snapshot.degraded_response_count)} 次（${displayRate(snapshot.degraded_response_rate)}）`);
+  metricText("#ai-rag-no-result", `${displayNumber(snapshot.rag_no_result_count)} 次`);
+  metricText("#ai-model-failures", `${displayNumber(snapshot.model_failure_count)} 次`);
+  metricText("#ai-model-detail", `未配置：${displayNumber(snapshot.model_not_configured_count)} 次；本机/外部/其他失败均已分开聚合`);
+  metricText("#ai-token-count", `${displayNumber(snapshot.model_prompt_tokens)} / ${displayNumber(snapshot.model_completion_tokens)}`);
+  metricText("#ai-token-detail", `输入 / 输出 Token；有报告 ${displayNumber(snapshot.model_usage_reported_count)} 次，未报告 ${displayNumber(snapshot.model_usage_unreported_count)} 次`);
+  const cacheAccesses = snapshot.cache_hits + snapshot.cache_misses;
+  metricText("#ai-cache-hit-rate", cacheAccesses ? displayRate(snapshot.cache_hit_rate) : "暂无访问");
+  metricText("#ai-cache-detail", `命中 ${displayNumber(snapshot.cache_hits)} 次，未命中 ${displayNumber(snapshot.cache_misses)} 次；仅 EmbeddingCache`);
+}
+function setAiDashboardUnavailable(message) {
+  metricText("#ai-dashboard-status", "暂时不可用");
+  ["#ai-query-count", "#ai-rag-no-result", "#ai-model-failures", "#ai-token-count", "#ai-cache-hit-rate"].forEach((selector) => metricText(selector, "—"));
+  metricText("#ai-dashboard-note", message);
+}
+async function refreshDashboard() {
+  const windowLabel = document.querySelector("#dashboard-window");
+  windowLabel.textContent = "正在读取安全聚合…";
+  const [readyResult, apiResult, importResult, aiResult] = await Promise.allSettled([
+    fetchDashboardMetric("/api/v1/health/ready", "健康状态暂时不可用。"),
+    fetchDashboardMetric("/api/v1/system/metrics/api", "API 指标暂时不可用。"),
+    fetchDashboardMetric("/api/v1/system/metrics/imports", "导入指标暂时不可用。"),
+    fetchDashboardMetric("/api/v1/system/metrics/ai", "AI 指标暂时不可用。"),
+  ]);
+  if (readyResult.status === "fulfilled" && apiResult.status === "fulfilled") {
+    const windowStartedAt = setServiceDashboard(readyResult.value, apiResult.value);
+    windowLabel.textContent = windowStartedAt ? `进程指标窗口开始于 ${formatTime(windowStartedAt)}；刷新于 ${formatTime(new Date().toISOString())}` : `刷新于 ${formatTime(new Date().toISOString())}`;
+  } else {
+    metricText("#service-dashboard-status", "暂时不可用");
+    metricText("#service-readiness", "—"); metricText("#service-readiness-detail", "服务或 API 指标暂时无法读取");
+    metricText("#service-api-total", "—"); metricText("#service-api-error-rate", "—"); metricText("#service-api-p95", "—");
+    windowLabel.textContent = "服务指标暂时无法读取，请稍后刷新。";
+  }
+  if (importResult.status === "fulfilled") setImportDashboard(importResult.value);
+  else setImportDashboardUnavailable(importResult.reason.message || "正式导入指标尚未配置。" );
+  if (aiResult.status === "fulfilled") setAiDashboard(aiResult.value);
+  else setAiDashboardUnavailable(aiResult.reason.message || "AI 指标暂时无法读取。" );
+}
+document.querySelector("#refresh-dashboard").addEventListener("click", refreshDashboard);
+
+const loginDialog = document.querySelector("#login-dialog");
+function csrfToken() { return document.cookie.split("; ").find((item) => item.startsWith("qa_core_csrf="))?.split("=")[1] || ""; }
+function setSignedInUser(userId) { signedInUserId = userId; authAction.textContent = "退出登录"; }
+function setSignedOut() { signedInUserId = null; authAction.textContent = "管理员登录"; }
+function handleAuthenticationRequired(response) { if (response.status === 401) setSignedOut(); }
+async function refreshLoginState() {
+  try { const response = await fetch("/api/v1/auth/me"); if (!response.ok) throw new Error(); const body = await response.json(); setSignedInUser(body.user_id); } catch (_) { setSignedOut(); }
+}
+authAction.addEventListener("click", async () => {
+  if (!signedInUserId) { loginDialog.showModal(); return; }
+  try {
+    const response = await fetch("/api/v1/auth/logout", { method: "POST", headers: { "X-CSRF-Token": csrfToken() } });
+    if (!response.ok) { const body = await response.json(); throw new Error(apiErrorMessage(response, body, "退出登录失败。")); }
+    setSignedOut(); document.querySelector("#login-result").textContent = "已退出登录。";
+  } catch (error) { document.querySelector("#login-result").textContent = error.message; }
+});
+document.querySelector("#login-submit").addEventListener("click", async () => {
+  const result = document.querySelector("#login-result"); const name = document.querySelector("#login-name").value; const password = document.querySelector("#login-password").value;
+  result.className = "form-result"; result.textContent = "正在验证登录…";
+  try { const response = await fetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login_name: name, password }) }); const body = await response.json(); if (!response.ok) throw new Error(apiErrorMessage(response, body, "登录失败。")); result.classList.add("is-success"); result.textContent = `已登录：${body.user_id}`; setSignedInUser(body.user_id); loginDialog.close(); if (location.hash === "#tasks") refreshTaskStatus(); } catch (error) { result.textContent = error.message; }
+});
+refreshLoginState();
+
+document.querySelector("#send-feedback").addEventListener("click", () => { const input = document.querySelector("#feedback-input"); const result = document.querySelector("#feedback-result"); if (!input.value.trim()) { input.focus(); result.textContent = "请先填写反馈内容。"; return; } result.textContent = "已在当前浏览器会话中确认；此阶段不会保存到服务端。"; input.value = ""; });
+document.querySelectorAll(".feedback-vote").forEach((button) => button.addEventListener("click", () => { location.hash = "feedback"; document.querySelector("#feedback-result").textContent = `已选择“${button.dataset.vote === "helpful" ? "有帮助" : "需改进"}”；可补充具体原因。`; }));

@@ -1,0 +1,63 @@
+import asyncio
+import os
+import unittest
+
+import httpx
+
+os.environ["RAG_PROVIDER"] = "local"
+
+from app.main import app
+
+
+class WebUiTests(unittest.TestCase):
+    def get_asgi(self, path: str) -> httpx.Response:
+        async def send_request() -> httpx.Response:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://testserver"
+            ) as client:
+                return await client.get(path)
+
+        return asyncio.run(send_request())
+
+    def test_home_serves_minimal_web_surface(self) -> None:
+        response = self.get_asgi("/")
+        self.assertEqual(response.status_code, 200)
+        for label in (
+            "运营问答",
+            "数据导入",
+            "任务状态",
+            "系统看板",
+            "服务总览",
+            "导入质量与等待状态",
+            "RAG、降级、模型与缓存",
+            "刷新 Dashboard",
+            "管理员登录",
+            "清除本次上下文",
+            "提交历史全量批次",
+            "商品主表",
+            "订单明细",
+            "授权登记编号",
+        ):
+            self.assertIn(label, response.text)
+
+    def test_web_assets_are_available(self) -> None:
+        self.assertEqual(self.get_asgi("/static/styles.css").status_code, 200)
+        script = self.get_asgi("/static/app.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("/api/v1/chat", script.text)
+        self.assertIn("/api/v1/system/status", script.text)
+        self.assertIn("/api/v1/auth/logout", script.text)
+        self.assertIn("/api/v1/imports/tasks", script.text)
+        self.assertIn("/api/v1/imports", script.text)
+        self.assertIn("/api/v1/chat/sessions/", script.text)
+        self.assertIn("/api/v1/system/metrics/api", script.text)
+        self.assertIn("/api/v1/system/metrics/imports", script.text)
+        self.assertIn("/api/v1/system/metrics/ai", script.text)
+        self.assertIn("完成进度", script.text)
+        self.assertIn("submitImport", script.text)
+        self.assertIn("handleAuthenticationRequired", script.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

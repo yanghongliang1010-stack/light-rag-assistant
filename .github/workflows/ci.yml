@@ -9,12 +9,19 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      RAG_PROVIDER: local
+      QA_CORE_ENV: test
+      QA_CORE_EXTERNAL_AI_ENABLED: "false"
+      QA_CORE_TESTING: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.0"
           cache: pip
       - run: python -m pip install -r requirements.txt
+      - run: python -m ruff format --check .
+      - run: python -m ruff check .
       - run: python -m unittest discover -s tests -v
-      - run: python -m compileall -q app ecommerce_demo.py benchmarks/run_benchmark.py
+      - run: python -m compileall -q app tests benchmarks demo.py chat_demo.py ecommerce_demo.py

@@ -24,7 +24,9 @@ def main() -> None:
         for question in questions:
             result = assistant.handle("demo-user", question)
             print(f"\n用户：{question}")
-            print(f"路由：{result.decision.intent.value} / {result.tool_name or result.answer_mode}")
+            print(
+                f"路由：{result.decision.intent.value} / {result.tool_name or result.answer_mode}"
+            )
             print(f"助手：{result.answer}")
 
 

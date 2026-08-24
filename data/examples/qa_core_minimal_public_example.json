@@ -1,0 +1,140 @@
+{
+  "metadata": {
+    "schema_version": "qa-core-public-example-v1",
+    "data_version": "public-synthetic-2026-01-v1",
+    "dataset_kind": "hand-authored-synthetic",
+    "contains_real_data": false,
+    "derived_from_private_data": false,
+    "currency": "CNY",
+    "timezone": "Asia/Shanghai",
+    "session_mode": "NO_SESSION",
+    "business_date_start": "2026-01-14",
+    "business_date_end": "2026-01-15",
+    "purpose": "公开文档、确定性指标核对和后续测试夹具"
+  },
+  "capabilities": {
+    "products": true,
+    "sales": true,
+    "inventory": false,
+    "refunds": false,
+    "after_sales": false,
+    "live_sessions": false
+  },
+  "products": [
+    {
+      "product_id": "SYN-P001",
+      "product_name": "晨雾马克杯",
+      "category": "合成家居",
+      "status": "在售",
+      "sale_price": 60.0,
+      "unit_cost": 25.0,
+      "share_rule": "SYN-RULE-A",
+      "effective_from": "2026-01-01T00:00:00+08:00",
+      "effective_to": null
+    },
+    {
+      "product_id": "SYN-P002",
+      "product_name": "青柠收纳包",
+      "category": "合成日用",
+      "status": "在售",
+      "sale_price": 80.0,
+      "unit_cost": 45.0,
+      "share_rule": "SYN-RULE-A",
+      "effective_from": "2026-01-01T00:00:00+08:00",
+      "effective_to": null
+    },
+    {
+      "product_id": "SYN-P003",
+      "product_name": "星点便签套装",
+      "category": "合成文具",
+      "status": "在售",
+      "sale_price": 30.0,
+      "unit_cost": 12.0,
+      "share_rule": "SYN-RULE-B",
+      "effective_from": "2026-01-01T00:00:00+08:00",
+      "effective_to": null
+    }
+  ],
+  "order_details": [
+    {
+      "order_detail_id": "SYN-L001",
+      "order_id": "SYN-O001",
+      "ordered_at": "2026-01-14T10:00:00+08:00",
+      "business_date": "2026-01-14",
+      "product_id": "SYN-P001",
+      "quantity_paid": 2,
+      "unit_price": 60.0,
+      "gross_sales": 120.0,
+      "discount_amount": 10.0,
+      "paid_sales": 110.0,
+      "cost_amount": 50.0,
+      "commission_amount": 5.0,
+      "recorded_profit": 55.0,
+      "order_status": "已完成"
+    },
+    {
+      "order_detail_id": "SYN-L002",
+      "order_id": "SYN-O001",
+      "ordered_at": "2026-01-14T10:00:00+08:00",
+      "business_date": "2026-01-14",
+      "product_id": "SYN-P002",
+      "quantity_paid": 1,
+      "unit_price": 80.0,
+      "gross_sales": 80.0,
+      "discount_amount": 0.0,
+      "paid_sales": 80.0,
+      "cost_amount": 45.0,
+      "commission_amount": 4.0,
+      "recorded_profit": 31.0,
+      "order_status": "已完成"
+    },
+    {
+      "order_detail_id": "SYN-L003",
+      "order_id": "SYN-O002",
+      "ordered_at": "2026-01-15T09:30:00+08:00",
+      "business_date": "2026-01-15",
+      "product_id": "SYN-P001",
+      "quantity_paid": 1,
+      "unit_price": 60.0,
+      "gross_sales": 60.0,
+      "discount_amount": 0.0,
+      "paid_sales": 60.0,
+      "cost_amount": 25.0,
+      "commission_amount": 3.0,
+      "recorded_profit": 32.0,
+      "order_status": "已关闭"
+    },
+    {
+      "order_detail_id": "SYN-L004",
+      "order_id": "SYN-O003",
+      "ordered_at": "2026-01-15T14:20:00+08:00",
+      "business_date": "2026-01-15",
+      "product_id": "SYN-P003",
+      "quantity_paid": 3,
+      "unit_price": 30.0,
+      "gross_sales": 90.0,
+      "discount_amount": 15.0,
+      "paid_sales": 75.0,
+      "cost_amount": 36.0,
+      "commission_amount": 3.75,
+      "recorded_profit": 35.25,
+      "order_status": "已完成"
+    },
+    {
+      "order_detail_id": "SYN-L005",
+      "order_id": "SYN-O004",
+      "ordered_at": "2026-01-15T16:40:00+08:00",
+      "business_date": "2026-01-15",
+      "product_id": "SYN-P002",
+      "quantity_paid": 1,
+      "unit_price": 80.0,
+      "gross_sales": 80.0,
+      "discount_amount": 0.0,
+      "paid_sales": 80.0,
+      "cost_amount": 45.0,
+      "commission_amount": 4.0,
+      "recorded_profit": 31.0,
+      "order_status": "已取消"
+    }
+  ]
+}

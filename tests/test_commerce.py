@@ -3,23 +3,13 @@ import unittest
 from pathlib import Path
 
 from app.commerce import CommerceStore
-
-
-PRODUCTS = """[
-  {"product_id":"P1001","name":"轻羽降噪耳机","price":399.0,"stock":28,"status":"在售","description":"演示"},
-  {"product_id":"P1002","name":"云朵保温杯","price":89.0,"stock":0,"status":"缺货","description":"演示"}
-]"""
-ORDERS = """[
-  {"order_id":"ORD-10001","product_id":"P1001","product_name":"轻羽降噪耳机","amount":399.0,"status":"运输中","logistics":"杭州中转"}
-]"""
+from tests.factories import write_commerce_fixture
 
 
 class CommerceStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        (root / "products.json").write_text(PRODUCTS, encoding="utf-8")
-        (root / "orders.json").write_text(ORDERS, encoding="utf-8")
+        root = write_commerce_fixture(Path(self.directory.name))
         self.store = CommerceStore(root)
 
     def tearDown(self) -> None:

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from uuid import uuid4
 
 from app.bailian import build_retriever
 from app.retrieval import Retriever, split_text
+
+MAX_DOCUMENT_BYTES = 1_048_576
+MAX_DOCUMENT_FILENAME_LENGTH = 128
 
 
 @dataclass(frozen=True)
@@ -30,9 +34,9 @@ class DocumentStore:
         self._retriever_cache: Retriever | None = None
 
     def add(self, filename: str, content: bytes) -> StoredDocument:
-        safe_name = Path(filename).name
-        if not safe_name.lower().endswith(".txt"):
-            raise ValueError("当前演示版只支持 .txt 文件")
+        safe_name = validate_document_filename(filename)
+        if len(content) > MAX_DOCUMENT_BYTES:
+            raise ValueError("文件不能超过 1 MiB")
         try:
             text = content.decode("utf-8")
         except UnicodeDecodeError as error:
@@ -80,6 +84,26 @@ class DocumentStore:
 
     def _save_index(self) -> None:
         self.index_path.write_text(
-            json.dumps([asdict(document) for document in self.documents], ensure_ascii=False, indent=2),
+            json.dumps(
+                [asdict(document) for document in self.documents], ensure_ascii=False, indent=2
+            ),
             encoding="utf-8",
         )
+
+
+def validate_document_filename(filename: str) -> str:
+    """仅允许安全、可展示的 TXT 文件名；不接受或静默修正路径。"""
+    normalized = unicodedata.normalize("NFC", filename)
+    if not normalized:
+        raise ValueError("文件名不能为空")
+    if len(normalized) > MAX_DOCUMENT_FILENAME_LENGTH:
+        raise ValueError("文件名不能超过 128 个字符")
+    if normalized != Path(normalized).name or "/" in normalized or "\\" in normalized:
+        raise ValueError("文件名不能包含路径")
+    if normalized.startswith("."):
+        raise ValueError("文件名不能以 . 开头")
+    if any(unicodedata.category(character).startswith("C") for character in normalized):
+        raise ValueError("文件名不能包含控制字符")
+    if Path(normalized).suffix.lower() != ".txt":
+        raise ValueError("当前演示版只支持 .txt 文件")
+    return normalized
