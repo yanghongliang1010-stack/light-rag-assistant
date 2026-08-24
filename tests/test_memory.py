@@ -15,6 +15,10 @@ class ConversationMemoryTests(unittest.TestCase):
         self.memory.record("a", "查询 P1001", "结果")
         self.assertEqual(self.memory.facts("a")["product_id"], "P1001")
 
+    def test_external_catalog_product_fact_is_extracted(self) -> None:
+        self.memory.record("a", "查询 DUMMY-7", "结果")
+        self.assertEqual(self.memory.facts("a")["product_id"], "DUMMY-7")
+
     def test_order_pronoun_is_resolved(self) -> None:
         self.memory.record("a", "查询 ORD-10001", "结果")
         self.assertIn("ORD-10001", self.memory.resolve("a", "这个订单到哪了？"))

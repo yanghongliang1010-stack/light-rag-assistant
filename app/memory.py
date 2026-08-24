@@ -9,7 +9,7 @@ from time import monotonic
 from typing import Callable
 
 ORDER_PATTERN = re.compile(r"\bORD[-_]?\d{4,}\b", re.IGNORECASE)
-PRODUCT_PATTERN = re.compile(r"\bP\d{4,}\b", re.IGNORECASE)
+PRODUCT_PATTERN = re.compile(r"\b(?:P\d{4,}|DUMMY-\d+)\b", re.IGNORECASE)
 DEFAULT_SESSION_TTL_SECONDS = 30 * 60
 MAX_RECENT_TURNS = 8
 MEMORY_FACT_KEYS = frozenset(
