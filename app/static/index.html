@@ -51,7 +51,7 @@
 
               <section class="card answer-card" aria-live="polite">
                 <div class="card-heading"><div><p class="eyebrow">回答</p><h2 id="answer-title">等待提问</h2></div><span class="tag" id="answer-mode">未运行</span></div>
-                <p class="answer-text" id="answer-text">输入一个问题后，系统会调用当前公开演示接口。回答内容来自公开合成数据或本地文档，不代表真实经营结论。</p>
+                <p class="answer-text" id="answer-text">输入问题后，系统会根据当前已接入的数据和资料生成回答，并展示本次处理方式。</p>
                 <div class="evidence" id="evidence"><p class="eyebrow">证据与口径</p><p>尚无证据。系统将在完成问答后显示接口返回的来源或路由说明。</p></div>
                 <div class="inline-feedback" aria-label="回答反馈"><span>这条回答是否有帮助？</span><button class="outline-button feedback-vote" type="button" data-vote="helpful">有帮助</button><button class="outline-button feedback-vote" type="button" data-vote="not-helpful">需改进</button></div>
               </section>
@@ -129,7 +129,7 @@
         </section>
 
         <section class="view" id="feedback-view" data-view-panel="feedback">
-          <section class="card page-card"><p class="eyebrow">反馈</p><h2>记录需要改进的地方</h2><p>这一版仅提供本地反馈入口，提交内容暂不保存到服务端。正式反馈表和权限边界会随正式数据链路接入。</p><label for="feedback-input">你的反馈</label><textarea id="feedback-input" maxlength="1000" placeholder="例如：回答缺少数据日期、指标口径或来源说明。"></textarea><div class="form-actions"><button class="primary-button" id="send-feedback" type="button">提交本地反馈</button><span id="feedback-result" role="status"></span></div></section>
+          <section class="card page-card"><p class="eyebrow">反馈</p><h2>记录需要改进的地方</h2><p>反馈入口用于收集本次使用感受与改进建议，提交内容保留在当前浏览器会话中。</p><label for="feedback-input">你的反馈</label><textarea id="feedback-input" maxlength="1000" placeholder="例如：回答缺少数据日期、指标口径或来源说明。"></textarea><div class="form-actions"><button class="primary-button" id="send-feedback" type="button">提交反馈</button><span id="feedback-result" role="status"></span></div></section>
         </section>
       </section>
     </main>

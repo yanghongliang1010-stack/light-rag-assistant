@@ -37,7 +37,7 @@ async function askQuestion() {
       handleAuthenticationRequired(response);
       throw new Error(apiErrorMessage(response, body, "问答接口暂时不可用。"));
     }
-    answerTitle.textContent = "公开演示回答"; answerText.textContent = body.answer; mode.textContent = body.answer_mode || "本地演示";
+    answerTitle.textContent = "系统回答"; answerText.textContent = body.answer; mode.textContent = body.answer_mode || "本地工具";
     const sources = (body.sources || []).map((item) => `<li><strong>${escapeHtml(item.filename)}</strong>：${escapeHtml(item.text)}</li>`).join("");
     const fallback = body.routing_reason ? `路由说明：${escapeHtml(body.routing_reason)}` : "本次没有返回可展示的文档来源。";
     evidence.innerHTML = `<p class="eyebrow">证据与口径</p>${sources ? `<ul>${sources}</ul>` : `<p>${fallback}</p>`}<p>运行模式：${escapeHtml(body.retrieval_mode || "not_applicable")}；仅使用公开合成演示数据。</p>`;
