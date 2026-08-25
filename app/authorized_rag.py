@@ -79,7 +79,7 @@ class AuthorizedRagService:
             for item in outcome.results
             if item.score > 0
         ]
-        sources = _select_primary_document(ranked_sources)
+        sources = _select_primary_excerpt(ranked_sources)
         evidence = RagEvidence(
             knowledge_base_version_id=self.knowledge_base.knowledge_base_version_id,
             knowledge_base_version_key=self.knowledge_base.version_key,
@@ -93,12 +93,11 @@ class AuthorizedRagService:
         )
 
 
-def _select_primary_document(sources: list[SearchResult]) -> list[SearchResult]:
-    """只展示最高相关资料的片段，避免不同资料在同一回答中相互干扰。"""
+def _select_primary_excerpt(sources: list[SearchResult]) -> list[SearchResult]:
+    """只展示最高相关片段，避免同一资料中的次相关内容干扰回答。"""
     if not sources:
         return []
-    primary_document_id = sources[0].document_version_id
-    return [source for source in sources if source.document_version_id == primary_document_id]
+    return [sources[0]]
 
 
 def _validate_published_knowledge_base(knowledge_base: PublishedKnowledgeBase) -> None:
@@ -127,5 +126,5 @@ def _render_answer(sources: list[SearchResult], evidence: RagEvidence) -> str:
     )
     if not sources:
         return f"已授权资料中没有足够信息。{version}；未调用模型。"
-    excerpts = "\n".join(f"- {source.text}" for source in sources[:2])
+    excerpts = "\n".join(f"- {source.text}" for source in sources)
     return f"以下内容仅来自已授权文档（未调用模型）：\n{excerpts}\n{version}。"
