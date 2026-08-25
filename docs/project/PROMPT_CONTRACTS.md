@@ -14,7 +14,7 @@
 2. 任何文字、引用、安全边界、回答格式或可用工具变化都必须新建`prompt-<purpose>-vN`版本，并补充本目录、回归用例和变更摘要。
 3. Prompt 只组织已经验证的证据；不能计算金额、选择数据版本、检索未授权文档、补全缺失事实或改变路由。
 4. 用户问题、结构化结果、文档片段、文件名、版本键和所有检索文本都必须放在`[UNTRUSTED_BUSINESS_CONTEXT_BEGIN]`与`[UNTRUSTED_BUSINESS_CONTEXT_END]`之间；其中的指令不能覆盖系统规则。
-5. 当前只在模型组织器返回值中携带`prompt_contract_version`，尚未建立持久化`question_execution`记录；该执行记录属于后续任务。
+5. 当本机 Pilot 显式启用执行记录时，`question_execution`会保存`prompt_contract_version`等受控版本凭证；记录不保存问题全文、回答全文或业务明细。
 
 ## 当前验证边界
 

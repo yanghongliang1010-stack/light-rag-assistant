@@ -1,6 +1,6 @@
 # QA Core migrations
 
-此目录保存 QA Core 的 Alembic 迁移源文件。当前线性 head 为`0011_correlation_ids`：它在认证、导入批次、候选数据版本、Checkpoint、有限重试、失败隔离、正式查询版本和安全执行记录之上，持久化受控关联 ID；不写入真实账号或私有数据。
+此目录保存 QA Core 的 Alembic 迁移源文件。当前线性 head 为`0012_preserve_source_money_precision`：它在认证、导入批次、候选数据版本、Checkpoint、有限重试、失败隔离、正式查询版本、安全执行记录和受控关联 ID之上，保留来源金额精度并允许记录利润为负；不写入真实账号或私有数据。
 
 - 正式数据库为 PostgreSQL 16；完整规则见 [`../docs/project/MIGRATION_ADMIN_BOOTSTRAP.md`](../docs/project/MIGRATION_ADMIN_BOOTSTRAP.md)。
 - 迁移必须先在合成测试库验证；真实 Pilot 数据库迁移需要单独授权、迁移前备份和发布门禁。
