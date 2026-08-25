@@ -76,6 +76,9 @@ RAG_DOCUMENT_WORDS = (
     "售后规则",
     "售后政策",
     "售后流程",
+    "运营复盘",
+    "复盘流程",
+    "直播结束后",
 )
 MIXED_WORDS = ("业绩", "改进", "复盘")
 MIXED_EVIDENCE_CONNECTORS = ("并参考", "结合", "依据", "同时参考")
@@ -149,6 +152,23 @@ def route_question(question: str) -> RouteDecision:
             "当前只有历史批次，没有实时数据源",
             "MISSING_REALTIME_FEED",
         )
+    is_document_question = any(word in normalized for word in RAG_DOCUMENT_WORDS) or asks_policy
+    has_structured_request = any(word in normalized for word in STRUCTURED_WORDS)
+    is_operational_sop_question = any(
+        phrase in normalized for phrase in ("运营复盘", "复盘流程", "直播结束后")
+    )
+    has_analysis_request = any(word in normalized for word in (*MIXED_WORDS, *STRUCTURED_WORDS))
+    if (
+        is_document_question
+        and (is_operational_sop_question or not has_analysis_request)
+        and not has_structured_request
+    ):
+        return RouteDecision(
+            Intent.RAG_DOCUMENT,
+            0.90,
+            "命中需要授权文档证据的规则或说明问题",
+            "AUTHORIZED_DOCUMENT_REQUIRED",
+        )
     if _needs_clarification(normalized):
         return RouteDecision(
             Intent.CLARIFY,
@@ -168,7 +188,7 @@ def route_question(question: str) -> RouteDecision:
             "问题同时需要结构化经营事实与规则或评价依据",
             "MIXED_FACT_AND_RULE",
         )
-    if any(word in normalized for word in RAG_DOCUMENT_WORDS) or asks_policy:
+    if is_document_question:
         return RouteDecision(
             Intent.RAG_DOCUMENT,
             0.90,

@@ -59,6 +59,11 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(decision.intent, Intent.RAG_DOCUMENT)
         self.assertEqual(decision.reason_code, "AUTHORIZED_DOCUMENT_REQUIRED")
 
+    def test_live_completion_review_routes_to_authorized_sop(self) -> None:
+        decision = route_question("直播结束后如何进行运营复盘？")
+        self.assertEqual(decision.intent, Intent.RAG_DOCUMENT)
+        self.assertEqual(decision.reason_code, "AUTHORIZED_DOCUMENT_REQUIRED")
+
     def test_ambiguous_metric_question_requires_clarification(self) -> None:
         decision = route_question("今天销售额与往期对比")
         self.assertEqual(decision.intent, Intent.CLARIFY)

@@ -4,7 +4,7 @@ const panels = document.querySelectorAll("[data-view-panel]");
 const pageTitle = document.querySelector("#page-title");
 const authAction = document.querySelector("#auth-action");
 const titles = { question: "运营问答", catalog: "商品目录", knowledge: "知识库", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
-const answerModeLabels = { local_tool: "本地工具", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "本地证据", local_retrieval: "本地检索" };
+const answerModeLabels = { local_tool: "本地工具", authorized_rag: "授权知识库", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "本地证据", local_retrieval: "本地检索" };
 let signedInUserId = null;
 
 function showView(view) {
