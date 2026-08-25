@@ -182,6 +182,7 @@
 - 已完成`ADMIN_RECOVERY_SOP.md`：固定登录故障排查、凭据保护、隔离恢复核对与凭据恢复验收流程；文档不保存账号、密码、Cookie、连接串或密钥。
 - 已完成`DAILY_OPERATIONS_SOP.md`：将每日启动检查、批次导入、查询复盘、导入异常、备份、隔离恢复、告警与日终记录收敛为按顺序执行的操作手册，并链接现有数据接入、告警和恢复合同。
 - 已完成`COMPATIBILITY_RULES.md`：统一 Prompt、导入格式、数据/指标版本、Alembic 迁移与应用发布的命名、变更、验证和兼容流程；同时将迁移文档基线更新到`0012_preserve_source_money_precision`，并补齐 Prompt 执行版本记录说明。
+- 已完成`MONTHLY_MAINTENANCE_PLAN.md`：固定每月服务、依赖、回归、容量、日志、备份和告警复查顺序，并将隔离恢复演练、版本一致性核对与数据保留复查纳入季度或重大变更后的附加项。
 - 已登记并接入`data/external/dummyjson_products.json`为首个外部商品目录标准来源：100 个唯一商品条目具备商品编号、名称、价格、库存、描述和类目字段。受限配置`QA_CORE_CATALOG_SOURCE=external_catalog_dummyjson_v1`已写入本机 Pilot 配置；重启后的本机存活检查通过，未登录商品接口继续返回 401。负责人已在浏览器完成商品价格、带商品编号的库存查询与“它多少钱？”上下文承接验收。字段映射与校验见`docs/project/EXTERNAL_PRODUCT_CATALOG_CONTRACT.md`。
 - 商品查询回答现会显示目录来源与版本标识；页面以“系统回答”和当前运行状态呈现查询结果。
 - 已新增受登录保护的“商品目录”页，可按商品编号或名称调用只读商品接口并展示价格、库存和状态；代码检查完成，待浏览器交互验收。
