@@ -3,7 +3,7 @@ const navLinks = document.querySelectorAll("[data-view]");
 const panels = document.querySelectorAll("[data-view-panel]");
 const pageTitle = document.querySelector("#page-title");
 const authAction = document.querySelector("#auth-action");
-const titles = { question: "运营问答", catalog: "商品目录", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
+const titles = { question: "运营问答", catalog: "商品目录", knowledge: "知识库", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
 const answerModeLabels = { local_tool: "本地工具", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "本地证据", local_retrieval: "本地检索" };
 let signedInUserId = null;
 
@@ -234,6 +234,47 @@ async function submitImport(event) {
   } catch (error) { result.textContent = error.message; }
 }
 document.querySelector("#import-form").addEventListener("submit", submitImport);
+
+async function publishKnowledge(event) {
+  event.preventDefault();
+  const result = document.querySelector("#knowledge-result");
+  result.className = "form-result";
+  if (!signedInUserId) {
+    result.textContent = "请先登录管理员账号，再发布知识库。";
+    loginDialog.showModal();
+    return;
+  }
+  const payload = {
+    version_key: document.querySelector("#knowledge-version-key").value.trim(),
+    documents: [{
+      source_name: document.querySelector("#knowledge-source-name").value.trim(),
+      document_kind: document.querySelector("#knowledge-document-kind").value,
+      authorization_scope_ref: document.querySelector("#knowledge-authorization").value.trim(),
+      text: document.querySelector("#knowledge-text").value.trim(),
+    }],
+  };
+  if (!payload.version_key || !payload.documents[0].source_name || !payload.documents[0].authorization_scope_ref || !payload.documents[0].text) {
+    result.textContent = "请完整填写版本、资料名称、授权登记编号和资料内容。";
+    return;
+  }
+  result.textContent = "正在发布知识库版本…";
+  try {
+    const response = await fetch("/api/v1/knowledge-bases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+      body: JSON.stringify(payload),
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      handleAuthenticationRequired(response);
+      throw new Error(apiErrorMessage(response, body, "知识库发布暂时不可用。"));
+    }
+    result.classList.add("is-success");
+    result.textContent = `已发布 ${body.version_key}，包含 ${body.document_count} 份资料。`;
+    document.querySelector("#knowledge-text").value = "";
+  } catch (error) { result.textContent = error.message; }
+}
+document.querySelector("#knowledge-form").addEventListener("submit", publishKnowledge);
 
 function metricText(selector, value) { document.querySelector(selector).textContent = value; }
 function displayNumber(value) { return Number.isFinite(value) ? new Intl.NumberFormat("zh-CN").format(value) : "—"; }

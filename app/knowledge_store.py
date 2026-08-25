@@ -217,6 +217,13 @@ def authorized_rag_from_environment() -> RagSearchService | None:
     return DatabaseAuthorizedRagService(create_runtime_engine(database_url))
 
 
+def knowledge_publisher_from_environment() -> KnowledgeBasePublisher | None:
+    """为登录后的资料发布入口提供受控数据库发布器。"""
+    load_dotenv()
+    database_url = os.getenv("QA_CORE_DATABASE_URL", "").strip()
+    return KnowledgeBasePublisher(create_runtime_engine(database_url)) if database_url else None
+
+
 def _load_knowledge_base(
     connection, knowledge_base_id: str, current_time: datetime
 ) -> PublishedKnowledgeBase:

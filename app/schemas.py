@@ -215,6 +215,24 @@ class ImportAdmissionResponse(BaseModel):
     reused: bool = False
 
 
+class KnowledgeDocumentPublishInput(BaseModel):
+    source_name: str = Field(min_length=3, max_length=256)
+    document_kind: str = Field(min_length=3, max_length=32)
+    text: str = Field(min_length=1, max_length=200_000)
+    authorization_scope_ref: str = Field(min_length=3, max_length=128)
+
+
+class KnowledgeBasePublishRequest(BaseModel):
+    version_key: str = Field(min_length=3, max_length=128)
+    documents: list[KnowledgeDocumentPublishInput] = Field(min_length=1, max_length=20)
+
+
+class KnowledgeBasePublishResponse(BaseModel):
+    knowledge_base_version_id: str
+    version_key: str
+    document_count: int
+
+
 class ImportCompletedStepResponse(BaseModel):
     key: str
     label: str

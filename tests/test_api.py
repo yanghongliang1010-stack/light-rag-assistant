@@ -9,6 +9,7 @@ os.environ["QA_CORE_CATALOG_SOURCE"] = "bundled"
 from fastapi import HTTPException
 
 from app.authorized_rag import RagEvidence
+from app.knowledge_store import KnowledgeBasePublication, KnowledgeStoreError
 from app.main import (
     ai_metrics_snapshot,
     api_metrics_snapshot,
@@ -21,11 +22,12 @@ from app.main import (
     health_live,
     health_ready,
     import_metrics_snapshot,
+    publish_knowledge_base,
     system_status,
 )
 from app.retrieval import SearchResult
 from app.routing import Intent, RouteDecision
-from app.schemas import ChatRequest, DependencyStatusResponse
+from app.schemas import ChatRequest, DependencyStatusResponse, KnowledgeBasePublishRequest
 from app.service import AssistantResult
 from app.structured_metrics import MetricEvidence
 
@@ -37,6 +39,68 @@ class ApiTests(unittest.TestCase):
         self.assertIn("/api/v1/health/live", paths)
         self.assertIn("/api/v1/health/ready", paths)
         self.assertIn("/api/v1/chat", paths)
+        self.assertIn("/api/v1/knowledge-bases", paths)
+
+    def test_knowledge_base_publish_returns_only_version_summary(self) -> None:
+        request = type(
+            "RequestStub",
+            (),
+            {"cookies": {"qa_core_csrf": "csrf-token"}, "headers": {"X-CSRF-Token": "csrf-token"}},
+        )()
+        publisher = unittest.mock.Mock()
+        publisher.publish.return_value = KnowledgeBasePublication(
+            knowledge_base_version_id="00000000-0000-4000-8000-000000000099",
+            version_key="kb-operations-v1",
+            document_count=1,
+            index_manifest_sha256="a" * 64,
+        )
+        payload = KnowledgeBasePublishRequest(
+            version_key="kb-operations-v1",
+            documents=[
+                {
+                    "source_name": "after-sales-policy-v1",
+                    "document_kind": "POLICY",
+                    "text": "签收后七天内可以申请退货。",
+                    "authorization_scope_ref": "operations-local-use-v1",
+                }
+            ],
+        )
+
+        with patch("app.main.knowledge_publisher", publisher):
+            response = publish_knowledge_base(request, payload)
+
+        self.assertEqual(response.version_key, "kb-operations-v1")
+        self.assertEqual(response.document_count, 1)
+        self.assertNotIn("text", response.model_dump())
+
+    def test_knowledge_base_publish_hides_internal_validation_reason(self) -> None:
+        request = type(
+            "RequestStub",
+            (),
+            {"cookies": {"qa_core_csrf": "csrf-token"}, "headers": {"X-CSRF-Token": "csrf-token"}},
+        )()
+        publisher = unittest.mock.Mock()
+        publisher.publish.side_effect = KnowledgeStoreError("KNOWLEDGE_DOCUMENT_SOURCE_DUPLICATED")
+        payload = KnowledgeBasePublishRequest(
+            version_key="kb-operations-v1",
+            documents=[
+                {
+                    "source_name": "after-sales-policy-v1",
+                    "document_kind": "POLICY",
+                    "text": "规则。",
+                    "authorization_scope_ref": "operations-local-use-v1",
+                }
+            ],
+        )
+
+        with (
+            patch("app.main.knowledge_publisher", publisher),
+            self.assertRaises(HTTPException) as context,
+        ):
+            publish_knowledge_base(request, payload)
+
+        self.assertEqual(context.exception.status_code, 400)
+        self.assertNotIn("DUPLICATED", str(context.exception.detail))
 
     def test_health_response_does_not_require_llm(self) -> None:
         response = health()

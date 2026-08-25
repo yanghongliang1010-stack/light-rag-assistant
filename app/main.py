@@ -41,7 +41,13 @@ from app.import_admission import (
 )
 from app.import_metrics import ImportMetricsService
 from app.import_status import ImportStatusService
-from app.knowledge_store import authorized_rag_from_environment
+from app.knowledge_store import (
+    KnowledgeBasePublisher,
+    KnowledgeDocumentInput,
+    KnowledgeStoreError,
+    authorized_rag_from_environment,
+    knowledge_publisher_from_environment,
+)
 from app.memory import ConversationMemory
 from app.mixed_analysis import MixedAnalysisService
 from app.observability import (
@@ -64,6 +70,8 @@ from app.schemas import (
     ImportCompletedStepResponse,
     ImportMetricsSnapshotResponse,
     ImportTaskStatusResponse,
+    KnowledgeBasePublishRequest,
+    KnowledgeBasePublishResponse,
     LivenessResponse,
     LoginRequest,
     MemoryClearResponse,
@@ -94,6 +102,7 @@ commerce_store = CommerceStore(Path("data"), catalog_source=catalog_source_from_
 conversation_memory = ConversationMemory()
 structured_metrics = structured_metrics_from_environment()
 authorized_rag = authorized_rag_from_environment()
+knowledge_publisher = knowledge_publisher_from_environment()
 assistant = EcommerceAssistant(
     store,
     commerce_store,
@@ -171,6 +180,8 @@ def _api_endpoint_group(route_template: str) -> str:
         return "chat"
     if route_template.startswith("/api/v1/imports"):
         return "imports"
+    if route_template.startswith("/api/v1/knowledge-bases"):
+        return "knowledge"
     if route_template.startswith(("/api/v1/products", "/api/v1/orders")):
         return "commerce"
     if route_template.startswith("/api/v1/system"):
@@ -193,6 +204,7 @@ def _requires_authenticated_user(request: Request) -> bool:
         "/api/v1/chat",
         "/api/v1/documents",
         "/api/v1/imports",
+        "/api/v1/knowledge-bases",
     } or request.url.path.startswith(
         ("/api/v1/chat/sessions/", "/api/v1/products", "/api/v1/orders", "/api/v1/imports")
     )
@@ -308,6 +320,15 @@ def _require_import_metrics_service() -> ImportMetricsService:
     return ImportMetricsService(service.engine)  # type: ignore[union-attr]
 
 
+def _require_knowledge_publisher() -> KnowledgeBasePublisher:
+    if knowledge_publisher is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="知识库发布服务尚未配置。",
+        )
+    return knowledge_publisher
+
+
 @app.post("/api/v1/auth/login", response_model=AuthSessionResponse, summary="管理员登录")
 def login(payload: LoginRequest, response: Response) -> AuthSessionResponse:
     try:
@@ -408,6 +429,42 @@ async def admit_import(
         storage.remove(staged_files)
         raise
     return ImportAdmissionResponse(**result.__dict__)
+
+
+@app.post(
+    "/api/v1/knowledge-bases",
+    response_model=KnowledgeBasePublishResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="发布授权知识库版本",
+)
+def publish_knowledge_base(
+    request: Request, payload: KnowledgeBasePublishRequest
+) -> KnowledgeBasePublishResponse:
+    """仅登录管理员可将已登记授权的资料发布为一个新的知识库版本。"""
+    require_csrf(request)
+    try:
+        publication = _require_knowledge_publisher().publish(
+            version_key=payload.version_key,
+            documents=tuple(
+                KnowledgeDocumentInput(
+                    source_name=document.source_name,
+                    document_kind=document.document_kind,
+                    text=document.text,
+                    authorization_scope_ref=document.authorization_scope_ref,
+                )
+                for document in payload.documents
+            ),
+        )
+    except KnowledgeStoreError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="资料或版本信息不符合发布规则。",
+        ) from error
+    return KnowledgeBasePublishResponse(
+        knowledge_base_version_id=publication.knowledge_base_version_id,
+        version_key=publication.version_key,
+        document_count=publication.document_count,
+    )
 
 
 @app.get(
