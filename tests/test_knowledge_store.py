@@ -83,6 +83,20 @@ class KnowledgeStoreTests(unittest.TestCase):
         self.assertEqual(result.evidence.knowledge_base_version_key, "kb-policy-v2")
         self.assertIn("二十四小时", result.text)
 
+    def test_list_versions_returns_only_safe_registration_metadata(self) -> None:
+        self.publisher.publish(
+            version_key="kb-policy-v1",
+            documents=(self._document("签收后七天内可以申请退货。"),),
+            now=datetime(2026, 8, 25, tzinfo=UTC),
+        )
+
+        versions = self.publisher.list_versions()
+
+        self.assertEqual(versions[0].version_key, "kb-policy-v1")
+        self.assertEqual(versions[0].documents[0].source_name, "delivery-policy-v1")
+        self.assertEqual(versions[0].documents[0].document_kind, "POLICY")
+        self.assertFalse(hasattr(versions[0].documents[0], "text"))
+
     def test_rejects_duplicated_or_expired_documents_before_publication(self) -> None:
         with self.assertRaisesRegex(KnowledgeStoreError, "SOURCE_DUPLICATED"):
             self.publisher.publish(

@@ -72,6 +72,7 @@ from app.schemas import (
     ImportTaskStatusResponse,
     KnowledgeBasePublishRequest,
     KnowledgeBasePublishResponse,
+    KnowledgeBaseVersionSummaryResponse,
     LivenessResponse,
     LoginRequest,
     MemoryClearResponse,
@@ -465,6 +466,36 @@ def publish_knowledge_base(
         version_key=publication.version_key,
         document_count=publication.document_count,
     )
+
+
+@app.get(
+    "/api/v1/knowledge-bases",
+    response_model=list[KnowledgeBaseVersionSummaryResponse],
+    summary="查看授权知识库版本",
+)
+def list_knowledge_bases(
+    request: Request, limit: int = Query(default=20, ge=1, le=50)
+) -> list[KnowledgeBaseVersionSummaryResponse]:
+    """仅返回版本与资料登记摘要，不返回正文、内容指纹或检索文本。"""
+    versions = _require_knowledge_publisher().list_versions(limit=limit)
+    return [
+        KnowledgeBaseVersionSummaryResponse(
+            knowledge_base_version_id=version.knowledge_base_version_id,
+            version_key=version.version_key,
+            visibility_state=version.visibility_state,
+            published_at=version.published_at,
+            retired_at=version.retired_at,
+            documents=[
+                {
+                    "source_name": document.source_name,
+                    "document_kind": document.document_kind,
+                    "authorization_scope_ref": document.authorization_scope_ref,
+                }
+                for document in version.documents
+            ],
+        )
+        for version in versions
+    ]
 
 
 @app.get(

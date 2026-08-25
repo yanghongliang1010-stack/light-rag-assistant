@@ -56,6 +56,27 @@ class KnowledgeBasePublication:
     index_manifest_sha256: str
 
 
+@dataclass(frozen=True)
+class KnowledgeDocumentSummary:
+    """知识库管理页的安全资料摘要，不携带正文或内容指纹。"""
+
+    source_name: str
+    document_kind: str
+    authorization_scope_ref: str
+
+
+@dataclass(frozen=True)
+class KnowledgeBaseVersionSummary:
+    """用于版本查看的受控元数据。"""
+
+    knowledge_base_version_id: str
+    version_key: str
+    visibility_state: str
+    published_at: datetime | None
+    retired_at: datetime | None
+    documents: tuple[KnowledgeDocumentSummary, ...]
+
+
 class RagSearchService(Protocol):
     def search(self, question: str, *, top_k: int = 3) -> AuthorizedRagResult: ...
 
@@ -183,6 +204,63 @@ class KnowledgeBasePublisher:
             document_count=len(documents),
             index_manifest_sha256=manifest,
         )
+
+    def list_versions(self, *, limit: int = 20) -> tuple[KnowledgeBaseVersionSummary, ...]:
+        """返回可管理的版本与资料登记摘要，不读取或返回资料正文。"""
+        if not 1 <= limit <= 50:
+            raise KnowledgeStoreError("KNOWLEDGE_BASE_LIST_LIMIT_INVALID")
+        with self.engine.connect() as connection:
+            bases = connection.execute(
+                select(
+                    knowledge_base_version.c.knowledge_base_version_id,
+                    knowledge_base_version.c.version_key,
+                    knowledge_base_version.c.visibility_state,
+                    knowledge_base_version.c.published_at,
+                    knowledge_base_version.c.retired_at,
+                )
+                .order_by(knowledge_base_version.c.created_at.desc())
+                .limit(limit)
+            ).mappings()
+            return tuple(
+                KnowledgeBaseVersionSummary(
+                    knowledge_base_version_id=str(base["knowledge_base_version_id"]),
+                    version_key=str(base["version_key"]),
+                    visibility_state=str(base["visibility_state"]),
+                    published_at=base["published_at"],
+                    retired_at=base["retired_at"],
+                    documents=tuple(
+                        KnowledgeDocumentSummary(
+                            source_name=str(document["source_name"]),
+                            document_kind=str(document["document_kind"]),
+                            authorization_scope_ref=str(document["authorization_scope_ref"]),
+                        )
+                        for document in connection.execute(
+                            select(
+                                knowledge_document.c.source_name,
+                                knowledge_document.c.document_kind,
+                                knowledge_document_version.c.authorization_scope_ref,
+                            )
+                            .select_from(
+                                knowledge_base_member.join(
+                                    knowledge_document_version,
+                                    knowledge_base_member.c.document_version_id
+                                    == knowledge_document_version.c.document_version_id,
+                                ).join(
+                                    knowledge_document,
+                                    knowledge_document_version.c.knowledge_document_id
+                                    == knowledge_document.c.knowledge_document_id,
+                                )
+                            )
+                            .where(
+                                knowledge_base_member.c.knowledge_base_version_id
+                                == base["knowledge_base_version_id"]
+                            )
+                            .order_by(knowledge_base_member.c.member_position)
+                        ).mappings()
+                    ),
+                )
+                for base in bases
+            )
 
 
 class DatabaseAuthorizedRagService:

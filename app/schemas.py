@@ -233,6 +233,21 @@ class KnowledgeBasePublishResponse(BaseModel):
     document_count: int
 
 
+class KnowledgeDocumentSummaryResponse(BaseModel):
+    source_name: str
+    document_kind: str
+    authorization_scope_ref: str
+
+
+class KnowledgeBaseVersionSummaryResponse(BaseModel):
+    knowledge_base_version_id: str
+    version_key: str
+    visibility_state: str
+    published_at: datetime | None = None
+    retired_at: datetime | None = None
+    documents: list[KnowledgeDocumentSummaryResponse]
+
+
 class ImportCompletedStepResponse(BaseModel):
     key: str
     label: str

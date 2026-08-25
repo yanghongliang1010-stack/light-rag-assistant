@@ -9,7 +9,12 @@ os.environ["QA_CORE_CATALOG_SOURCE"] = "bundled"
 from fastapi import HTTPException
 
 from app.authorized_rag import RagEvidence
-from app.knowledge_store import KnowledgeBasePublication, KnowledgeStoreError
+from app.knowledge_store import (
+    KnowledgeBasePublication,
+    KnowledgeBaseVersionSummary,
+    KnowledgeDocumentSummary,
+    KnowledgeStoreError,
+)
 from app.main import (
     ai_metrics_snapshot,
     api_metrics_snapshot,
@@ -22,6 +27,7 @@ from app.main import (
     health_live,
     health_ready,
     import_metrics_snapshot,
+    list_knowledge_bases,
     publish_knowledge_base,
     system_status,
 )
@@ -40,6 +46,33 @@ class ApiTests(unittest.TestCase):
         self.assertIn("/api/v1/health/ready", paths)
         self.assertIn("/api/v1/chat", paths)
         self.assertIn("/api/v1/knowledge-bases", paths)
+
+    def test_knowledge_base_list_returns_registration_summary_without_text(self) -> None:
+        request = type("RequestStub", (), {})()
+        publisher = unittest.mock.Mock()
+        publisher.list_versions.return_value = (
+            KnowledgeBaseVersionSummary(
+                knowledge_base_version_id="00000000-0000-4000-8000-000000000099",
+                version_key="kb-operations-v1",
+                visibility_state="published",
+                published_at=None,
+                retired_at=None,
+                documents=(
+                    KnowledgeDocumentSummary(
+                        source_name="after-sales-policy-v1",
+                        document_kind="POLICY",
+                        authorization_scope_ref="operations-local-use-v1",
+                    ),
+                ),
+            ),
+        )
+
+        with patch("app.main.knowledge_publisher", publisher):
+            response = list_knowledge_bases(request)
+
+        self.assertEqual(response[0].version_key, "kb-operations-v1")
+        self.assertEqual(response[0].documents[0].source_name, "after-sales-policy-v1")
+        self.assertNotIn("text", response[0].model_dump_json())
 
     def test_knowledge_base_publish_returns_only_version_summary(self) -> None:
         request = type(

@@ -12,6 +12,7 @@ function showView(view) {
   navLinks.forEach((link) => link.classList.toggle("is-active", link.dataset.view === view));
   pageTitle.textContent = titles[view] || titles.question;
   if (view === "catalog") refreshCatalog();
+  if (view === "knowledge") refreshKnowledgeVersions();
   if (view === "tasks") refreshTaskStatus();
   if (view === "dashboard") refreshDashboard();
 }
@@ -272,9 +273,42 @@ async function publishKnowledge(event) {
     result.classList.add("is-success");
     result.textContent = `已发布 ${body.version_key}，包含 ${body.document_count} 份资料。`;
     document.querySelector("#knowledge-text").value = "";
+    refreshKnowledgeVersions();
   } catch (error) { result.textContent = error.message; }
 }
 document.querySelector("#knowledge-form").addEventListener("submit", publishKnowledge);
+
+function renderKnowledgeVersion(version) {
+  const state = version.visibility_state === "published" && !version.retired_at ? "当前使用中" : "历史版本";
+  const documents = (version.documents || []).map((document) => `<li><strong>${escapeHtml(document.source_name)}</strong> · ${escapeHtml(document.document_kind)} · 授权：${escapeHtml(document.authorization_scope_ref)}</li>`).join("");
+  return `<article class="catalog-item"><strong>${escapeHtml(state)}</strong><h3>${escapeHtml(version.version_key)}</h3><dl><div><dt>发布时间</dt><dd>${escapeHtml(formatTime(version.published_at))}</dd></div><div><dt>资料数量</dt><dd>${escapeHtml(version.documents?.length || 0)}</dd></div></dl>${documents ? `<ul>${documents}</ul>` : ""}</article>`;
+}
+
+async function refreshKnowledgeVersions() {
+  const summary = document.querySelector("#knowledge-versions-summary");
+  const list = document.querySelector("#knowledge-version-list");
+  if (!signedInUserId) {
+    summary.textContent = "请先登录管理员账号，再查看知识库版本。";
+    list.innerHTML = "";
+    return;
+  }
+  summary.textContent = "正在读取版本记录…";
+  list.innerHTML = "";
+  try {
+    const response = await fetch("/api/v1/knowledge-bases?limit=20");
+    const body = await response.json();
+    if (!response.ok) {
+      handleAuthenticationRequired(response);
+      throw new Error(apiErrorMessage(response, body, "知识库版本暂时不可用。"));
+    }
+    summary.textContent = body.length ? `已读取 ${body.length} 个知识库版本。` : "当前还没有可显示的知识库版本。";
+    list.innerHTML = body.map(renderKnowledgeVersion).join("");
+  } catch (error) {
+    summary.textContent = error.message;
+    list.innerHTML = "";
+  }
+}
+document.querySelector("#refresh-knowledge-versions").addEventListener("click", refreshKnowledgeVersions);
 
 function metricText(selector, value) { document.querySelector(selector).textContent = value; }
 function displayNumber(value) { return Number.isFinite(value) ? new Intl.NumberFormat("zh-CN").format(value) : "—"; }
