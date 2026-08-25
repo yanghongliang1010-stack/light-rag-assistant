@@ -81,7 +81,7 @@ from app.web_security import https_enabled, issue_csrf_cookie, require_csrf
 app = FastAPI(
     title="NES-AI 电商智能问答 Core",
     description="2026 年整理的独立开源演示版：意图路由、只读工具、会话记忆和可降级 RAG。",
-    version="1.1.0",
+    version="1.1.1",
 )
 load_dotenv()
 configure_private_file_logging_from_environment()
@@ -451,7 +451,7 @@ def health() -> HealthResponse:
     return HealthResponse(
         status="ok",
         service="nes-ai-qa-core",
-        version="1.1.0",
+        version="1.1.1",
         llm_required=False,
         cloud_rag_configured=configured,
         cloud_rag_status=rag_status,

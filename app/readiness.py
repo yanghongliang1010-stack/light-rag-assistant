@@ -11,7 +11,7 @@ from app.runtime_reliability import create_runtime_engine
 from app.schemas import DependencyStatusResponse, LivenessResponse, ReadinessResponse
 
 SERVICE_NAME = "nes-ai-qa-core"
-SERVICE_VERSION = "1.1.0"
+SERVICE_VERSION = "1.1.1"
 SUPPORTED_ENVIRONMENTS = frozenset({"dev", "test", "pilot"})
 
 
