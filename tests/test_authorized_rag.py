@@ -56,6 +56,38 @@ class AuthorizedRagServiceTests(unittest.TestCase):
         self.assertIn("没有足够信息", result.text)
         self.assertIn("kb-public-synthetic-v1", result.text)
 
+    def test_search_renders_only_the_most_relevant_document(self) -> None:
+        service = AuthorizedRagService(
+            PublishedKnowledgeBase(
+                knowledge_base_version_id="00000000-0000-4000-8000-000000000030",
+                version_key="kb-public-synthetic-v2",
+                retrieval_contract_version="retrieval-local-v1",
+                visibility_state="published",
+                documents=(
+                    AuthorizedDocument(
+                        document_version_id="00000000-0000-4000-8000-000000000031",
+                        source_name="public-live-review-sop-v1.txt",
+                        text=(
+                            "直播结束后进行运营复盘：先核对商品销量、销售额和售后处理，"
+                            "再与已发布历史数据对比并记录改进项。"
+                        ),
+                    ),
+                    AuthorizedDocument(
+                        document_version_id="00000000-0000-4000-8000-000000000032",
+                        source_name="public-after-sales-policy-v1.txt",
+                        text="售后申请提交后，由运营人员核对订单状态和商品信息。",
+                    ),
+                ),
+            )
+        )
+
+        result = service.search("直播结束后如何进行运营复盘？")
+
+        self.assertEqual(len(result.sources), 1)
+        self.assertEqual(result.sources[0].source, "public-live-review-sop-v1.txt")
+        self.assertIn("运营复盘", result.text)
+        self.assertNotIn("售后申请提交后", result.text)
+
     def test_candidate_knowledge_base_and_unapproved_document_are_rejected(self) -> None:
         candidate = PublishedKnowledgeBase(
             knowledge_base_version_id="candidate-kb",

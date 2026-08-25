@@ -68,7 +68,7 @@ class AuthorizedRagService:
         if not question.strip():
             raise AuthorizedRagError("QUESTION_REQUIRED")
         outcome = self._retriever.retrieve(question, top_k=top_k)
-        sources = [
+        ranked_sources = [
             SearchResult(
                 text=item.text,
                 score=item.score,
@@ -79,6 +79,7 @@ class AuthorizedRagService:
             for item in outcome.results
             if item.score > 0
         ]
+        sources = _select_primary_document(ranked_sources)
         evidence = RagEvidence(
             knowledge_base_version_id=self.knowledge_base.knowledge_base_version_id,
             knowledge_base_version_key=self.knowledge_base.version_key,
@@ -90,6 +91,14 @@ class AuthorizedRagService:
             sources=sources,
             evidence=evidence,
         )
+
+
+def _select_primary_document(sources: list[SearchResult]) -> list[SearchResult]:
+    """只展示最高相关资料的片段，避免不同资料在同一回答中相互干扰。"""
+    if not sources:
+        return []
+    primary_document_id = sources[0].document_version_id
+    return [source for source in sources if source.document_version_id == primary_document_id]
 
 
 def _validate_published_knowledge_base(knowledge_base: PublishedKnowledgeBase) -> None:
