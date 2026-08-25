@@ -16,6 +16,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Table,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
@@ -251,5 +252,102 @@ order_detail_fact = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint(
         "data_version_id", "source_order_detail_id", name="uq_order_fact_version_source_detail"
+    ),
+)
+
+# 授权知识与结构化事实分开版本化：文档内容只保存于受控数据库，不进入日志或 Git。
+knowledge_document = Table(
+    "knowledge_document",
+    metadata,
+    Column("knowledge_document_id", Uuid(as_uuid=False), primary_key=True),
+    Column("source_name", String(256), nullable=False, unique=True),
+    Column("document_kind", String(32), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("retired_at", DateTime(timezone=True), nullable=True),
+    CheckConstraint(
+        "document_kind IN ('PRODUCT_MATERIAL', 'POLICY', 'FAQ', 'SOP', 'METRIC_DEFINITION')",
+        name="ck_knowledge_document_kind",
+    ),
+)
+
+knowledge_document_version = Table(
+    "knowledge_document_version",
+    metadata,
+    Column("document_version_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "knowledge_document_id",
+        Uuid(as_uuid=False),
+        ForeignKey("knowledge_document.knowledge_document_id"),
+        nullable=False,
+    ),
+    Column("content_text", Text(), nullable=False),
+    Column("content_sha256", String(64), nullable=False),
+    Column("authorization_scope_ref", String(128), nullable=False),
+    Column("authorization_state", String(16), nullable=False),
+    Column("effective_from", DateTime(timezone=True), nullable=False),
+    Column("effective_until", DateTime(timezone=True), nullable=True),
+    Column("external_processing_allowed", Boolean(), nullable=False, default=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("retired_at", DateTime(timezone=True), nullable=True),
+    CheckConstraint(
+        "authorization_state IN ('authorized', 'revoked')",
+        name="ck_knowledge_document_version_authorization",
+    ),
+    UniqueConstraint(
+        "knowledge_document_id",
+        "content_sha256",
+        name="uq_knowledge_document_version_content",
+    ),
+)
+
+knowledge_base_version = Table(
+    "knowledge_base_version",
+    metadata,
+    Column("knowledge_base_version_id", Uuid(as_uuid=False), primary_key=True),
+    Column("version_key", String(128), nullable=False, unique=True),
+    Column("retrieval_contract_version", String(64), nullable=False),
+    Column("index_manifest_sha256", String(64), nullable=False),
+    Column("visibility_state", String(16), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("published_at", DateTime(timezone=True), nullable=True),
+    Column("retired_at", DateTime(timezone=True), nullable=True),
+    CheckConstraint(
+        "visibility_state IN ('candidate', 'published', 'rejected')",
+        name="ck_knowledge_base_version_visibility",
+    ),
+    CheckConstraint(
+        "(visibility_state = 'published' AND published_at IS NOT NULL) "
+        "OR (visibility_state != 'published' AND published_at IS NULL)",
+        name="ck_knowledge_base_version_published_timestamp",
+    ),
+    Index(
+        "uq_knowledge_base_version_one_current_published",
+        "visibility_state",
+        unique=True,
+        postgresql_where=text("visibility_state = 'published' AND retired_at IS NULL"),
+        sqlite_where=text("visibility_state = 'published' AND retired_at IS NULL"),
+    ),
+)
+
+knowledge_base_member = Table(
+    "knowledge_base_member",
+    metadata,
+    Column(
+        "knowledge_base_version_id",
+        Uuid(as_uuid=False),
+        ForeignKey("knowledge_base_version.knowledge_base_version_id"),
+        primary_key=True,
+    ),
+    Column(
+        "document_version_id",
+        Uuid(as_uuid=False),
+        ForeignKey("knowledge_document_version.document_version_id"),
+        primary_key=True,
+    ),
+    Column("member_position", SmallInteger(), nullable=False),
+    UniqueConstraint(
+        "knowledge_base_version_id",
+        "member_position",
+        name="uq_knowledge_base_member_position",
     ),
 )

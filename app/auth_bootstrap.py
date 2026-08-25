@@ -37,6 +37,7 @@ AUTH_COMPATIBLE_REVISIONS = {
     "0010_question_execution_versions",
     "0011_correlation_ids",
     "0012_preserve_source_money_precision",
+    "0013_authorized_knowledge_base",
 }
 PUBLIC_REGISTRATION_ENABLED = False
 LOGIN_NAME_PATTERN = re.compile(r"[a-z][a-z0-9_.-]{2,63}")

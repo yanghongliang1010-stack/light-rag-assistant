@@ -327,7 +327,7 @@ class ImportAdmissionTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0012_preserve_source_money_precision",
+                    "0013_authorized_knowledge_base",
                 )
                 names = {
                     row[0]
@@ -342,6 +342,10 @@ class ImportAdmissionTests(unittest.TestCase):
                 "import_task",
                 "import_task_checkpoint",
                 "import_failure_report",
+                "knowledge_document",
+                "knowledge_document_version",
+                "knowledge_base_version",
+                "knowledge_base_member",
             }
             <= names
         )

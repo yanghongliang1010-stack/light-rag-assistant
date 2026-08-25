@@ -171,7 +171,7 @@ class AuthBootstrapTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0012_preserve_source_money_precision",
+                    "0013_authorized_knowledge_base",
                 )
 
     def test_alembic_can_upgrade_and_rollback_from_the_backup_baseline(self) -> None:

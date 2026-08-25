@@ -54,7 +54,7 @@
 | --- | --- |
 | 应用版本 | `1.1.1` |
 | Pilot 发布标签 | `v1.1.1-pilot` |
-| 数据库迁移 head | `0012_preserve_source_money_precision` |
+| 数据库迁移 head | `0013_authorized_knowledge_base` |
 | Prompt 合同 | `prompt-mixed-organizer-v1` |
 | 指标合同 | `metric-dataco-v0.3` 与当前结构化指标执行记录 |
 | 外部商品目录格式 | `external_catalog_dummyjson_v1` |

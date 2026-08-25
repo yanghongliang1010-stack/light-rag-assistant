@@ -41,7 +41,9 @@ from app.import_admission import (
 )
 from app.import_metrics import ImportMetricsService
 from app.import_status import ImportStatusService
+from app.knowledge_store import authorized_rag_from_environment
 from app.memory import ConversationMemory
+from app.mixed_analysis import MixedAnalysisService
 from app.observability import (
     api_request_metrics,
     configure_private_file_logging_from_environment,
@@ -90,11 +92,19 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 store = DocumentStore(Path("data"))
 commerce_store = CommerceStore(Path("data"), catalog_source=catalog_source_from_environment())
 conversation_memory = ConversationMemory()
+structured_metrics = structured_metrics_from_environment()
+authorized_rag = authorized_rag_from_environment()
 assistant = EcommerceAssistant(
     store,
     commerce_store,
     conversation_memory,
-    structured_metrics=structured_metrics_from_environment(),
+    structured_metrics=structured_metrics,
+    authorized_rag=authorized_rag,
+    mixed_analysis=(
+        MixedAnalysisService(structured_metrics, authorized_rag)
+        if structured_metrics is not None and authorized_rag is not None
+        else None
+    ),
     execution_recorder=recorder_from_environment(),
 )
 auth_service = service_from_environment()
