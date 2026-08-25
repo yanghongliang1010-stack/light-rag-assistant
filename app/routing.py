@@ -63,7 +63,6 @@ INVENTORY_WORDS = ("库存", "有货", "缺货")
 EXTERNAL_CATALOG_PRODUCT_PATTERN = re.compile(r"\bdummy-\d+\b", re.IGNORECASE)
 REFUND_FACT_WORDS = ("退款率", "退款金额", "退款额", "退款订单")
 REALTIME_WORDS = ("实时", "实时数据")
-AFTERSALES_RULE_WORDS = ("售后规则", "售后政策", "售后流程")
 RAG_DOCUMENT_WORDS = (
     "sop",
     "运营流程",
@@ -74,6 +73,9 @@ RAG_DOCUMENT_WORDS = (
     "什么时候发货",
     "七天无理由",
     "退款政策",
+    "售后规则",
+    "售后政策",
+    "售后流程",
 )
 MIXED_WORDS = ("业绩", "改进", "复盘")
 MIXED_EVIDENCE_CONNECTORS = ("并参考", "结合", "依据", "同时参考")
@@ -146,13 +148,6 @@ def route_question(question: str) -> RouteDecision:
             0.99,
             "当前只有历史批次，没有实时数据源",
             "MISSING_REALTIME_FEED",
-        )
-    if any(word in normalized for word in AFTERSALES_RULE_WORDS):
-        return RouteDecision(
-            Intent.UNAVAILABLE,
-            0.99,
-            "当前没有已授权、可追溯的售后规则文档",
-            "MISSING_AUTHORIZED_AFTERSALES_RULES",
         )
     if _needs_clarification(normalized):
         return RouteDecision(

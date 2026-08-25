@@ -54,10 +54,10 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(decision.intent, Intent.UNAVAILABLE)
         self.assertEqual(decision.reason_code, "MISSING_REALTIME_FEED")
 
-    def test_after_sales_rule_is_unavailable_without_authorized_document(self) -> None:
+    def test_after_sales_rule_routes_to_authorized_document_search(self) -> None:
         decision = route_question("售后规则是怎么样的")
-        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
-        self.assertEqual(decision.reason_code, "MISSING_AUTHORIZED_AFTERSALES_RULES")
+        self.assertEqual(decision.intent, Intent.RAG_DOCUMENT)
+        self.assertEqual(decision.reason_code, "AUTHORIZED_DOCUMENT_REQUIRED")
 
     def test_ambiguous_metric_question_requires_clarification(self) -> None:
         decision = route_question("今天销售额与往期对比")
