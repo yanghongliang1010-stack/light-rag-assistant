@@ -2,16 +2,31 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, select
 
 from app import import_models  # noqa: F401
 from app.auth_bootstrap import metadata
-from app.execution_records import ExecutionVersionRecord, SqlExecutionRecorder, question_execution
+from app.execution_records import (
+    ExecutionVersionRecord,
+    SqlExecutionRecorder,
+    question_execution,
+    recorder_from_environment,
+)
 from app.observability import correlation_context
 
 
 class ExecutionRecordTests(unittest.TestCase):
+    def test_testing_mode_disables_execution_recorder(self) -> None:
+        environment = {
+            "QA_CORE_TESTING": "true",
+            "QA_CORE_EXECUTION_RECORDING_ENABLED": "true",
+            "QA_CORE_DATABASE_URL": "postgresql+psycopg://qa_core_owner@127.0.0.1:55432/qa_core_pilot",
+        }
+        with patch.dict("os.environ", environment, clear=True):
+            self.assertIsNone(recorder_from_environment())
+
     def test_persists_versions_without_question_answer_or_document_text(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = create_engine(f"sqlite:///{Path(directory) / 'execution.sqlite3'}")

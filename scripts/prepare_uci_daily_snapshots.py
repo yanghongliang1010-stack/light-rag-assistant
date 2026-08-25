@@ -14,11 +14,10 @@ import hashlib
 import json
 import os
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
-
 
 PRODUCT_FIELDS = (
     "product_id",
@@ -87,7 +86,13 @@ def main() -> None:
             invoice = str(raw["Invoice"] or "").strip()
             quantity = raw["Quantity"]
             price = raw["Price"]
-            if not product_id or not product_name or not invoice or quantity in (None, 0) or price is None:
+            if (
+                not product_id
+                or not product_name
+                or not invoice
+                or quantity in (None, 0)
+                or price is None
+            ):
                 continue
             quantity_value = abs(int(quantity))
             price_value = float(price)
@@ -150,7 +155,9 @@ def main() -> None:
             },
         }
         manifest_path = day_dir / "batch_manifest.json"
-        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        manifest_path.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         os.chmod(manifest_path, 0o600)
     print(json.dumps({"prepared_business_dates": selected_days, "batch_count": len(selected_days)}))
 

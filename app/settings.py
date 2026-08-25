@@ -27,6 +27,9 @@ class BailianRagSettings:
 
 def load_dotenv(path: Path = Path(".env")) -> None:
     """加载简单的 KEY=value 配置，且不覆盖已经设置的系统环境变量。"""
+    # 测试必须只使用测试进程显式提供的配置，不能意外继承 Pilot 的 .env。
+    if os.getenv("QA_CORE_TESTING", "false").strip().lower() == "true":
+        return
     if not path.exists():
         return
     for line in path.read_text(encoding="utf-8").splitlines():

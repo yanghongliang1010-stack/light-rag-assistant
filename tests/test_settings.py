@@ -1,11 +1,21 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from app.settings import get_bailian_rag_settings, get_mixed_model_settings
+from app.settings import get_bailian_rag_settings, get_mixed_model_settings, load_dotenv
 
 
 class BailianSettingsTests(unittest.TestCase):
+    def test_testing_mode_does_not_load_dotenv(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            dotenv = Path(directory) / ".env"
+            dotenv.write_text("QA_CORE_EXECUTION_RECORDING_ENABLED=true\n", encoding="utf-8")
+            with patch.dict(os.environ, {"QA_CORE_TESTING": "true"}, clear=True):
+                load_dotenv(dotenv)
+                self.assertNotIn("QA_CORE_EXECUTION_RECORDING_ENABLED", os.environ)
+
     def test_auto_without_configuration_uses_local_mode(self) -> None:
         with (
             patch.dict(os.environ, {"RAG_PROVIDER": "auto"}, clear=True),

@@ -104,6 +104,8 @@ class SqlExecutionRecorder:
 
 def recorder_from_environment() -> SqlExecutionRecorder | None:
     """仅在显式开启并提供本机数据库连接时写入正式执行记录。"""
+    if os.getenv("QA_CORE_TESTING", "false").strip().lower() == "true":
+        return None
     load_dotenv()
     if os.getenv("QA_CORE_EXECUTION_RECORDING_ENABLED", "false").strip().lower() != "true":
         return None
