@@ -588,6 +588,7 @@ class IngestionWorker:
     ) -> str:
         candidate_id = str(uuid4())
         batch_id = str(batch["batch_id"])
+        is_daily_snapshot = batch["batch_type"] == "DAILY_PARTITION_SNAPSHOT"
         with self.engine.begin() as connection:
             connection.execute(
                 update(import_task)
@@ -626,6 +627,15 @@ class IngestionWorker:
             product_keys = self._upsert_products(
                 connection, str(batch["source_system"]), products, current_time
             )
+            prior_daily_version_id = None
+            if is_daily_snapshot:
+                prior_daily_version_id = connection.execute(
+                    select(data_version.c.data_version_id).where(
+                        data_version.c.source_system == batch["source_system"],
+                        data_version.c.visibility_state == "published",
+                        data_version.c.retired_at.is_(None),
+                    )
+                ).scalar_one_or_none()
             connection.execute(
                 product_snapshot.insert(),
                 [
@@ -662,6 +672,26 @@ class IngestionWorker:
                     for item in orders
                 ],
             )
+            if prior_daily_version_id is not None:
+                self._copy_prior_daily_partitions(
+                    connection,
+                    prior_data_version_id=str(prior_daily_version_id),
+                    candidate_data_version_id=candidate_id,
+                    replaced_business_date=batch["business_date_start"],
+                    replaced_product_keys=set(product_keys.values()),
+                    current_time=current_time,
+                )
+                data_date_range = connection.execute(
+                    select(
+                        func.min(order_detail_fact.c.business_date),
+                        func.max(order_detail_fact.c.business_date),
+                    ).where(order_detail_fact.c.data_version_id == candidate_id)
+                ).one()
+                connection.execute(
+                    update(data_version)
+                    .where(data_version.c.data_version_id == candidate_id)
+                    .values(data_date_start=data_date_range[0], data_date_end=data_date_range[1])
+                )
             self._insert_checkpoint(
                 connection,
                 task_id,
@@ -681,6 +711,69 @@ class IngestionWorker:
                 current_time,
             )
         return candidate_id
+
+    @staticmethod
+    def _copy_prior_daily_partitions(
+        connection,
+        *,
+        prior_data_version_id: str,
+        candidate_data_version_id: str,
+        replaced_business_date,
+        replaced_product_keys: set[str],
+        current_time: datetime,
+    ) -> None:
+        """Carry forward untouched partitions into the next daily snapshot version."""
+        prior_products = connection.execute(
+            select(product_snapshot).where(
+                product_snapshot.c.data_version_id == prior_data_version_id
+            )
+        ).mappings()
+        product_rows = [
+            {
+                "product_snapshot_id": str(uuid4()),
+                "data_version_id": candidate_data_version_id,
+                "product_key": row["product_key"],
+                "product_name": row["product_name"],
+                "category_name": row["category_name"],
+                "listed_price": row["listed_price"],
+                "product_status": row["product_status"],
+                "department_name": row["department_name"],
+                "created_at": current_time,
+            }
+            for row in prior_products
+            if str(row["product_key"]) not in replaced_product_keys
+        ]
+        if product_rows:
+            connection.execute(product_snapshot.insert(), product_rows)
+        prior_orders = connection.execute(
+            select(order_detail_fact).where(
+                order_detail_fact.c.data_version_id == prior_data_version_id,
+                order_detail_fact.c.business_date != replaced_business_date,
+            )
+        ).mappings()
+        order_rows = [
+            {
+                "order_detail_fact_id": str(uuid4()),
+                "data_version_id": candidate_data_version_id,
+                "source_order_detail_id": row["source_order_detail_id"],
+                "source_order_id": row["source_order_id"],
+                "product_key": row["product_key"],
+                "ordered_at_local": row["ordered_at_local"],
+                "business_date": row["business_date"],
+                "order_status": row["order_status"],
+                "is_formal_sales_status": row["is_formal_sales_status"],
+                "item_quantity": row["item_quantity"],
+                "original_unit_price": row["original_unit_price"],
+                "gross_sales_amount": row["gross_sales_amount"],
+                "discount_amount": row["discount_amount"],
+                "recorded_sales_amount": row["recorded_sales_amount"],
+                "recorded_profit_amount": row["recorded_profit_amount"],
+                "created_at": current_time,
+            }
+            for row in prior_orders
+        ]
+        if order_rows:
+            connection.execute(order_detail_fact.insert(), order_rows)
 
     @staticmethod
     def _upsert_products(
