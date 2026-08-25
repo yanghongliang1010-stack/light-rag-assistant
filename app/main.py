@@ -356,8 +356,10 @@ async def admit_import(
     source_export_id: str = Form(..., min_length=1, max_length=128),
     schema_version: str = Form(..., min_length=1, max_length=64),
     authorization_scope_ref: str = Form(..., min_length=1, max_length=128),
+    batch_type: str = Form("HISTORICAL_FULL", max_length=32),
     business_date_start: date | None = Form(None),
     business_date_end: date | None = Form(None),
+    complete_snapshot: bool = Form(True),
 ) -> ImportAdmissionResponse:
     """先持久化待处理任务，再向受控队列投递其内部 ID。"""
     require_csrf(request)
@@ -377,8 +379,10 @@ async def admit_import(
                 source_export_id=source_export_id,
                 schema_version=schema_version,
                 authorization_scope_ref=authorization_scope_ref,
+                batch_type=batch_type,
                 business_date_start=business_date_start,
                 business_date_end=business_date_end,
+                complete_snapshot=complete_snapshot,
             ),
             staged_files=staged_files,
             correlation_id=_correlation_id(request),

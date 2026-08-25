@@ -187,6 +187,13 @@ async function submitImport(event) {
     result.textContent = "请同时选择商品主表和订单明细文件。";
     return;
   }
+  const batchType = document.querySelector("#import-batch-type").value;
+  const dateStart = document.querySelector("#import-date-start").value;
+  const dateEnd = document.querySelector("#import-date-end").value;
+  if (batchType === "DAILY_PARTITION_SNAPSHOT" && (!dateStart || dateStart !== dateEnd)) {
+    result.textContent = "每日完整快照需要填写同一个业务日期。";
+    return;
+  }
   const formData = new FormData();
   [
     [productFile, "PRODUCT_MASTER"],
@@ -197,6 +204,7 @@ async function submitImport(event) {
     if (file) { formData.append("files", file); formData.append("entity_kinds", entityKind); }
   });
   const importFields = {
+    batch_type: "#import-batch-type",
     source_system: "#import-source-system",
     source_export_id: "#import-source-export-id",
     schema_version: "#import-schema-version",
@@ -208,6 +216,9 @@ async function submitImport(event) {
     const value = document.querySelector(selector).value.trim();
     if (value) formData.append(name, value);
   });
+  if (batchType === "DAILY_PARTITION_SNAPSHOT") {
+    formData.append("complete_snapshot", "true");
+  }
   result.textContent = "正在受控提交；文件内容不会显示在页面或日志中。";
   try {
     const response = await fetch("/api/v1/imports", { method: "POST", headers: { "X-CSRF-Token": csrfToken() }, body: formData });
