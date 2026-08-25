@@ -174,6 +174,7 @@
 - 已按固定分类登记 5 条 Pilot 改进反馈：认证会话、启动恢复、导入校验、数据来源展示与会话指代承接；每项均已关联对应的核对或回归动作，原始问答和业务明细未写入记录。
 - 已完成三类反馈修复闭环并通过回归：启动恢复经 Pilot 存活端点复核正常；导入校验与任务接收边界、会话上下文承接及隔离均通过公开合成回归。执行`QA_CORE_TESTING=true .venv/bin/python -m unittest tests.test_import_admission tests.test_memory tests.test_service -q`结果为 45 项通过，前端脚本语法检查和`git diff --check`通过。
 - 计划内故障演练已达到任务数量：已有 Redis 投递不可用、Worker 软超时、模型超时、错误文件隔离与私有运行区磁盘空间不足 5 类演练记录；本次复跑`tests.test_reliability_drill_record`与`tests.test_ingestion_worker`共 20 项通过。演练记录、恢复动作和对应 Runbook 位于`RELIABILITY_DRILL_RECORD.md`。
+- 已完成 Pilot 运行指标快照观察并保存私有记录：当前 API 延迟样本平均 18.5 ms、最大 33 ms；导入队列深度和活动任务均为 0，累计终态任务为完成 11、失败 4；当前 Web 进程没有模型/RAG 调用、Token 使用或降级响应。快照只包含进程窗口内的聚合指标，历史失败任务保留在导入统计中。
 - 已登记并接入`data/external/dummyjson_products.json`为首个外部商品目录标准来源：100 个唯一商品条目具备商品编号、名称、价格、库存、描述和类目字段。受限配置`QA_CORE_CATALOG_SOURCE=external_catalog_dummyjson_v1`已写入本机 Pilot 配置；重启后的本机存活检查通过，未登录商品接口继续返回 401。负责人已在浏览器完成商品价格、带商品编号的库存查询与“它多少钱？”上下文承接验收。字段映射与校验见`docs/project/EXTERNAL_PRODUCT_CATALOG_CONTRACT.md`。
 - 商品查询回答现会显示目录来源与版本标识；页面以“系统回答”和当前运行状态呈现查询结果。
 - 已新增受登录保护的“商品目录”页，可按商品编号或名称调用只读商品接口并展示价格、库存和状态；代码检查完成，待浏览器交互验收。
