@@ -185,6 +185,7 @@
 - 已完成`MONTHLY_MAINTENANCE_PLAN.md`：固定每月服务、依赖、回归、容量、日志、备份和告警复查顺序，并将隔离恢复演练、版本一致性核对与数据保留复查纳入季度或重大变更后的附加项。
 - 已完成最终交付资料：`FINAL_ARCHITECTURE.md`、`FINAL_HANDOFF.md`、`DEMO_SCRIPT.md`与`EVIDENCE_MATRIX.md`分别固化当前架构、使用维护入口、演示顺序、验证证据与运行范围。
 - 已创建`v1.1.1-pilot`发布基线：应用版本、Git HEAD、发布标签、核心自动回归与 Pilot 存活端点按同一版本核对；具体提交和验证结果见发布提交记录。
+- 已完成最终新浏览器会话验收：项目负责人已确认固定地址登录、导入任务查看、商品/问答与来源展示、退出流程均通过；记录见`FINAL_BROWSER_ACCEPTANCE.md`。
 - 已登记并接入`data/external/dummyjson_products.json`为首个外部商品目录标准来源：100 个唯一商品条目具备商品编号、名称、价格、库存、描述和类目字段。受限配置`QA_CORE_CATALOG_SOURCE=external_catalog_dummyjson_v1`已写入本机 Pilot 配置；重启后的本机存活检查通过，未登录商品接口继续返回 401。负责人已在浏览器完成商品价格、带商品编号的库存查询与“它多少钱？”上下文承接验收。字段映射与校验见`docs/project/EXTERNAL_PRODUCT_CATALOG_CONTRACT.md`。
 - 商品查询回答现会显示目录来源与版本标识；页面以“系统回答”和当前运行状态呈现查询结果。
 - 已新增受登录保护的“商品目录”页，可按商品编号或名称调用只读商品接口并展示价格、库存和状态；代码检查完成，待浏览器交互验收。
