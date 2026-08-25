@@ -236,6 +236,71 @@ async function submitImport(event) {
 }
 document.querySelector("#import-form").addEventListener("submit", submitImport);
 
+const MAX_KNOWLEDGE_FILE_BYTES = 200000;
+
+function knowledgeDocumentElements() {
+  return Array.from(document.querySelectorAll("[data-knowledge-document]"));
+}
+
+function refreshKnowledgeDocumentLegends() {
+  knowledgeDocumentElements().forEach((item, index) => { item.querySelector("legend").textContent = `资料 ${index + 1}`; });
+}
+
+function addKnowledgeDocument() {
+  const container = document.querySelector("#knowledge-documents");
+  const source = knowledgeDocumentElements()[0];
+  const documentItem = source.cloneNode(true);
+  documentItem.querySelectorAll("input, textarea").forEach((field) => { field.value = ""; });
+  documentItem.querySelector("[data-knowledge-document-kind]").value = "POLICY";
+  container.append(documentItem);
+  refreshKnowledgeDocumentLegends();
+  documentItem.querySelector("[data-knowledge-source-name]").focus();
+}
+
+async function loadKnowledgeFile(input) {
+  const result = document.querySelector("#knowledge-result");
+  const file = input.files?.[0];
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".txt")) {
+    input.value = "";
+    result.textContent = "资料文件仅支持 .txt 格式。";
+    return;
+  }
+  if (file.size > MAX_KNOWLEDGE_FILE_BYTES) {
+    input.value = "";
+    result.textContent = "资料文件超过 200,000 字节，请拆分后再发布。";
+    return;
+  }
+  try {
+    const text = await file.text();
+    if (!text.trim()) throw new Error("资料文件为空，请选择包含内容的文件。");
+    const documentItem = input.closest("[data-knowledge-document]");
+    documentItem.querySelector("[data-knowledge-text]").value = text;
+    result.className = "form-result is-success";
+    result.textContent = "资料内容已载入，请确认资料名称、类型和授权登记编号。";
+  } catch (error) {
+    input.value = "";
+    result.className = "form-result";
+    result.textContent = error.message || "无法读取资料文件。";
+  }
+}
+
+document.querySelector("#add-knowledge-document").addEventListener("click", addKnowledgeDocument);
+document.querySelector("#knowledge-documents").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-knowledge-document]");
+  if (!button) return;
+  const documents = knowledgeDocumentElements();
+  if (documents.length === 1) {
+    document.querySelector("#knowledge-result").textContent = "知识库版本至少需要保留一份资料。";
+    return;
+  }
+  button.closest("[data-knowledge-document]").remove();
+  refreshKnowledgeDocumentLegends();
+});
+document.querySelector("#knowledge-documents").addEventListener("change", (event) => {
+  if (event.target.matches("[data-knowledge-file]")) loadKnowledgeFile(event.target);
+});
+
 async function publishKnowledge(event) {
   event.preventDefault();
   const result = document.querySelector("#knowledge-result");
@@ -247,15 +312,21 @@ async function publishKnowledge(event) {
   }
   const payload = {
     version_key: document.querySelector("#knowledge-version-key").value.trim(),
-    documents: [{
-      source_name: document.querySelector("#knowledge-source-name").value.trim(),
-      document_kind: document.querySelector("#knowledge-document-kind").value,
-      authorization_scope_ref: document.querySelector("#knowledge-authorization").value.trim(),
-      text: document.querySelector("#knowledge-text").value.trim(),
-    }],
+    documents: knowledgeDocumentElements().map((item) => ({
+      source_name: item.querySelector("[data-knowledge-source-name]").value.trim(),
+      document_kind: item.querySelector("[data-knowledge-document-kind]").value,
+      authorization_scope_ref: item.querySelector("[data-knowledge-authorization]").value.trim(),
+      text: item.querySelector("[data-knowledge-text]").value.trim(),
+    })),
   };
-  if (!payload.version_key || !payload.documents[0].source_name || !payload.documents[0].authorization_scope_ref || !payload.documents[0].text) {
+  const hasIncompleteDocument = payload.documents.some((item) => !item.source_name || !item.authorization_scope_ref || !item.text);
+  const sourceNames = payload.documents.map((item) => item.source_name);
+  if (!payload.version_key || hasIncompleteDocument) {
     result.textContent = "请完整填写版本、资料名称、授权登记编号和资料内容。";
+    return;
+  }
+  if (new Set(sourceNames).size !== sourceNames.length) {
+    result.textContent = "同一版本内的资料名称不能重复。";
     return;
   }
   result.textContent = "正在发布知识库版本…";
@@ -272,7 +343,10 @@ async function publishKnowledge(event) {
     }
     result.classList.add("is-success");
     result.textContent = `已发布 ${body.version_key}，包含 ${body.document_count} 份资料。`;
-    document.querySelector("#knowledge-text").value = "";
+    knowledgeDocumentElements().forEach((item) => {
+      item.querySelector("[data-knowledge-text]").value = "";
+      item.querySelector("[data-knowledge-file]").value = "";
+    });
     refreshKnowledgeVersions();
   } catch (error) { result.textContent = error.message; }
 }

@@ -5,6 +5,7 @@ import unittest
 import httpx
 
 os.environ["RAG_PROVIDER"] = "local"
+os.environ["QA_CORE_CATALOG_SOURCE"] = "bundled"
 
 from app.main import app
 
@@ -57,6 +58,15 @@ class WebUiTests(unittest.TestCase):
         self.assertIn("完成进度", script.text)
         self.assertIn("submitImport", script.text)
         self.assertIn("handleAuthenticationRequired", script.text)
+
+    def test_knowledge_page_supports_multi_document_text_file_loading(self) -> None:
+        page = self.get_asgi("/")
+        script = self.get_asgi("/static/app.js")
+
+        self.assertIn('data-knowledge-file type="file" accept=".txt,text/plain"', page.text)
+        self.assertIn('id="add-knowledge-document"', page.text)
+        self.assertIn("MAX_KNOWLEDGE_FILE_BYTES", script.text)
+        self.assertIn("loadKnowledgeFile", script.text)
 
 
 if __name__ == "__main__":

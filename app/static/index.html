@@ -80,15 +80,18 @@
         </section>
 
         <section class="view" id="knowledge-view" data-view-panel="knowledge">
-          <section class="card page-card"><p class="eyebrow">授权知识库</p><h2>发布规则、FAQ 与运营 SOP</h2><p>填写已完成用途登记的资料，发布后系统按当前知识库版本检索，并在回答中展示来源。</p><form id="knowledge-form" novalidate>
-            <div class="import-grid">
-              <label for="knowledge-version-key">知识库版本<input id="knowledge-version-key" maxlength="128" required value="kb-operations-v1" autocomplete="off" /></label>
-              <label for="knowledge-source-name">资料名称<input id="knowledge-source-name" maxlength="256" required placeholder="例如：after-sales-policy-v1" autocomplete="off" /></label>
-              <label for="knowledge-document-kind">资料类型<select id="knowledge-document-kind"><option value="POLICY">规则政策</option><option value="FAQ">常见问题</option><option value="SOP">运营 SOP</option><option value="PRODUCT_MATERIAL">商品资料</option><option value="METRIC_DEFINITION">指标定义</option></select></label>
-              <label for="knowledge-authorization">授权登记编号<input id="knowledge-authorization" maxlength="128" required placeholder="例如：operations-local-use-v1" autocomplete="off" /></label>
+          <section class="card page-card"><p class="eyebrow">授权知识库</p><h2>发布规则、FAQ 与运营 SOP</h2><p>选择或粘贴已完成用途登记的资料；同一次发布可包含多份资料，系统按新版本统一检索并展示来源。</p><form id="knowledge-form" novalidate>
+            <label for="knowledge-version-key">知识库版本<input id="knowledge-version-key" maxlength="128" required placeholder="例如：kb-operations-v4" autocomplete="off" /></label>
+            <div id="knowledge-documents">
+              <fieldset class="knowledge-document" data-knowledge-document><legend>资料 1</legend><div class="import-grid">
+                <label>资料名称<input data-knowledge-source-name maxlength="256" required placeholder="例如：after-sales-policy-v1" autocomplete="off" /></label>
+                <label>资料类型<select data-knowledge-document-kind><option value="POLICY">规则政策</option><option value="FAQ">常见问题</option><option value="SOP">运营 SOP</option><option value="PRODUCT_MATERIAL">商品资料</option><option value="METRIC_DEFINITION">指标定义</option></select></label>
+                <label>授权登记编号<input data-knowledge-authorization maxlength="128" required placeholder="例如：operations-local-use-v1" autocomplete="off" /></label>
+                <label>选择 .txt 资料文件<input data-knowledge-file type="file" accept=".txt,text/plain" /></label>
+              </div><label>资料内容<textarea data-knowledge-text maxlength="200000" required placeholder="可直接粘贴资料内容，或选择 .txt 文件自动载入。"></textarea></label><button class="secondary-button" data-remove-knowledge-document type="button">移除本份资料</button></fieldset>
             </div>
-            <label for="knowledge-text">资料内容<textarea id="knowledge-text" maxlength="200000" required placeholder="粘贴经过确认可用于本系统问答的规则、FAQ 或 SOP 内容。"></textarea></label>
-            <p class="helper-text">发布后会生成新的知识库版本并替换当前版本。请勿填写账号、手机号、地址、订单备注、密钥或其他不需要的个人信息。</p>
+            <div class="form-actions"><button class="secondary-button" id="add-knowledge-document" type="button">添加资料</button></div>
+            <p class="helper-text">单份资料最多 200,000 个字符；文件只接受 UTF-8 `.txt`，内容不会显示在版本记录或日志中。请勿填写账号、手机号、地址、订单备注、密钥或其他不需要的个人信息。</p>
             <div class="form-actions"><button class="primary-button" id="publish-knowledge" type="submit">发布知识库版本</button><span id="knowledge-result" class="form-result" role="status"></span></div>
           </form></section>
           <section class="card page-card"><p class="eyebrow">版本记录</p><h2>查看当前知识库</h2><p>这里展示当前与历史版本的资料登记信息，不展示资料正文。</p><div class="form-actions"><button class="secondary-button" id="refresh-knowledge-versions" type="button">刷新版本记录</button><span id="knowledge-versions-summary" class="form-result" role="status"></span></div><div class="catalog-results" id="knowledge-version-list" aria-live="polite"></div></section>
