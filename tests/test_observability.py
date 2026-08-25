@@ -15,7 +15,7 @@ from fastapi import Request
 os.environ["RAG_PROVIDER"] = "local"
 
 from app.auth_service import AuthenticationError
-from app.main import app, unexpected_error
+from app.main import _api_endpoint_group, app, unexpected_error
 from app.observability import (
     ApiRequestMetrics,
     JsonEventFormatter,
@@ -243,6 +243,12 @@ class ObservabilityTests(unittest.TestCase):
             ApiRequestMetrics().record(
                 endpoint_group="/orders/private-123", status_code=200, latency_ms=1
             )
+
+    def test_knowledge_base_endpoint_uses_an_allowed_metric_group(self) -> None:
+        self.assertEqual(_api_endpoint_group("/api/v1/knowledge-bases"), "knowledge")
+        metrics = ApiRequestMetrics()
+        metrics.record(endpoint_group="knowledge", status_code=201, latency_ms=1)
+        self.assertEqual(metrics.snapshot()["request_series"][0]["endpoint_group"], "knowledge")  # type: ignore[index]
 
     def test_api_metrics_endpoint_returns_a_safe_snapshot(self) -> None:
         response = self.get_asgi("/api/v1/system/metrics/api")

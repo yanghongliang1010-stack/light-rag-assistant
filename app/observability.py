@@ -22,7 +22,16 @@ LOG_FILE_NAME = "qa-core.jsonl"
 DEFAULT_LOG_MAX_BYTES = 1_048_576
 DEFAULT_LOG_BACKUP_COUNT = 14
 API_ENDPOINT_GROUPS = frozenset(
-    {"health", "auth", "chat", "imports", "commerce", "system", "other"}
+    {
+        "health",
+        "auth",
+        "chat",
+        "imports",
+        "knowledge",
+        "commerce",
+        "system",
+        "other",
+    }
 )
 API_LATENCY_BUCKETS_MS = (5, 10, 20, 50, 100, 250, 500, 1_000, 2_500, 5_000)
 SAFE_METADATA_FIELDS = frozenset(
