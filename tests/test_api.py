@@ -233,6 +233,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.intent, "product_query")
         self.assertEqual(response.session_id, "api-test")
         self.assertEqual(response.tool_name, "get_product")
+        self.assertEqual(response.agent_runtime, "qa_core")
+        self.assertEqual(response.agent_runtime_ref, "qa-core-native-v1")
 
     def test_clear_chat_memory_removes_only_short_term_context(self) -> None:
         chat(ChatRequest(session_id="memory-clear", question="查询 P1001"))

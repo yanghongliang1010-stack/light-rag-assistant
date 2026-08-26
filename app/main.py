@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from app.agent_runtime import AgentRuntimeRequest, runtime_from_environment
 from app.ai_metrics import ai_runtime_metrics
 from app.auth_service import (
     SESSION_COOKIE_NAME,
@@ -117,6 +118,7 @@ assistant = EcommerceAssistant(
     ),
     execution_recorder=recorder_from_environment(),
 )
+agent_runtime = runtime_from_environment(assistant)
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
 
@@ -642,7 +644,10 @@ def list_documents() -> list[DocumentResponse]:
 @app.post("/api/v1/chat", response_model=ChatResponse, summary="电商问答与只读工具路由")
 def chat(request: ChatRequest) -> ChatResponse:
     try:
-        result = assistant.handle(request.session_id, request.question)
+        execution = agent_runtime.run(
+            AgentRuntimeRequest(session_id=request.session_id, question=request.question)
+        )
+        result = execution.result
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     except RuntimeError as error:
@@ -697,6 +702,8 @@ def chat(request: ChatRequest) -> ChatResponse:
             if result.rag_evidence is not None
             else None
         ),
+        agent_runtime=execution.runtime_name,
+        agent_runtime_ref=execution.runtime_ref,
     )
 
 

@@ -8,6 +8,7 @@ QA Core 采用单负责人、本机 Web + API + Worker 的零售运营问答架�
         ▼
 FastAPI Web 与 API
    ├── 认证与会话（PostgreSQL）
+   ├── Agent Runtime Adapter（QA Core / Pi RPC 隔离层）
    ├── 结构化指标服务（已发布数据版本）
    ├── 商品目录查询（只读）
    ├── 短期对话上下文
@@ -24,6 +25,7 @@ FastAPI Web 与 API
 | 组件 | 职责 |
 | --- | --- |
 | Web / API | 登录、问答、文件上传、任务状态、商品目录、来源与运行指标展示。 |
+| Agent Runtime Adapter | 统一 QA Core 与后续 Pi RPC 运行时输入输出，防止 Agent SDK、会话和事件类型污染业务层。 |
 | PostgreSQL | 账号、会话、导入任务、候选与发布数据版本、结构化事实和受控执行凭证。 |
 | Redis / Worker | 处理长耗时导入任务，按 Checkpoint 完成校验、候选版本构建与原子发布。 |
 | 结构化指标服务 | 根据固定指标合同对已发布数据计算销售额、销量、记录利润和记录利润率等指标。 |
@@ -39,3 +41,4 @@ FastAPI Web 与 API
 | Worker | `com.nes-ai.qa-core-pilot-worker` |
 
 完整字段、版本、导入和安全规则分别见数据字典、兼容规则与日常运行 SOP。
+Pi 融合边界、当前问题和分阶段接入顺序见[PI_AGENT_FUSION_ASSESSMENT.md](PI_AGENT_FUSION_ASSESSMENT.md)。

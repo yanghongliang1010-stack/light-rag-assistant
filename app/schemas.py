@@ -61,6 +61,8 @@ class ChatResponse(BaseModel):
     degraded_reason: str | None = None
     metric_evidence: MetricEvidenceResponse | None = None
     rag_evidence: RagEvidenceResponse | None = None
+    agent_runtime: str = "qa_core"
+    agent_runtime_ref: str = "qa-core-native-v1"
 
 
 class MemoryClearResponse(BaseModel):
