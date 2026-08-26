@@ -24,6 +24,9 @@ class WebUiTests(unittest.TestCase):
     def test_home_serves_minimal_web_surface(self) -> None:
         response = self.get_asgi("/")
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-cache")
+        self.assertIn("/static/styles.css?v=20260826-ui2", response.text)
+        self.assertIn("/static/app.js?v=20260826-ui2", response.text)
         for label in (
             "运营问答",
             "数据导入",
@@ -34,8 +37,9 @@ class WebUiTests(unittest.TestCase):
             "RAG、降级、模型与缓存",
             "刷新 Dashboard",
             "管理员登录",
-            "清除本次上下文",
-            "提交历史全量批次",
+            "清除上下文",
+            "运营问答服务已连接",
+            "chat-workspace",
             "商品主表",
             "订单明细",
             "授权登记编号",
@@ -58,6 +62,8 @@ class WebUiTests(unittest.TestCase):
         self.assertIn("完成进度", script.text)
         self.assertIn("submitImport", script.text)
         self.assertIn("handleAuthenticationRequired", script.text)
+        self.assertIn("renderChatHistory", script.text)
+        self.assertIn("qa-core-chat-turns-v1", script.text)
 
     def test_knowledge_page_supports_multi_document_text_file_loading(self) -> None:
         page = self.get_asgi("/")

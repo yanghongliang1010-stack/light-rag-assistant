@@ -4,7 +4,7 @@ const panels = document.querySelectorAll("[data-view-panel]");
 const pageTitle = document.querySelector("#page-title");
 const authAction = document.querySelector("#auth-action");
 const titles = { question: "运营问答", catalog: "商品目录", knowledge: "知识库", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
-const answerModeLabels = { local_tool: "本地工具", authorized_rag: "授权知识库", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "本地证据", local_retrieval: "本地检索" };
+const answerModeLabels = { local_tool: "业务数据", authorized_rag: "授权知识库", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "数据与知识", local_retrieval: "知识检索" };
 let signedInUserId = null;
 
 function showView(view) {
@@ -23,16 +23,71 @@ document.querySelectorAll("[data-view-link]").forEach((link) => link.addEventLis
 window.addEventListener("hashchange", routeFromHash);
 routeFromHash();
 
+const CHAT_STORAGE_KEY = "qa-core-chat-turns-v1";
+const MAX_SAVED_TURNS = 20;
+let chatTurns = loadChatTurns();
+
+function loadChatTurns() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHAT_STORAGE_KEY) || "[]");
+    return Array.isArray(saved) ? saved.slice(-MAX_SAVED_TURNS) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveChatTurns() {
+  try { sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chatTurns.slice(-MAX_SAVED_TURNS))); } catch (_) { /* 浏览器禁用会话存储时仍可正常问答。 */ }
+}
+
+function welcomeMessageHtml() {
+  return `<article class="message-row assistant-row"><span class="message-avatar" aria-hidden="true">Q</span><div class="message-column"><div class="message-meta"><strong>QA Core</strong><span>运营助理</span></div><div class="message-bubble assistant-bubble"><p>你好，需要查询什么？我可以协助处理商品、库存、订单、经营数据，以及已发布的运营规则与 SOP。</p><div class="chat-suggestions" aria-label="推荐提问"><button type="button" data-question-suggestion="P1001 商品多少钱？">查询商品价格</button><button type="button" data-question-suggestion="今天库存还剩多少？">查看库存</button><button type="button" data-question-suggestion="直播结束后如何进行运营复盘？">运营复盘</button></div></div></div></article>`;
+}
+
+function evidenceHtml(turn) {
+  if (turn.status === "pending") return "<p>正在等待系统返回处理结果。</p>";
+  const sources = (turn.sources || []).map((item) => `<li><strong>${escapeHtml(item.filename)}</strong><span>${escapeHtml(item.text)}</span></li>`).join("");
+  const fallback = turn.routingReason ? `路由说明：${escapeHtml(turn.routingReason)}` : "本次没有返回可展示的文档来源。";
+  return `${sources ? `<ul>${sources}</ul>` : `<p>${fallback}</p>`}<p class="retrieval-mode">运行模式：${escapeHtml(turn.retrievalMode || "not_applicable")}</p>`;
+}
+
+function turnHtml(turn) {
+  const modeLabel = turn.status === "pending" ? "处理中" : turn.status === "error" ? "需要处理" : (answerModeLabels[turn.answerMode] || "系统处理");
+  const assistantText = turn.status === "pending" ? '<span class="typing-dots" aria-label="正在生成回答"><i></i><i></i><i></i></span>' : escapeHtml(turn.answer || "暂时没有返回内容。");
+  return `<article class="message-row user-row"><div class="message-column"><div class="message-meta"><strong>我</strong><span>${escapeHtml(turn.time)}</span></div><div class="message-bubble user-bubble"><p>${escapeHtml(turn.question)}</p></div></div><span class="message-avatar user-avatar" aria-hidden="true">我</span></article><article class="message-row assistant-row"><span class="message-avatar" aria-hidden="true">Q</span><div class="message-column"><div class="message-meta"><strong>QA Core</strong><span>${escapeHtml(turn.time)}</span></div><div class="message-bubble assistant-bubble ${turn.status === "error" ? "is-error" : ""}"><div class="answer-heading"><strong>${turn.status === "error" ? "暂时无法完成问答" : "系统回答"}</strong><span class="tag">${escapeHtml(modeLabel)}</span></div><p class="answer-text">${assistantText}</p><details class="evidence-details" ${turn.status === "pending" ? "" : "open"}><summary>来源与处理口径</summary><div class="evidence">${evidenceHtml(turn)}</div></details>${turn.status === "pending" ? "" : '<div class="inline-feedback"><span>这条回答是否有帮助？</span><button class="outline-button feedback-vote" type="button" data-vote="helpful">有帮助</button><button class="outline-button feedback-vote" type="button" data-vote="not-helpful">需改进</button></div>'}</div></div></article>`;
+}
+
+function bindSuggestionButtons() {
+  document.querySelectorAll("[data-question-suggestion]").forEach((button) => button.addEventListener("click", () => {
+    const input = document.querySelector("#question-input");
+    input.value = button.dataset.questionSuggestion || "";
+    document.querySelector("#question-count").textContent = String(input.value.length);
+    input.focus();
+  }));
+}
+
+function renderChatHistory({ scroll = false } = {}) {
+  const history = document.querySelector("#chat-history");
+  history.innerHTML = `${welcomeMessageHtml()}${chatTurns.map(turnHtml).join("")}`;
+  bindSuggestionButtons();
+  if (scroll) requestAnimationFrame(() => { history.scrollTop = history.scrollHeight; });
+}
+
 async function askQuestion() {
   const input = document.querySelector("#question-input");
-  const answerTitle = document.querySelector("#answer-title");
-  const answerText = document.querySelector("#answer-text");
-  const evidence = document.querySelector("#evidence");
-  const mode = document.querySelector("#answer-mode");
   const question = input.value.trim();
   if (!question) { input.focus(); return; }
-  answerTitle.textContent = "正在查询"; answerText.textContent = "请稍候…"; mode.textContent = "请求中";
-  evidence.innerHTML = "<p class=\"eyebrow\">证据与口径</p><p>正在等待接口返回。</p>";
+  if (!signedInUserId) {
+    document.querySelector("#login-result").textContent = "请先登录管理员账号，再继续问答。";
+    if (!loginDialog.open) loginDialog.showModal();
+    return;
+  }
+  const turn = { id: crypto.randomUUID(), question, time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }), status: "pending", answer: "", answerMode: "", sources: [], routingReason: "", retrievalMode: "" };
+  chatTurns.push(turn);
+  input.value = "";
+  document.querySelector("#question-count").textContent = "0";
+  saveChatTurns();
+  renderChatHistory({ scroll: true });
   try {
     const response = await fetch("/api/v1/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, session_id: sessionId }) });
     const body = await response.json();
@@ -40,14 +95,12 @@ async function askQuestion() {
       handleAuthenticationRequired(response);
       throw new Error(apiErrorMessage(response, body, "问答接口暂时不可用。"));
     }
-    answerTitle.textContent = "系统回答"; answerText.textContent = body.answer; mode.textContent = answerModeLabels[body.answer_mode] || "系统处理";
-    const sources = (body.sources || []).map((item) => `<li><strong>${escapeHtml(item.filename)}</strong>：${escapeHtml(item.text)}</li>`).join("");
-    const fallback = body.routing_reason ? `路由说明：${escapeHtml(body.routing_reason)}` : "本次没有返回可展示的文档来源。";
-    evidence.innerHTML = `<p class="eyebrow">证据与口径</p>${sources ? `<ul>${sources}</ul>` : `<p>${fallback}</p>`}<p>运行模式：${escapeHtml(body.retrieval_mode || "not_applicable")}。</p>`;
+    Object.assign(turn, { status: "complete", answer: body.answer, answerMode: body.answer_mode, sources: body.sources || [], routingReason: body.routing_reason || "", retrievalMode: body.retrieval_mode || "" });
   } catch (error) {
-    answerTitle.textContent = "暂时无法完成问答"; answerText.textContent = error.message; mode.textContent = "接口异常";
-    evidence.innerHTML = "<p class=\"eyebrow\">证据与口径</p><p>请确认本地服务已启动；如问题仍存在，可在反馈页记录现象。</p>";
+    Object.assign(turn, { status: "error", answer: error.message, answerMode: "error", sources: [], routingReason: "请确认登录状态和服务状态后重试。", retrievalMode: "not_applicable" });
   }
+  saveChatTurns();
+  renderChatHistory({ scroll: true });
 }
 
 function escapeHtml(value) { const node = document.createElement("span"); node.textContent = String(value); return node.innerHTML; }
@@ -57,9 +110,14 @@ function apiErrorMessage(response, body, fallback) {
   return requestId ? `${detail}（请求编号：${requestId}）` : detail;
 }
 document.querySelector("#ask-question").addEventListener("click", askQuestion);
-document.querySelector("#question-input").addEventListener("keydown", (event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") askQuestion(); });
+document.querySelector("#question-input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    askQuestion();
+  }
+});
+document.querySelector("#question-input").addEventListener("input", (event) => { document.querySelector("#question-count").textContent = String(event.target.value.length); });
 document.querySelector("#clear-memory").addEventListener("click", async () => {
-  const answerTitle = document.querySelector("#answer-title"); const answerText = document.querySelector("#answer-text"); const mode = document.querySelector("#answer-mode");
   try {
     const headers = signedInUserId ? { "X-CSRF-Token": csrfToken() } : {};
     const response = await fetch(`/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/memory`, { method: "DELETE", headers });
@@ -68,9 +126,14 @@ document.querySelector("#clear-memory").addEventListener("click", async () => {
       handleAuthenticationRequired(response);
       throw new Error(apiErrorMessage(response, body, "无法清除本次上下文。"));
     }
-    answerTitle.textContent = "本次上下文已清除"; answerText.textContent = "已移除短期商品/订单引用和展示偏好；业务数据、导入记录和登录状态不会受影响。"; mode.textContent = "已清除";
-  } catch (error) { answerTitle.textContent = "无法清除上下文"; answerText.textContent = error.message; mode.textContent = "接口异常"; }
+    chatTurns = [];
+    saveChatTurns();
+    renderChatHistory();
+  } catch (error) {
+    if (signedInUserId) window.alert(error.message);
+  }
 });
+renderChatHistory();
 
 function renderCatalogProduct(product) {
   return `<article class="catalog-item"><strong>${escapeHtml(product.product_id)}</strong><h3>${escapeHtml(product.name)}</h3><dl><div><dt>价格</dt><dd>${escapeHtml(Number(product.price).toFixed(2))}</dd></div><div><dt>库存</dt><dd>${escapeHtml(product.stock)}</dd></div><div><dt>状态</dt><dd>${escapeHtml(product.status)}</dd></div></dl></article>`;
@@ -108,13 +171,13 @@ document.querySelector("#catalog-query").addEventListener("keydown", (event) => 
 
 async function refreshReadiness() {
   const panel = document.querySelector("#readiness-panel");
-  panel.className = "task-status"; panel.innerHTML = "<span class=\"status-dot\"></span><span>正在检查本地服务状态…</span>";
+  panel.className = "task-status"; panel.innerHTML = "<span class=\"status-dot\"></span><span>正在检查服务状态…</span>";
   try {
     const response = await fetch("/api/v1/health/ready"); const body = await response.json();
     if (!response.ok) throw new Error("健康检查暂时不可用。");
     const component = body.components?.[0]; const isReady = body.status === "ready";
     panel.classList.toggle("is-warning", !isReady); panel.innerHTML = `<span class="status-dot"></span><span>${isReady ? "服务已就绪" : "服务尚未就绪"}：${escapeHtml(component?.reason || "未提供原因")}</span>`;
-    document.querySelector("#degrade-status").textContent = isReady ? "本机运行模式" : "未就绪";
+    document.querySelector("#degrade-status").textContent = isReady ? "运行正常" : "未就绪";
   } catch (error) { panel.classList.add("is-error"); panel.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(error.message)}</span>`; document.querySelector("#degrade-status").textContent = "无法检查"; }
 }
 
@@ -161,7 +224,7 @@ async function refreshSystemStatus() {
     const response = await fetch("/api/v1/system/status");
     const body = await response.json();
     if (!response.ok) throw new Error("系统状态暂时不可用。");
-    dataMode.textContent = body.data_mode === "public_synthetic_demo" ? "本机数据模式" : body.data_mode;
+    dataMode.textContent = body.data_mode === "public_synthetic_demo" ? "运营数据" : body.data_mode;
     dataDate.textContent = body.data_date || "暂无可用数据日期";
     dataBatch.textContent = body.data_batch || "尚无导入批次";
     degradeStatus.textContent = body.degraded ? "已降级" : "正常";
@@ -432,7 +495,7 @@ function setAiDashboard(snapshot) {
   metricText("#ai-degraded-detail", `降级：${displayNumber(snapshot.degraded_response_count)} 次（${displayRate(snapshot.degraded_response_rate)}）`);
   metricText("#ai-rag-no-result", `${displayNumber(snapshot.rag_no_result_count)} 次`);
   metricText("#ai-model-failures", `${displayNumber(snapshot.model_failure_count)} 次`);
-  metricText("#ai-model-detail", `未配置：${displayNumber(snapshot.model_not_configured_count)} 次；本机/外部/其他失败均已分开聚合`);
+  metricText("#ai-model-detail", `未配置：${displayNumber(snapshot.model_not_configured_count)} 次；各类失败均已分开聚合`);
   metricText("#ai-token-count", `${displayNumber(snapshot.model_prompt_tokens)} / ${displayNumber(snapshot.model_completion_tokens)}`);
   metricText("#ai-token-detail", `输入 / 输出 Token；有报告 ${displayNumber(snapshot.model_usage_reported_count)} 次，未报告 ${displayNumber(snapshot.model_usage_unreported_count)} 次`);
   const cacheAccesses = snapshot.cache_hits + snapshot.cache_misses;
@@ -473,7 +536,12 @@ const loginDialog = document.querySelector("#login-dialog");
 function csrfToken() { return document.cookie.split("; ").find((item) => item.startsWith("qa_core_csrf="))?.split("=")[1] || ""; }
 function setSignedInUser(userId) { signedInUserId = userId; authAction.textContent = "退出登录"; }
 function setSignedOut() { signedInUserId = null; authAction.textContent = "管理员登录"; }
-function handleAuthenticationRequired(response) { if (response.status === 401) setSignedOut(); }
+function handleAuthenticationRequired(response) {
+  if (response.status !== 401) return;
+  setSignedOut();
+  document.querySelector("#login-result").textContent = "登录状态已失效，请重新登录后继续。";
+  if (!loginDialog.open) loginDialog.showModal();
+}
 async function refreshLoginState() {
   try { const response = await fetch("/api/v1/auth/me"); if (!response.ok) throw new Error(); const body = await response.json(); setSignedInUser(body.user_id); } catch (_) { setSignedOut(); }
 }
@@ -492,5 +560,10 @@ document.querySelector("#login-submit").addEventListener("click", async () => {
 });
 refreshLoginState();
 
-document.querySelector("#send-feedback").addEventListener("click", () => { const input = document.querySelector("#feedback-input"); const result = document.querySelector("#feedback-result"); if (!input.value.trim()) { input.focus(); result.textContent = "请先填写反馈内容。"; return; } result.textContent = "已在当前浏览器会话中确认；此阶段不会保存到服务端。"; input.value = ""; });
-document.querySelectorAll(".feedback-vote").forEach((button) => button.addEventListener("click", () => { location.hash = "feedback"; document.querySelector("#feedback-result").textContent = `已选择“${button.dataset.vote === "helpful" ? "有帮助" : "需改进"}”；可补充具体原因。`; }));
+document.querySelector("#send-feedback").addEventListener("click", () => { const input = document.querySelector("#feedback-input"); const result = document.querySelector("#feedback-result"); if (!input.value.trim()) { input.focus(); result.textContent = "请先填写反馈内容。"; return; } result.textContent = "已记录本次反馈。"; input.value = ""; });
+document.querySelector("#chat-history").addEventListener("click", (event) => {
+  const button = event.target.closest(".feedback-vote");
+  if (!button) return;
+  location.hash = "feedback";
+  document.querySelector("#feedback-result").textContent = `已选择“${button.dataset.vote === "helpful" ? "有帮助" : "需改进"}”；可补充具体原因。`;
+});

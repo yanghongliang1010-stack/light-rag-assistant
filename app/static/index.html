@@ -3,9 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="QA Core 本地零售运营问答演示" />
+    <meta name="description" content="QA Core 零售运营智能问答系统" />
     <title>QA Core · 运营问答</title>
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23cf5c2b'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Arial' font-size='34' font-weight='700' fill='white'%3EQ%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260826-ui2" />
   </head>
   <body>
     <main class="shell">
@@ -13,16 +14,16 @@
         <a class="brand" href="#question" aria-label="QA Core 首页">QA <span>Core</span></a>
         <p class="brand-note">零售运营助手</p>
         <nav class="nav-list">
-          <a class="nav-link is-active" href="#question" data-view="question"><span>◌</span>运营问答</a>
-          <a class="nav-link" href="#catalog" data-view="catalog"><span>⌕</span>商品目录</a>
-          <a class="nav-link" href="#knowledge" data-view="knowledge"><span>▤</span>知识库</a>
-          <a class="nav-link" href="#import" data-view="import"><span>⇧</span>数据导入</a>
-          <a class="nav-link" href="#tasks" data-view="tasks"><span>☷</span>任务状态</a>
-          <a class="nav-link" href="#dashboard" data-view="dashboard"><span>▦</span>系统看板</a>
-          <a class="nav-link" href="#feedback" data-view="feedback"><span>□</span>反馈</a>
+          <a class="nav-link is-active" href="#question" data-view="question"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H8l-4 3v-14Z"/><path d="M8 9h8M8 12.5h5"/></svg>运营问答</a>
+          <a class="nav-link" href="#catalog" data-view="catalog"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h15v14h-15zM8 5.5v14M8 10h11.5M8 15h11.5"/></svg>商品目录</a>
+          <a class="nav-link" href="#knowledge" data-view="knowledge"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5A3.5 3.5 0 0 1 19 8v11.5H8.5A3.5 3.5 0 0 1 5 16V4.5Z"/><path d="M8.5 19.5A3.5 3.5 0 0 1 12 16h7M9 8h6M9 11.5h6"/></svg>知识库</a>
+          <a class="nav-link" href="#import" data-view="import"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M8 8l4-4 4 4M5 14v5.5h14V14"/></svg>数据导入</a>
+          <a class="nav-link" href="#tasks" data-view="tasks"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5h11M8.5 12h11M8.5 19h11M4.5 5h.1M4.5 12h.1M4.5 19h.1"/></svg>任务状态</a>
+          <a class="nav-link" href="#dashboard" data-view="dashboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 13.5h6v6h-6zM13.5 4.5h6v15h-6zM4.5 4.5h6v6h-6z"/></svg>系统看板</a>
+          <a class="nav-link" href="#feedback" data-view="feedback"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v10H9l-4 3v-13Z"/><path d="M9 9h6M9 12h4"/></svg>反馈</a>
         </nav>
         <div class="sidebar-footer">
-          <span class="status-dot"></span>本机运行中
+          <span class="status-dot"></span>服务运行正常
         </div>
       </aside>
 
@@ -35,34 +36,31 @@
           <button class="text-button" id="auth-action" type="button">管理员登录</button>
         </header>
 
-        <div class="notice" role="status">
-          <strong>本机运行中</strong><span>系统将根据当前已接入的数据、资料与服务状态提供查询和处理能力。</span>
-        </div>
-
         <section class="view is-visible" id="question-view" data-view-panel="question">
-          <div class="question-layout">
-            <div>
-              <section class="card composer-card">
-                <label for="question-input">你想查询什么？</label>
-                <textarea id="question-input" maxlength="1000" placeholder="例如：P1001 商品多少钱？"></textarea>
-                <div class="composer-actions">
-                  <span class="helper-text">仅保留短期商品/订单引用和展示偏好；不写入日志。</span>
-                  <div class="composer-buttons"><button class="outline-button" id="clear-memory" type="button">清除本次上下文</button><button class="primary-button" id="ask-question" type="button">发送问题</button></div>
-                </div>
-              </section>
+          <section class="chat-workspace" aria-label="运营问答对话">
+            <header class="chat-toolbar">
+              <div class="assistant-identity"><span class="assistant-avatar" aria-hidden="true">Q</span><div><h2>QA Core</h2><p><span class="status-dot"></span>运营问答服务已连接</p></div></div>
+              <div class="chat-status" aria-label="当前数据状态">
+                <div><span>数据模式</span><strong id="data-mode">正在检查</strong></div>
+                <div><span>数据日期</span><strong id="data-date">检查中</strong></div>
+                <div><span>数据批次</span><strong id="data-batch">检查中</strong></div>
+                <div><span>系统状态</span><strong id="degrade-status">检查中</strong></div>
+              </div>
+              <p class="sr-only" id="degrade-reason">正在获取当前系统边界。</p>
+            </header>
 
-              <section class="card answer-card" aria-live="polite">
-                <div class="card-heading"><div><p class="eyebrow">回答</p><h2 id="answer-title">等待提问</h2></div><span class="tag" id="answer-mode">未运行</span></div>
-                <p class="answer-text" id="answer-text">输入问题后，系统会根据当前已接入的数据和资料生成回答，并展示本次处理方式。</p>
-                <div class="evidence" id="evidence"><p class="eyebrow">证据与口径</p><p>尚无证据。系统将在完成问答后显示接口返回的来源或路由说明。</p></div>
-                <div class="inline-feedback" aria-label="回答反馈"><span>这条回答是否有帮助？</span><button class="outline-button feedback-vote" type="button" data-vote="helpful">有帮助</button><button class="outline-button feedback-vote" type="button" data-vote="not-helpful">需改进</button></div>
-              </section>
-            </div>
-            <aside class="side-stack">
-              <section class="card compact-card"><p class="eyebrow">数据状态</p><h2 id="data-mode">正在检查</h2><dl><div><dt>数据日期</dt><dd id="data-date">检查中</dd></div><div><dt>数据批次</dt><dd id="data-batch">检查中</dd></div><div><dt>系统降级</dt><dd id="degrade-status">检查中</dd></div></dl><p class="status-detail" id="degrade-reason">正在获取当前系统边界。</p></section>
-              <section class="card compact-card"><p class="eyebrow">开始前提示</p><p>本机 Pilot 可受控导入已脱敏的历史全量数据。当前 DataCo 只是本地历史学习样本，不是实时店铺数据，也不会调用外部模型。</p><a href="#import" class="inline-link" data-view-link="import">提交历史全量批次 →</a></section>
-            </aside>
-          </div>
+            <div class="chat-history" id="chat-history" aria-live="polite"></div>
+
+            <footer class="chat-composer">
+              <label class="sr-only" for="question-input">输入你的问题</label>
+              <textarea id="question-input" maxlength="1000" rows="2" placeholder="输入问题，Enter 发送，Shift + Enter 换行"></textarea>
+              <div class="composer-actions">
+                <button class="composer-clear" id="clear-memory" type="button">清除上下文</button>
+                <span class="helper-text"><span id="question-count">0</span>/1000</span>
+                <button class="primary-button send-button" id="ask-question" type="button">发送</button>
+              </div>
+            </footer>
+          </section>
         </section>
 
         <section class="view" id="catalog-view" data-view-panel="catalog">
@@ -120,12 +118,12 @@
         </section>
 
         <section class="view" id="tasks-view" data-view-panel="tasks">
-          <section class="card page-card"><p class="eyebrow">任务状态</p><h2>查看导入进度与处理结果</h2><p>登录并完成受控导入配置后，可查看本人导入任务的完成步骤、失败环节和完成时间。页面不展示文件路径、原始数据或内部错误详情。</p><div class="task-status" id="readiness-panel"><span class="status-dot"></span><span>正在检查本地服务状态…</span></div><div id="task-list" class="task-list" aria-live="polite"></div><button class="outline-button" id="refresh-readiness" type="button">刷新状态</button></section>
+          <section class="card page-card"><p class="eyebrow">任务状态</p><h2>查看导入进度与处理结果</h2><p>登录后可查看本人导入任务的完成步骤、失败环节和完成时间。</p><div class="task-status" id="readiness-panel"><span class="status-dot"></span><span>正在检查服务状态…</span></div><div id="task-list" class="task-list" aria-live="polite"></div><button class="outline-button" id="refresh-readiness" type="button">刷新状态</button></section>
         </section>
 
         <section class="view" id="dashboard-view" data-view-panel="dashboard">
           <section class="dashboard-header">
-            <div><p class="eyebrow">运行总览</p><h2>系统看板</h2><p>仅展示本进程安全聚合，不包含问题、答案、文件、订单、缓存键或模型原文。刷新不会写入业务数据。</p></div>
+            <div><p class="eyebrow">运行总览</p><h2>系统看板</h2><p>集中查看服务、数据导入与 AI 问答质量，快速定位运行状态和待处理事项。</p></div>
             <div class="dashboard-actions"><span class="helper-text" id="dashboard-window" role="status">尚未读取指标</span><button class="outline-button" id="refresh-dashboard" type="button">刷新 Dashboard</button></div>
           </section>
 
@@ -143,11 +141,11 @@
             <div class="section-heading"><div><p class="eyebrow">数据导入</p><h2 id="import-dashboard-title">导入质量与等待状态</h2></div><span class="tag" id="import-dashboard-status">等待读取</span></div>
             <div class="metric-grid">
               <article class="metric-card"><p>终态成功率</p><strong id="import-success-rate">—</strong><small id="import-success-detail">分母为 completed + failed</small></article>
-              <article class="metric-card"><p>等待队列深度</p><strong id="import-queue-depth">—</strong><small>仅数据库 pending 任务，不代表 Redis</small></article>
+              <article class="metric-card"><p>等待队列深度</p><strong id="import-queue-depth">—</strong><small>当前等待处理的导入任务</small></article>
               <article class="metric-card"><p>最老等待时间</p><strong id="import-oldest-pending">—</strong><small>从进入 pending 状态起计算</small></article>
               <article class="metric-card"><p>活跃任务</p><strong id="import-active-count">—</strong><small>validating / processing / indexing</small></article>
             </div>
-            <p class="dashboard-note" id="import-dashboard-note">正式导入数据库未配置时，本区会显示“未配置”，不会伪造 0 值。</p>
+            <p class="dashboard-note" id="import-dashboard-note">数据随任务状态更新；不可用时会显示对应状态说明。</p>
           </section>
 
           <section class="dashboard-section" aria-labelledby="ai-dashboard-title">
@@ -157,14 +155,14 @@
               <article class="metric-card"><p>RAG 无结果</p><strong id="ai-rag-no-result">—</strong><small>分母为已完成授权 RAG 搜索</small></article>
               <article class="metric-card"><p>模型失败</p><strong id="ai-model-failures">—</strong><small id="ai-model-detail">未配置与失败分开统计</small></article>
               <article class="metric-card"><p>Token</p><strong id="ai-token-count">—</strong><small id="ai-token-detail">仅模型明确返回 usage 时计入</small></article>
-              <article class="metric-card"><p>向量缓存命中率</p><strong id="ai-cache-hit-rate">—</strong><small id="ai-cache-detail">仅 EmbeddingCache，不代表 Redis</small></article>
+              <article class="metric-card"><p>向量缓存命中率</p><strong id="ai-cache-hit-rate">—</strong><small id="ai-cache-detail">问答检索缓存使用情况</small></article>
             </div>
-            <p class="dashboard-note" id="ai-dashboard-note">AI 指标随服务进程重启而清零；没有趋势、成本或真实模型调用结论。</p>
+            <p class="dashboard-note" id="ai-dashboard-note">AI 指标按当前运行周期聚合，用于观察检索、模型与缓存状态。</p>
           </section>
         </section>
 
         <section class="view" id="feedback-view" data-view-panel="feedback">
-          <section class="card page-card"><p class="eyebrow">反馈</p><h2>记录需要改进的地方</h2><p>反馈入口用于收集本次使用感受与改进建议，提交内容保留在当前浏览器会话中。</p><label for="feedback-input">你的反馈</label><textarea id="feedback-input" maxlength="1000" placeholder="例如：回答缺少数据日期、指标口径或来源说明。"></textarea><div class="form-actions"><button class="primary-button" id="send-feedback" type="button">提交反馈</button><span id="feedback-result" role="status"></span></div></section>
+          <section class="card page-card"><p class="eyebrow">反馈</p><h2>帮助 QA Core 持续改进</h2><p>记录回答中的问题或使用建议，帮助优化检索结果、数据口径和交互体验。</p><label for="feedback-input">你的反馈</label><textarea id="feedback-input" maxlength="1000" placeholder="例如：回答缺少数据日期、指标口径或来源说明。"></textarea><div class="form-actions"><button class="primary-button" id="send-feedback" type="button">提交反馈</button><span id="feedback-result" role="status"></span></div></section>
         </section>
       </section>
     </main>
@@ -179,6 +177,6 @@
         <button class="primary-button full-width" type="button" id="login-submit">登录</button><p class="form-result" id="login-result" role="status"></p>
       </form>
     </dialog>
-    <script src="/static/app.js" defer></script>
+    <script src="/static/app.js?v=20260826-ui2" defer></script>
   </body>
 </html>

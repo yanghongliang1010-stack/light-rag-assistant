@@ -538,8 +538,8 @@ def list_import_tasks(
 
 @app.get("/", include_in_schema=False)
 def web_home() -> FileResponse:
-    """提供不包含真实数据的最小 Web 壳；业务权限由后续任务接入。"""
-    return FileResponse(STATIC_DIR / "index.html")
+    """提供同源 Web 入口；业务权限由认证与接口策略控制。"""
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/health", response_model=HealthResponse, summary="健康检查（兼容入口）")
