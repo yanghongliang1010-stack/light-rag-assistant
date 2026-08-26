@@ -44,6 +44,7 @@ class ApiTests(unittest.TestCase):
         self.assertIn("/api/v1/health", paths)
         self.assertIn("/api/v1/health/live", paths)
         self.assertIn("/api/v1/health/ready", paths)
+        self.assertIn("/ready", paths)
         self.assertIn("/api/v1/chat", paths)
         self.assertIn("/api/v1/knowledge-bases", paths)
 
@@ -212,6 +213,7 @@ class ApiTests(unittest.TestCase):
     def test_legacy_routes_are_kept(self) -> None:
         paths = {route.path for route in app.routes}
         self.assertIn("/health", paths)
+        self.assertIn("/ready", paths)
         self.assertIn("/chat", paths)
         self.assertIn("/documents", paths)
 

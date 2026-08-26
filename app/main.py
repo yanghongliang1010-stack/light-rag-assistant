@@ -175,7 +175,7 @@ def _elapsed_ms(started_at: float) -> int:
 
 def _api_endpoint_group(route_template: str) -> str:
     """以代码固定组别聚合 API 指标，不能把 URL 参数作为标签。"""
-    if route_template.startswith("/api/v1/health") or route_template == "/health":
+    if route_template.startswith("/api/v1/health") or route_template in {"/health", "/ready"}:
         return "health"
     if route_template.startswith("/api/v1/auth"):
         return "auth"
@@ -194,7 +194,7 @@ def _api_endpoint_group(route_template: str) -> str:
 
 def _is_api_metric_request(path: str) -> bool:
     """只统计 API 及其兼容入口，不把页面和静态资源计入 API 指标。"""
-    return path.startswith("/api/") or path in {"/health", "/chat", "/documents"}
+    return path.startswith("/api/") or path in {"/health", "/ready", "/chat", "/documents"}
 
 
 def _requires_authenticated_user(request: Request) -> bool:
@@ -563,6 +563,7 @@ def health_live() -> LivenessResponse:
     return liveness()
 
 
+@app.get("/ready", response_model=ReadinessResponse, summary="依赖就绪检查（兼容入口）")
 @app.get("/api/v1/health/ready", response_model=ReadinessResponse, summary="当前范围依赖就绪检查")
 def health_ready() -> ReadinessResponse:
     return readiness()

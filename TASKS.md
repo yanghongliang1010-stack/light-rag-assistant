@@ -420,3 +420,24 @@
 
 - 当前检查为 14 项通过、0 项风险、0 项失败。
 - 项目专用 Pi 0.84.3 已完成版本、离线 RPC、无会话启动和正常退出验证；Phase 0 已关闭，尚未进入 Phase 1。
+
+---
+
+## Pi Agent 融合专项：Phase 1/Phase 2 基线映射
+
+### 目标
+
+复用已有 QA Core 项目骨架和 FastAPI 基础 API，补齐专项规范要求的兼容健康入口；不提前接入 LLM Provider、Pi RPC、Extension 或业务工具。
+
+### 任务
+
+- [x] 核对现有目录、FastAPI 应用、`AgentRuntimeAdapter`、配置、测试与文档边界。
+- [x] 核对`GET /health`、`POST /api/v1/chat`和版本化健康接口的现有合同。
+- [x] 新增`GET /ready`兼容入口，复用既有就绪检查与安全响应模型。
+- [x] 为新入口补充路由回归，并完成公开合成自动测试与本机 TCP 验证。
+- [x] 输出 Phase 1/2 映射报告并在此阶段停止。
+
+### 当前门禁
+
+- 项目骨架、FastAPI 和三项基础接口已在当前分支的公开合成配置下验证。
+- Pi Provider、Pi RPC Gateway、Extension、Tool Registry 和业务工具仍属于后续阶段。

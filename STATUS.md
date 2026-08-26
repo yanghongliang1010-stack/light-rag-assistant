@@ -10,6 +10,8 @@
 
 Pi Agent 融合专项 Phase 0 已完成（2026-08-27）：项目专用`pi-runtime`精确锁定`@earendil-works/pi-coding-agent@0.84.3`，Node 24.19.0 满足 Pi 的 Node >=22.19.0 要求。`pi --version`、离线 RPC `get_state`、无会话/无内置工具启动和正常退出均已实际通过；npm 审计为 0 个漏洞。重新执行`scripts/preflight.sh`得到 14 项通过、0 项风险、0 项失败。当前仅证明本机 Pi CLI 与最小 RPC 可运行，尚未接入 QA Core 业务运行时、调用模型或加载 Extension；下一步按规范进入 Phase 1/Phase 2 基线映射。
 
+Pi Agent 融合专项 Phase 1/Phase 2 已完成（2026-08-27）：复核并复用现有 FastAPI 项目骨架、`AgentRuntimeAdapter`、环境合同、版本化健康检查与`POST /api/v1/chat`。新增`GET /ready`兼容入口，复用既有就绪检查并纳入 API 指标分组；`/health`、`/ready`、`/api/v1/health/live`、`/api/v1/health/ready`和`/api/v1/chat`均在临时本机回环服务上实际返回 200，服务随后正常停止。`QA_CORE_TESTING=true .venv/bin/python -m unittest tests.test_api tests.test_agent_runtime -q`的 29 项测试、Ruff 静态检查与格式检查通过。验证只使用公开合成配置；尚未接入 LLM Provider、Pi RPC Gateway、Extension、Tool Registry 或业务工具，专项规范要求在此阶段停止。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。
