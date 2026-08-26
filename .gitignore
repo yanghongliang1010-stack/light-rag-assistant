@@ -1,4 +1,7 @@
 .venv/
+node_modules/
+.pi/
+npm-debug.log*
 .env
 .env.*
 !.env.example

@@ -397,3 +397,26 @@
 - 每项问答都能展示对应数据或知识库版本与来源。
 - 规则类问题与经营数字分别走受控文档检索和确定性计算。
 - 模型组织失败时仍能返回已验证证据，不影响数据与知识版本。
+
+---
+
+## Pi Agent 融合专项：Phase 0 环境检查
+
+### 目标
+
+按照`PI_AGENT_PROJECT.md`完成只读环境审计，在 Pi 环境没有通过前不进入后续融合开发。
+
+### 任务
+
+- [x] 阅读专项规范并检查当前代码目录与 Git 分支。
+- [x] 复核并扩展安全`.gitignore`，隔离 Node 依赖、Pi 本地状态和 npm 调试日志。
+- [x] 创建只读`scripts/preflight.sh`。
+- [x] 检查 CPU、macOS、内存、磁盘、Python、Node、npm、Git、Homebrew、PostgreSQL、Redis 和 Pi。
+- [x] 创建`docs/environment-report.md`、当前版本矩阵和 Phase 1 执行方案。
+- [ ] 安装或定位经确认的 Pi 版本，执行`pi --version`和最小离线测试。
+- [ ] 重新运行 Preflight，达到零失败后关闭 Phase 0。
+
+### 当前门禁
+
+- 当前检查为 13 项通过、0 项风险、1 项失败。
+- 唯一失败项为 Pi CLI 未安装；本阶段已按规范停止，没有自动安装或进入 Phase 1。
