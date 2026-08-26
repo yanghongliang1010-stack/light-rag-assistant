@@ -54,6 +54,7 @@
 ## 6. 实施顺序
 
 - 以根目录 `TASKS.md` 为唯一阶段清单。
+- 在 `codex/pi-agent-runtime-fusion` 融合分支中，Pi Agent 的模块拆分、运行时接入、Extension、工具、测试与部署顺序以根目录 `PI_AGENT_PROJECT.md` 为专项实施规范；现有数据安全、权限、证据门禁与破坏性操作规则继续生效。
 - 每次只执行下一个未完成阶段或用户明确指定的阶段，不提前扩展后续功能。
 - 开始前读取 `PROJECT_RULES.md`、`TASKS.md` 和 `STATUS.md`。
 - 阶段门禁没有满足时，不把阶段标为完成。

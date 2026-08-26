@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/yanghongliang1010-stack/nes-ai-qa-core/actions/workflows/ci.yml/badge.svg)](https://github.com/yanghongliang1010-stack/nes-ai-qa-core/actions/workflows/ci.yml)
 
+Pi Agent 融合分支的完整专项实施规范见 [`PI_AGENT_PROJECT.md`](PI_AGENT_PROJECT.md)，融合现状、冲突项与改进顺序见 [`docs/project/PI_AGENT_FUSION_ASSESSMENT.md`](docs/project/PI_AGENT_FUSION_ASSESSMENT.md)。
+
 一个可在低配置 Mac 上运行的电商智能问答演示：用 FastAPI 提供接口，将问题路由到知识库、商品、订单、文档或人工确认流程，并以 `session_id` 隔离会话状态。
 
 > **来源说明：** 本仓库是 2026 年根据 NES-AI 前置问答阶段的能力边界重新整理的独立开源演示版。它不是 2025 年的原始生产代码仓库，也不以 Git 提交时间证明 2025 年项目历史。仓库只证明当前公开代码可运行、可测试的能力。
