@@ -195,11 +195,18 @@ else
   fail '未找到 npm。'
 fi
 
-pi_path="$(find_executable pi /usr/local/bin/pi /opt/homebrew/bin/pi || true)"
+pi_path="$(find_executable pi \
+  "$PROJECT_ROOT/pi-runtime/node_modules/.bin/pi" \
+  /usr/local/bin/pi \
+  /opt/homebrew/bin/pi || true)"
 if [ -n "$pi_path" ]; then
   pi_version="$(PI_OFFLINE=1 "$pi_path" --version 2>&1 | head -n 1 || true)"
   if [ -n "$pi_version" ]; then
-    pass "Pi：$pi_version（$pi_path）"
+    if [ "$pi_path" = "$PROJECT_ROOT/pi-runtime/node_modules/.bin/pi" ]; then
+      pass "Pi：$pi_version（项目本地 pi-runtime）"
+    else
+      pass "Pi：$pi_version（$pi_path）"
+    fi
   else
     fail "Pi 可执行文件存在，但无法取得版本（$pi_path）。"
   fi

@@ -1,0 +1,17 @@
+{
+  "name": "qa-core-pi-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pinned Pi runtime dependency for the QA Core integration branch.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "pi:version": "pi --version",
+    "pi:rpc:smoke": "node scripts/rpc-smoke.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.84.3"
+  }
+}

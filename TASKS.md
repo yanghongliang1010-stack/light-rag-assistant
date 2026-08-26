@@ -413,10 +413,10 @@
 - [x] 创建只读`scripts/preflight.sh`。
 - [x] 检查 CPU、macOS、内存、磁盘、Python、Node、npm、Git、Homebrew、PostgreSQL、Redis 和 Pi。
 - [x] 创建`docs/environment-report.md`、当前版本矩阵和 Phase 1 执行方案。
-- [ ] 安装或定位经确认的 Pi 版本，执行`pi --version`和最小离线测试。
-- [ ] 重新运行 Preflight，达到零失败后关闭 Phase 0。
+- [x] 安装或定位经确认的 Pi 版本，执行`pi --version`和最小离线测试。
+- [x] 重新运行 Preflight，达到零失败后关闭 Phase 0。
 
 ### 当前门禁
 
-- 当前检查为 13 项通过、0 项风险、1 项失败。
-- 唯一失败项为 Pi CLI 未安装；本阶段已按规范停止，没有自动安装或进入 Phase 1。
+- 当前检查为 14 项通过、0 项风险、0 项失败。
+- 项目专用 Pi 0.84.3 已完成版本、离线 RPC、无会话启动和正常退出验证；Phase 0 已关闭，尚未进入 Phase 1。
