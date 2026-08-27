@@ -98,7 +98,7 @@ class MixedAnalysisServiceTests(unittest.TestCase):
 
         with (
             mock.patch(
-                "app.mixed_analysis.get_mixed_model_settings",
+                "app.llm_provider.get_mixed_model_settings",
                 return_value={
                     "LLM_BASE_URL": "http://127.0.0.1:11434/v1/chat/completions",
                     "LLM_API_KEY": "",
@@ -106,7 +106,7 @@ class MixedAnalysisServiceTests(unittest.TestCase):
                     "MODEL_RUNTIME_MODE": "LOCAL_MODEL_APPROVED",
                 },
             ),
-            mock.patch("app.mixed_analysis._post_json", side_effect=fake_post),
+            mock.patch("app.llm_provider._post_json", side_effect=fake_post),
         ):
             answer = ConfiguredMixedEvidenceComposer().compose("比较销售额并参考 SOP", bundle)
 
@@ -151,8 +151,7 @@ class MixedAnalysisServiceTests(unittest.TestCase):
         bundle = service.prepare("比较 2026-01-14 与 2026-01-15 的销售额并参考运营 SOP")
 
         with mock.patch(
-            "app.mixed_analysis.get_mixed_model_settings",
-            side_effect=RuntimeError("missing"),
+            "app.llm_provider.get_mixed_model_settings", side_effect=RuntimeError("missing")
         ):
             with self.assertRaisesRegex(MixedModelError, "MODEL_NOT_CONFIGURED"):
                 ConfiguredMixedEvidenceComposer().compose("问题", bundle)
@@ -166,7 +165,7 @@ class MixedAnalysisServiceTests(unittest.TestCase):
 
         with (
             mock.patch(
-                "app.mixed_analysis.get_mixed_model_settings",
+                "app.llm_provider.get_mixed_model_settings",
                 return_value={
                     "LLM_BASE_URL": "https://external-model.example.test/v1/chat/completions",
                     "LLM_API_KEY": "public-synthetic-key",
@@ -175,7 +174,7 @@ class MixedAnalysisServiceTests(unittest.TestCase):
                 },
             ),
             mock.patch(
-                "app.mixed_analysis._post_json",
+                "app.llm_provider._post_json",
                 side_effect=RuntimeError("synthetic external transport failure"),
             ) as post_json,
         ):

@@ -441,3 +441,26 @@
 
 - 项目骨架、FastAPI 和三项基础接口已在当前分支的公开合成配置下验证。
 - Pi Provider、Pi RPC Gateway、Extension、Tool Registry 和业务工具仍属于后续阶段。
+
+---
+
+## Pi Agent 融合专项：Phase 3/Phase 4 Provider 与运行时边界
+
+### 目标
+
+建立可替换的模型 Provider 合同，并确认 Agent Runtime Adapter 保持 QA Core 业务边界和失败语义。
+
+### 任务
+
+- [x] 将混合分析的模型调用提炼为独立`LLMProvider`合同。
+- [x] 提供兼容 API Provider 与无网络 Mock Provider。
+- [x] 保留既有本地/外部模型配置门禁、超时、有限重试与降级语义。
+- [x] 复核`AgentRuntimeAdapter`的默认运行时、Pi 网关缺失和传输失败行为。
+- [x] 完成 Provider、混合分析、运行时的公开合成回归与回环 HTTP 协议验证。
+- [x] 输出 Phase 3/4 映射与 Provider 合同，并在接入 Pi RPC 前停止。
+
+### 当前门禁
+
+- 默认`qa_core`运行时与现有 FastAPI 问答合同保持不变。
+- Provider 仅接收固定模型请求，不拥有路由、数据库、检索、工具或写入权限。
+- Pi RPC Gateway、Extension、Tool Registry 和业务工具属于下一阶段。

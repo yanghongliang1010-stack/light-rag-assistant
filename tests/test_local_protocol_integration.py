@@ -24,9 +24,9 @@ from sqlalchemy import create_engine, select
 
 from app.auth_bootstrap import AUTH_FOUNDATION_REVISION, app_user, metadata
 from app.bailian import BailianClient
-from app.chat import _post_json as model_post_json
 from app.import_models import data_version, import_batch, import_file, import_task
 from app.ingestion_worker import IngestionWorker
+from app.llm_provider import CompatibleAPIProvider, LLMProviderRequest
 from app.settings import BailianRagSettings
 
 SYNTHETIC_USER_ID = "00000000-0000-4000-8000-000000000001"
@@ -118,8 +118,8 @@ class LocalProtocolIntegrationTests(unittest.TestCase):
             self.assertEqual(task_state, "completed")
             self.assertEqual(published, "published")
 
-    def test_rag_and_model_adapters_exchange_json_with_a_loopback_server(self) -> None:
-        """验证两个适配器实际走 HTTP、认证头和 JSON 协议，不连接第三方。"""
+    def test_rag_and_llm_provider_exchange_json_with_a_loopback_server(self) -> None:
+        """验证受控适配器实际走 HTTP、认证头和 JSON 协议，不连接第三方。"""
         with _loopback_adapter_server() as base_url:
             rag_client = BailianClient(
                 BailianRagSettings(
@@ -132,16 +132,25 @@ class LocalProtocolIntegrationTests(unittest.TestCase):
             )
             vectors = rag_client.embed_texts(["公开合成资料", "公开合成问题"])
             ranked = rag_client.rerank("公开合成问题", ["公开合成资料"], top_n=1)
-            model = model_post_json(
-                f"{base_url}/chat/completions",
-                "loopback-model-token",
-                {"model": "local-test", "messages": [{"role": "user", "content": "公开合成"}]},
-                timeout_seconds=2,
+            model = CompatibleAPIProvider(
+                {
+                    "LLM_BASE_URL": f"{base_url}/chat/completions",
+                    "LLM_API_KEY": "loopback-model-token",
+                    "LLM_MODEL": "local-test",
+                    "MODEL_RUNTIME_MODE": "LOCAL_MODEL_APPROVED",
+                    "LLM_TIMEOUT_SECONDS": 2.0,
+                    "LLM_MAX_RETRIES": 0,
+                }
+            ).chat(
+                LLMProviderRequest(
+                    system_instruction="公开合成系统规则",
+                    user_message="公开合成问题",
+                )
             )
 
         self.assertEqual(vectors, [[0.0, 1.0], [1.0, 1.0]])
         self.assertEqual(ranked, [(0, 0.99)])
-        self.assertEqual(model["choices"][0]["message"]["content"], "受控本机模型响应")
+        self.assertEqual(model.text, "受控本机模型响应")
         received = _LoopbackAdapterHandler.received
         self.assertEqual(
             [item[0] for item in received], ["/embeddings", "/reranks", "/chat/completions"]

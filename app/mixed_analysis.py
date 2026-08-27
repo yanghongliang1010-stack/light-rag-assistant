@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Protocol
+from typing import Protocol
 
 from app.authorized_rag import AuthorizedRagError, AuthorizedRagResult, AuthorizedRagService
-from app.chat import _post_json
+from app.llm_provider import (
+    LLMProviderConfigurationError,
+    LLMProviderRequest,
+    LLMProviderUnavailable,
+    configured_llm_provider,
+)
 from app.prompt_contracts import MIXED_ORGANIZER_V1, build_mixed_organizer_context
-from app.settings import get_mixed_model_settings
 from app.structured_metrics import (
     ControlledMetricQueryService,
     MetricQueryResult,
@@ -54,38 +58,30 @@ class ConfiguredMixedEvidenceComposer:
 
     def compose(self, question: str, bundle: MixedEvidenceBundle) -> MixedModelAnswer:
         try:
-            settings = get_mixed_model_settings()
-        except RuntimeError as error:
-            raise MixedModelError(f"MODEL_NOT_CONFIGURED:{error}") from error
-        body = {
-            "model": settings["LLM_MODEL"],
-            "temperature": 0,
-            "messages": [
-                {"role": "system", "content": _system_instruction()},
-                {"role": "user", "content": _build_evidence_message(question, bundle)},
-            ],
-        }
+            provider = configured_llm_provider()
+        except LLMProviderConfigurationError as error:
+            raise MixedModelError("MODEL_NOT_CONFIGURED") from error
         try:
-            response = _post_json(
-                str(settings["LLM_BASE_URL"]),
-                str(settings["LLM_API_KEY"]),
-                body,
-                timeout_seconds=_model_timeout_seconds(settings),
-                max_retries=_model_max_retries(settings),
+            response = provider.chat(
+                LLMProviderRequest(
+                    system_instruction=_system_instruction(),
+                    user_message=_build_evidence_message(question, bundle),
+                )
             )
-            text = response["choices"][0]["message"]["content"].strip()
-        except (KeyError, IndexError, AttributeError, RuntimeError) as error:
-            raise _model_unavailable_error(settings, "无法取得模型组织结果。") from error
-        if not text:
-            raise _model_unavailable_error(settings, "模型返回为空。")
-        prompt_tokens, completion_tokens = _usage_tokens(response)
+        except LLMProviderUnavailable as error:
+            prefix = (
+                "EXTERNAL_MODEL_UNAVAILABLE"
+                if error.runtime_mode == "EXTERNAL_MODEL_APPROVED"
+                else "LOCAL_MODEL_UNAVAILABLE"
+            )
+            raise MixedModelError(f"{prefix}:{error}") from error
         return MixedModelAnswer(
-            text=text,
-            model_runtime_mode=settings["MODEL_RUNTIME_MODE"],
-            model_runtime_ref=settings["LLM_MODEL"],
+            text=response.text,
+            model_runtime_mode=response.runtime_mode,
+            model_runtime_ref=response.runtime_ref,
             prompt_contract_version=self.prompt_contract.version,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
+            prompt_tokens=response.prompt_tokens,
+            completion_tokens=response.completion_tokens,
         )
 
 
@@ -135,42 +131,6 @@ def render_external_model_fallback(bundle: MixedEvidenceBundle) -> str:
         + "\n【授权文档证据（本地检索）】\n"
         + bundle.rag_result.text
     )
-
-
-def _model_unavailable_error(
-    settings: Mapping[str, str | float | int], detail: str
-) -> MixedModelError:
-    """不泄漏提供商细节，并区分外部云端与已批准本地模型的失败。"""
-    prefix = (
-        "EXTERNAL_MODEL_UNAVAILABLE"
-        if settings["MODEL_RUNTIME_MODE"] == "EXTERNAL_MODEL_APPROVED"
-        else "LOCAL_MODEL_UNAVAILABLE"
-    )
-    return MixedModelError(f"{prefix}:{detail}")
-
-
-def _model_timeout_seconds(settings: Mapping[str, str | float | int]) -> float:
-    return float(settings.get("LLM_TIMEOUT_SECONDS", 30.0))
-
-
-def _model_max_retries(settings: Mapping[str, str | float | int]) -> int:
-    return int(settings.get("LLM_MAX_RETRIES", 1))
-
-
-def _usage_tokens(response: dict[str, object]) -> tuple[int | None, int | None]:
-    """只接受模型响应明确提供的标准 Token 数，不做估算或保存响应正文。"""
-    usage = response.get("usage")
-    if not isinstance(usage, dict):
-        return None, None
-    prompt_tokens = usage.get("prompt_tokens")
-    completion_tokens = usage.get("completion_tokens")
-    if not _is_nonnegative_int(prompt_tokens) or not _is_nonnegative_int(completion_tokens):
-        return None, None
-    return prompt_tokens, completion_tokens
-
-
-def _is_nonnegative_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _system_instruction() -> str:
