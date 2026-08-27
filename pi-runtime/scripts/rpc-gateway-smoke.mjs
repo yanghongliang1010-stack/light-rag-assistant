@@ -39,6 +39,12 @@ const result = await new Promise((resolveResult, rejectResult) => {
       ) {
         throw new Error("PI_RPC_GATEWAY_SMOKE_INVALID");
       }
+      const hasModelDescriptor =
+        typeof response.data?.modelProvider === "string" &&
+        typeof response.data?.modelId === "string";
+      if (response.data?.modelConfigured !== hasModelDescriptor) {
+        throw new Error("PI_RPC_GATEWAY_SMOKE_INVALID");
+      }
       resolveResult(response.data);
     } catch (error) {
       rejectResult(error);

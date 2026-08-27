@@ -57,13 +57,16 @@ try {
 
   const state = await getState(child, request.id);
   const extensionLoaded = await getExtensionState(child, request.id);
+  const model = modelDescriptor(state.model);
   writeResponse({
     id: request.id,
     type: "response",
     command: "get_state",
     success: true,
     data: {
-      modelConfigured: state.model != null,
+      modelConfigured: model != null,
+      modelProvider: model?.provider ?? null,
+      modelId: model?.id ?? null,
       noBuiltinTools: true,
       noSession: state.sessionFile == null,
       offline: true,
@@ -198,6 +201,23 @@ function getExtensionState(pi, requestId) {
     });
     pi.stdin.write(`${JSON.stringify({ id: commandId, type: "get_commands" })}\n`);
   });
+}
+
+function modelDescriptor(model) {
+  if (!model || typeof model !== "object") return null;
+  const provider = typeof model.provider === "string" ? model.provider.trim() : "";
+  const id = typeof model.id === "string" ? model.id.trim() : "";
+  if (
+    !provider ||
+    !id ||
+    provider === "unknown" ||
+    id === "unknown" ||
+    provider.length > 128 ||
+    id.length > 256
+  ) {
+    return null;
+  }
+  return { provider, id };
 }
 
 function writeResponse(response) {

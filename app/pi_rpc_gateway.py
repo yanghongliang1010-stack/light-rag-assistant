@@ -25,6 +25,8 @@ class PiRpcGatewayError(RuntimeError):
 @dataclass(frozen=True)
 class PiRuntimeState:
     model_configured: bool
+    model_provider: str | None
+    model_id: str | None
     no_builtin_tools: bool
     no_session: bool
     offline: bool
@@ -73,6 +75,21 @@ class PiRpcGateway:
         if completed.returncode != 0:
             raise PiRpcGatewayError("PI_RPC_SIDECAR_UNAVAILABLE")
         return _parse_state_response(completed.stdout, request_id)
+
+    def model_preflight(self) -> PiRuntimeState:
+        """核验已配置模型的公开标识；不发送 Prompt 或调用模型。"""
+        state = self.get_state()
+        if not (
+            state.model_configured
+            and state.model_provider
+            and state.model_id
+            and state.no_builtin_tools
+            and state.no_session
+            and state.offline
+            and state.extension_loaded
+        ):
+            raise PiRpcGatewayError("PI_MODEL_PREFLIGHT_NOT_READY")
+        return state
 
     def close(self) -> None:
         """释放为 Pi 创建的单次进程内 Unix Socket 工具桥接。"""
@@ -189,8 +206,18 @@ def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:
     values = ("modelConfigured", "noBuiltinTools", "noSession", "offline", "extensionLoaded")
     if any(not isinstance(data.get(key), bool) for key in values):
         raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    provider = data.get("modelProvider")
+    model_id = data.get("modelId")
+    if provider is not None and not isinstance(provider, str):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    if model_id is not None and not isinstance(model_id, str):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    if data["modelConfigured"] != bool(provider and model_id):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
     return PiRuntimeState(
         model_configured=data["modelConfigured"],
+        model_provider=provider,
+        model_id=model_id,
         no_builtin_tools=data["noBuiltinTools"],
         no_session=data["noSession"],
         offline=data["offline"],

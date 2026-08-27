@@ -26,6 +26,8 @@ Pi Agent 融合专项 Phase 9 已完成（2026-08-27）：新增`PiTurnTrace`，
 
 Pi Agent 融合专项 Phase 10 已完成（2026-08-27）：新增固定`/qa-core-tool-probe`命令和专用 Node sidecar；实际 Pi 进程在无会话、无内置工具、离线运行边界下明确加载 QA Core Extension，调用`get_product(P1001)`后经 Unix Socket Tool Bridge 和`ToolRegistry`返回 Python。`tests.test_pi_tool_probe`确认结果只包含受控商品字段，不含描述；调用没有发送业务问题、没有调用模型，也没有开放自由工具、文件、Shell、网络或写操作。此项为公开合成的本机运行验证，不代表 Pi 聊天、模型回答、浏览器问答或真实数据运行已开启。详见`docs/project/PI_PHASE10_TOOL_PROBE.md`。
 
+Pi Agent 融合专项 Phase 11 预检已开始（2026-08-27）：Pi RPC `get_state`现仅向 Python 输出 Provider、模型 ID 与既有运行时边界，拒绝输出密钥、认证头、基础地址或完整模型对象；一致性回归覆盖无模型、完整模型、边界放宽和矛盾响应。实际本机状态只返回`unknown/unknown`，因此被视为未选择可用模型，未发送 Prompt、业务问题、工具结果或模型请求。默认`qa_core`运行时保持不变；本机 Provider 与精确模型 ID 选定后，才进入公开合成单轮模型调用验证。详见`docs/project/PI_PHASE11_MODEL_PREFLIGHT.md`。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。
