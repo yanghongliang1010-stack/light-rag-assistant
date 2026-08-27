@@ -487,3 +487,27 @@
 - 默认`qa_core`运行时保持原有问答行为，不启动 Pi。
 - `pi`运行时已具备受控进程级 transport，但尚不能承接业务聊天。
 - 下一阶段是 Phase 6 Tool Registry；随后才考虑最小 Extension。
+
+---
+
+## Pi Agent 融合专项：Phase 6 只读 Tool Registry
+
+### 目标
+
+集中定义 Pi 后续可调用的 QA Core 只读工具，保持业务工具参数、权限、结果和日志边界可审计。
+
+### 任务
+
+- [x] 建立集中`ToolRegistry`，负责注册、获取、权限、校验、执行与安全日志。
+- [x] 固定`query_metric`、`search_authorized_knowledge`、`get_product`和`get_order_snapshot`四项只读工具。
+- [x] 用 Pydantic 白名单拒绝额外参数、SQL、路径和未定义字段。
+- [x] 统一`ToolResult`与稳定错误码，不回传内部异常。
+- [x] 记录低基数工具名、结果和错误码，不记录问题、参数或结果内容。
+- [x] 使用公开合成测试覆盖正常、参数、权限、未知工具和数据字段边界。
+- [x] 输出工具合同，并在 Pi Extension 接入前停止。
+
+### 当前门禁
+
+- Tool Registry 仅注册四项只读业务能力，未注册写操作。
+- Registry 尚未挂载到 Pi 进程，默认 QA Core 问答保持不变。
+- 下一阶段是 Phase 7 最小 Pi Extension。

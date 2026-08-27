@@ -16,6 +16,8 @@ Pi Agent 融合专项 Phase 3/Phase 4 已完成（2026-08-27）：新增独立`L
 
 Pi Agent 融合专项 Phase 5 已完成（2026-08-27）：新增`PiRpcGateway`与项目级 Node JSONL sidecar，Python 以单次受控`get_state`实际启动固定 Pi 0.84.3；sidecar 使用临时配置目录、离线模式，禁用会话、内置工具、Extension、Skill、Prompt Template 与项目上下文发现，并限制请求/响应大小和 10 秒超时。实际 Python 到 Node 到 Pi 验证返回`no_builtin_tools=true`、`no_session=true`、`offline=true`；`tests.test_pi_rpc_gateway`、`tests.test_agent_runtime`与`tests.test_api`共 34 项通过，Ruff、Node 语法检查和差异检查通过。显式`pi`运行时已连接该 Gateway，但聊天仍在完成探测后以稳定错误结束，不向 Pi 发送业务问题；默认`qa_core`运行时保持不变。下一阶段为 Phase 6 Tool Registry。
 
+Pi Agent 融合专项 Phase 6 已完成（2026-08-27）：新增集中`ToolRegistry`和统一`ToolResult`，将`query_metric`、`search_authorized_knowledge`、`get_product`和`get_order_snapshot`固定为四项负责人只读工具。输入均使用 Pydantic 白名单并拒绝额外参数；结果只返回限定字段与稳定错误码，工具日志只记录工具名、成功/失败和错误码。`tests.test_tool_registry`与既有工具、运行时和 API 回归共 37 项通过，Ruff 与差异检查通过。Registry 尚未加载到 Pi 进程，未创建 Extension、未发送 Prompt 或执行写操作；默认 QA Core 问答保持不变。下一阶段为 Phase 7 最小 Pi Extension。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。

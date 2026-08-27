@@ -48,6 +48,7 @@ SAFE_METADATA_FIELDS = frozenset(
         "environment",
         "task_id",
         "task_state",
+        "tool_name",
     }
 )
 _correlation_id: ContextVar[str | None] = ContextVar("qa_core_correlation_id", default=None)

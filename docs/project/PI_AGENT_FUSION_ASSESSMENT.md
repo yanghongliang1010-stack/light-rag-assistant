@@ -48,7 +48,7 @@ Pi --mode rpc --no-session --no-builtin-tools
 | Agent Runtime Adapter | 本分支新增`app/agent_runtime.py` | 立即采用 |
 | 规则优先 Router | `app/routing.py` | 原样保留，不能交给模型改写 |
 | Knowledge / Database / Mixed 路由 | 授权 RAG、受控指标、混合分析 | 原样复用 |
-| Tool Registry | `app/tools.py`及业务服务 | 下一阶段包装成只读 Tool Contract |
+| Tool Registry | `app/tool_registry.py`与业务服务 | 已建立四项只读 Tool Contract；下一阶段仅由 Pi Extension 注册 |
 | Memory | `app/memory.py` | 继续只保存短期引用和偏好 |
 | Checkpoint / Queue | 导入任务、Redis、Celery、Checkpoint | 继续只服务长任务 |
 | 日志、指标、降级 | 关联 ID、AI/API/导入指标、失败矩阵 | 扩展 Pi 运行时事件，不复制系统 |
@@ -80,10 +80,9 @@ Pi 是通用编码 Agent，其内置文件、Shell、编辑工具不适合直接
 
 1. 固定 Pi 包版本、Node 版本、RPC 协议样例和安装来源，并加入独立依赖锁与供应链审计。
 2. 实现受监督的`PiRpcGateway`：严格 JSONL 分帧、请求 ID、最大消息、30 秒超时、子进程退出检测和安全关闭。
-3. 建立只读 Tool Contract：`query_metric`、`search_authorized_knowledge`、`get_product`、`get_order_snapshot`；参数使用 Pydantic 白名单，返回统一`ToolResult`。
-4. 为 Pi 创建最小 Extension，只注册上述工具，默认关闭全部内置工具；不得向模型发送数据库连接、原始订单行、私有路径或授权文档全文。
-5. 将 Pi 事件映射到现有`X-Correlation-ID`、AI 运行指标和结构化日志，只记录固定类别、耗时、Token 和工具名。
-6. 使用公开合成数据完成 Gate 2 回归，再做隔离进程协议测试；最后由负责人决定是否在 Pilot 启用。
+3. 为 Pi 创建最小 Extension，只注册已有的四项只读工具，默认关闭全部内置工具；不得向模型发送数据库连接、原始订单行、私有路径或授权文档全文。
+4. 将 Pi 事件映射到现有`X-Correlation-ID`、AI 运行指标和结构化日志，只记录固定类别、耗时、Token 和工具名。
+5. 使用公开合成数据完成 Gate 2 回归，再做隔离进程协议测试；最后由负责人决定是否在 Pilot 启用。
 
 ## 6. 暂不扩展的能力
 
