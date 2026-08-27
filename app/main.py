@@ -58,6 +58,7 @@ from app.observability import (
     log_event,
     new_correlation_id,
 )
+from app.pi_rpc_gateway import pi_gateway_from_environment
 from app.readiness import liveness, readiness
 from app.schemas import (
     AiMetricsSnapshotResponse,
@@ -118,7 +119,7 @@ assistant = EcommerceAssistant(
     ),
     execution_recorder=recorder_from_environment(),
 )
-agent_runtime = runtime_from_environment(assistant)
+agent_runtime = runtime_from_environment(assistant, pi_gateway=pi_gateway_from_environment())
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
 

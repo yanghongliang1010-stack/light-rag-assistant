@@ -14,6 +14,8 @@ Pi Agent 融合专项 Phase 1/Phase 2 已完成（2026-08-27）：复核并复�
 
 Pi Agent 融合专项 Phase 3/Phase 4 已完成（2026-08-27）：新增独立`LLMProvider`合同，`CompatibleAPIProvider`统一封装既有 OpenAI 兼容调用、超时/有限重试、响应解析与错误脱敏，`MockProvider`用于无网络公开合成回归；混合分析继续只在结构化事实与授权 RAG 证据齐备后才调用 Provider。复核`AgentRuntimeAdapter`仍以`qa_core`为默认运行时；Pi 网关未注入或传输失败均保持稳定错误，不隐式双执行。`tests.test_llm_provider`、`tests.test_mixed_analysis`与`tests.test_agent_runtime`共 17 项通过，Ruff 通过；临时`127.0.0.1`公开合成 HTTP 服务已实际完成 Provider JSON、认证头和响应映射验证并关闭。未配置外部密钥或地址，未启动 Pi RPC Gateway、Extension、Tool Registry 或业务工具；下一步按专项进入 Phase 5 Pi Integration。
 
+Pi Agent 融合专项 Phase 5 已完成（2026-08-27）：新增`PiRpcGateway`与项目级 Node JSONL sidecar，Python 以单次受控`get_state`实际启动固定 Pi 0.84.3；sidecar 使用临时配置目录、离线模式，禁用会话、内置工具、Extension、Skill、Prompt Template 与项目上下文发现，并限制请求/响应大小和 10 秒超时。实际 Python 到 Node 到 Pi 验证返回`no_builtin_tools=true`、`no_session=true`、`offline=true`；`tests.test_pi_rpc_gateway`、`tests.test_agent_runtime`与`tests.test_api`共 34 项通过，Ruff、Node 语法检查和差异检查通过。显式`pi`运行时已连接该 Gateway，但聊天仍在完成探测后以稳定错误结束，不向 Pi 发送业务问题；默认`qa_core`运行时保持不变。下一阶段为 Phase 6 Tool Registry。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。

@@ -1,0 +1,133 @@
+"""QA Core 到项目专用 Pi RPC sidecar 的最小受控网关。"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+from uuid import uuid4
+
+from app.agent_runtime import AgentRuntimeRequest
+
+_MAX_RPC_OUTPUT_BYTES = 16 * 1024
+_DEFAULT_TIMEOUT_SECONDS = 10.0
+
+
+class PiRpcGatewayError(RuntimeError):
+    """Pi sidecar 不可用时的稳定内部错误。"""
+
+
+@dataclass(frozen=True)
+class PiRuntimeState:
+    model_configured: bool
+    no_builtin_tools: bool
+    no_session: bool
+    offline: bool
+
+
+class PiRpcGateway:
+    """运行最小 Pi sidecar 探测，不向 Pi 发送业务问题或业务数据。"""
+
+    runtime_ref = "pi-rpc-sidecar-v1"
+
+    def __init__(
+        self,
+        *,
+        runtime_root: Path | None = None,
+        timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
+        runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    ) -> None:
+        self._runtime_root = runtime_root or Path(__file__).resolve().parent.parent / "pi-runtime"
+        self._timeout_seconds = timeout_seconds
+        self._runner = runner
+
+    def get_state(self) -> PiRuntimeState:
+        """执行 Pi 的离线 `get_state`；不发送问题、模型输入或工具调用。"""
+        sidecar = self._runtime_root / "scripts" / "rpc-gateway.mjs"
+        if not sidecar.is_file():
+            raise PiRpcGatewayError("PI_RPC_SIDECAR_MISSING")
+        request_id = f"qa-core-pi-state-{uuid4()}"
+        request = json.dumps({"id": request_id, "type": "get_state"}) + "\n"
+        try:
+            completed = self._runner(
+                ["node", str(sidecar)],
+                input=request,
+                text=True,
+                capture_output=True,
+                cwd=self._runtime_root,
+                env=_sidecar_environment(),
+                timeout=self._timeout_seconds,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise PiRpcGatewayError("PI_RPC_SIDECAR_UNAVAILABLE") from error
+        if completed.returncode != 0:
+            raise PiRpcGatewayError("PI_RPC_SIDECAR_UNAVAILABLE")
+        return _parse_state_response(completed.stdout, request_id)
+
+    def run(self, request: AgentRuntimeRequest):
+        """验证 Pi 进程边界后拒绝尚未配置的 Pi 聊天运行时。
+
+        Phase 5 只接入 RPC transport。实际问答需要下一阶段的白名单工具与
+        Extension；在此之前不能把问题交给没有业务证据能力的 Pi。
+        """
+        del request
+        self.get_state()
+        raise PiRpcGatewayError("PI_RUNTIME_CHAT_NOT_CONFIGURED")
+
+
+def pi_gateway_from_environment() -> PiRpcGateway | None:
+    """仅在明确选择 Pi 运行时时创建 sidecar Gateway。"""
+    mode = os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() or "qa_core"
+    if mode != "pi":
+        return None
+    return PiRpcGateway()
+
+
+def _sidecar_environment() -> dict[str, str]:
+    """只传递 Pi 启动需要的基础环境；sidecar 自行创建临时 Pi 配置目录。"""
+    return {
+        "HOME": os.getenv("HOME", ""),
+        "LANG": os.getenv("LANG", "C.UTF-8"),
+        "LC_CTYPE": os.getenv("LC_CTYPE", "C.UTF-8"),
+        "PATH": os.getenv("PATH", ""),
+        "TMPDIR": os.getenv("TMPDIR", "/tmp"),
+        "PI_OFFLINE": "1",
+        "PI_SKIP_VERSION_CHECK": "1",
+        "PI_TELEMETRY": "0",
+    }
+
+
+def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:
+    if len(stdout.encode("utf-8")) > _MAX_RPC_OUTPUT_BYTES:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_TOO_LARGE")
+    try:
+        messages = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+    except json.JSONDecodeError as error:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID") from error
+    if len(messages) != 1:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    message = messages[0]
+    if not isinstance(message, dict):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    data = message.get("data")
+    if (
+        message.get("id") != expected_id
+        or message.get("type") != "response"
+        or message.get("command") != "get_state"
+        or message.get("success") is not True
+        or not isinstance(data, dict)
+    ):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    values = ("modelConfigured", "noBuiltinTools", "noSession", "offline")
+    if any(not isinstance(data.get(key), bool) for key in values):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    return PiRuntimeState(
+        model_configured=data["modelConfigured"],
+        no_builtin_tools=data["noBuiltinTools"],
+        no_session=data["noSession"],
+        offline=data["offline"],
+    )

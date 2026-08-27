@@ -9,7 +9,8 @@
   },
   "scripts": {
     "pi:version": "pi --version",
-    "pi:rpc:smoke": "node scripts/rpc-smoke.mjs"
+    "pi:rpc:smoke": "node scripts/rpc-smoke.mjs",
+    "pi:rpc:gateway:smoke": "node scripts/rpc-gateway-smoke.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "0.84.3"

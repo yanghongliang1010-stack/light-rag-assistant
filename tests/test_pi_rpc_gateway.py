@@ -1,0 +1,108 @@
+"""Pi RPC Gateway 合同：只验证 get_state transport，不交付业务问题。"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from app.agent_runtime import AgentRuntimeRequest, AgentRuntimeUnavailable, PiRuntimeAdapter
+from app.pi_rpc_gateway import (
+    PiRpcGateway,
+    PiRpcGatewayError,
+    pi_gateway_from_environment,
+)
+
+
+class PiRpcGatewayTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.runtime_root = Path(self.directory.name)
+        (self.runtime_root / "scripts").mkdir()
+        (self.runtime_root / "scripts" / "rpc-gateway.mjs").write_text("// test", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def test_state_probe_uses_only_get_state_and_returns_safe_summary(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            stdout = json.dumps(
+                {
+                    "id": request["id"],
+                    "type": "response",
+                    "command": "get_state",
+                    "success": True,
+                    "data": {
+                        "modelConfigured": False,
+                        "noBuiltinTools": True,
+                        "noSession": True,
+                        "offline": True,
+                    },
+                }
+            )
+            return subprocess.CompletedProcess(args[0], 0, stdout=f"{stdout}\n", stderr="")
+
+        gateway = PiRpcGateway(runtime_root=self.runtime_root, runner=runner)
+        state = gateway.get_state()
+
+        self.assertFalse(state.model_configured)
+        self.assertTrue(state.no_builtin_tools)
+        self.assertTrue(state.no_session)
+        self.assertTrue(state.offline)
+        sent = json.loads(str(captured["input"]))
+        self.assertEqual(sent["type"], "get_state")
+        self.assertNotIn("question", sent)
+
+    def test_invalid_sidecar_response_is_rejected(self) -> None:
+        gateway = PiRpcGateway(
+            runtime_root=self.runtime_root,
+            runner=Mock(return_value=subprocess.CompletedProcess([], 0, stdout="{}\n", stderr="")),
+        )
+        with self.assertRaisesRegex(PiRpcGatewayError, "PI_RPC_RESPONSE_INVALID"):
+            gateway.get_state()
+
+    def test_chat_is_not_enabled_before_tool_contract_exists(self) -> None:
+        gateway = PiRpcGateway(
+            runtime_root=self.runtime_root,
+            runner=Mock(
+                return_value=subprocess.CompletedProcess(
+                    [],
+                    0,
+                    stdout=(
+                        '{"id":"qa-core-pi-state-placeholder","type":"response","command":"get_state",'
+                        '"success":true,"data":{"modelConfigured":false,"noBuiltinTools":true,'
+                        '"noSession":true,"offline":true}}\n'
+                    ),
+                    stderr="",
+                )
+            ),
+        )
+        with patch("app.pi_rpc_gateway.uuid4", return_value="placeholder"):
+            with self.assertRaisesRegex(PiRpcGatewayError, "PI_RUNTIME_CHAT_NOT_CONFIGURED"):
+                gateway.run(AgentRuntimeRequest(session_id="session-1", question="测试问题"))
+
+    def test_runtime_adapter_hides_gateway_detail(self) -> None:
+        gateway = Mock()
+        gateway.runtime_ref = "pi-rpc-sidecar-v1"
+        gateway.run.side_effect = PiRpcGatewayError("private sidecar detail")
+        with self.assertRaisesRegex(AgentRuntimeUnavailable, "PI_RUNTIME_UNAVAILABLE"):
+            PiRuntimeAdapter(gateway).run(
+                AgentRuntimeRequest(session_id="session-1", question="测试问题")
+            )
+
+    def test_factory_only_creates_gateway_for_explicit_pi_mode(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertIsNone(pi_gateway_from_environment())
+        with patch.dict("os.environ", {"QA_CORE_AGENT_RUNTIME": "pi"}, clear=True):
+            self.assertIsInstance(pi_gateway_from_environment(), PiRpcGateway)
+
+
+if __name__ == "__main__":
+    unittest.main()

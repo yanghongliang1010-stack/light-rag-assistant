@@ -464,3 +464,26 @@
 - 默认`qa_core`运行时与现有 FastAPI 问答合同保持不变。
 - Provider 仅接收固定模型请求，不拥有路由、数据库、检索、工具或写入权限。
 - Pi RPC Gateway、Extension、Tool Registry 和业务工具属于下一阶段。
+
+---
+
+## Pi Agent 融合专项：Phase 5 RPC Transport 集成
+
+### 目标
+
+将 QA Core 接入项目固定 Pi 运行时的最小 RPC transport，同时保持 Pi 不拥有业务问答、工具或数据访问权限。
+
+### 任务
+
+- [x] 建立 Python `PiRpcGateway`与项目级 Node JSONL sidecar。
+- [x] 仅开放离线`get_state`探测，限制消息大小、超时、响应关联和进程退出。
+- [x] 固定禁用 Pi 会话、内置工具、Extension、Skill、Prompt Template 与项目上下文发现。
+- [x] 将显式`pi`运行时选择连接到 Gateway，并保持稳定错误映射。
+- [x] 完成 Gateway 自动测试、Node 语法检查、Node sidecar 与 Python 到 sidecar 的实际离线验证。
+- [x] 输出可重复 Gateway 冒烟命令并在聊天 Prompt/工具接入前停止。
+
+### 当前门禁
+
+- 默认`qa_core`运行时保持原有问答行为，不启动 Pi。
+- `pi`运行时已具备受控进程级 transport，但尚不能承接业务聊天。
+- 下一阶段是 Phase 6 Tool Registry；随后才考虑最小 Extension。
