@@ -16,6 +16,8 @@ from app.tool_registry import ToolRegistry
 
 _MAX_RPC_OUTPUT_BYTES = 16 * 1024
 _DEFAULT_TIMEOUT_SECONDS = 10.0
+_DEEPSEEK_PROVIDER = "deepseek"
+_DEEPSEEK_MODEL_ID = "deepseek-v4-flash"
 
 
 class PiRpcGatewayError(RuntimeError):
@@ -33,6 +35,14 @@ class PiRuntimeState:
     extension_loaded: bool
 
 
+@dataclass(frozen=True)
+class PiExternalModelConfig:
+    """允许传给单次 Pi sidecar 的最小非秘密模型标识。"""
+
+    provider: str
+    model_id: str
+
+
 class PiRpcGateway:
     """运行最小 Pi sidecar 探测，不向 Pi 发送业务问题或业务数据。"""
 
@@ -45,11 +55,13 @@ class PiRpcGateway:
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
         runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
         tool_registry: ToolRegistry | None = None,
+        model_config: PiExternalModelConfig | None = None,
     ) -> None:
         self._runtime_root = runtime_root or Path(__file__).resolve().parent.parent / "pi-runtime"
         self._timeout_seconds = timeout_seconds
         self._runner = runner
         self._tool_registry = tool_registry
+        self._model_config = model_config
         self._tool_bridge: PiToolBridgeServer | None = None
 
     def get_state(self) -> PiRuntimeState:
@@ -66,7 +78,9 @@ class PiRpcGateway:
                 text=True,
                 capture_output=True,
                 cwd=self._runtime_root,
-                env=_sidecar_environment(tool_bridge_socket=self._tool_bridge_socket()),
+                env=_sidecar_environment(
+                    tool_bridge_socket=self._tool_bridge_socket(), model_config=self._model_config
+                ),
                 timeout=self._timeout_seconds,
                 check=False,
             )
@@ -162,10 +176,32 @@ def pi_gateway_from_environment(
     mode = os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() or "qa_core"
     if mode != "pi":
         return None
-    return PiRpcGateway(tool_registry=tool_registry)
+    return PiRpcGateway(
+        tool_registry=tool_registry,
+        model_config=pi_external_model_config_from_environment(),
+    )
 
 
-def _sidecar_environment(*, tool_bridge_socket: str | None = None) -> dict[str, str]:
+def pi_external_model_config_from_environment() -> PiExternalModelConfig | None:
+    """读取 DeepSeek Pi 配置；密钥只存在当前进程环境，不进入配置对象。"""
+    if os.getenv("QA_CORE_PI_EXTERNAL_MODEL_ENABLED", "false").strip().lower() != "true":
+        return None
+    if os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "false").strip().lower() != "true":
+        raise PiRpcGatewayError("PI_EXTERNAL_MODEL_NOT_ENABLED")
+    provider = os.getenv("QA_CORE_PI_MODEL_PROVIDER", "").strip().lower()
+    model_id = os.getenv("QA_CORE_PI_MODEL_ID", "").strip()
+    if provider != _DEEPSEEK_PROVIDER or model_id != _DEEPSEEK_MODEL_ID:
+        raise PiRpcGatewayError("PI_EXTERNAL_MODEL_CONFIGURATION_INVALID")
+    if _is_placeholder_secret(os.getenv("DEEPSEEK_API_KEY", "")):
+        raise PiRpcGatewayError("PI_EXTERNAL_MODEL_CREDENTIAL_MISSING")
+    return PiExternalModelConfig(provider=provider, model_id=model_id)
+
+
+def _sidecar_environment(
+    *,
+    tool_bridge_socket: str | None = None,
+    model_config: PiExternalModelConfig | None = None,
+) -> dict[str, str]:
     """只传递 Pi 启动需要的基础环境；sidecar 自行创建临时 Pi 配置目录。"""
     environment = {
         "HOME": os.getenv("HOME", ""),
@@ -179,7 +215,18 @@ def _sidecar_environment(*, tool_bridge_socket: str | None = None) -> dict[str, 
     }
     if tool_bridge_socket is not None:
         environment["QA_CORE_PI_TOOL_BRIDGE_SOCKET"] = tool_bridge_socket
+    if model_config is not None:
+        environment["QA_CORE_PI_MODEL_PROVIDER"] = model_config.provider
+        environment["QA_CORE_PI_MODEL_ID"] = model_config.model_id
+        environment["DEEPSEEK_API_KEY"] = os.environ["DEEPSEEK_API_KEY"]
     return environment
+
+
+def _is_placeholder_secret(value: str) -> bool:
+    normalized = value.strip().lower()
+    return not normalized or any(
+        marker in normalized for marker in ("replace_with", "your_key", "sk-xxx", "示例")
+    )
 
 
 def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:

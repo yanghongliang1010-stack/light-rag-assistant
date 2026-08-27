@@ -28,6 +28,10 @@ Pi Agent 融合专项 Phase 10 已完成（2026-08-27）：新增固定`/qa-core
 
 Pi Agent 融合专项 Phase 11 预检已开始（2026-08-27）：Pi RPC `get_state`现仅向 Python 输出 Provider、模型 ID 与既有运行时边界，拒绝输出密钥、认证头、基础地址或完整模型对象；一致性回归覆盖无模型、完整模型、边界放宽和矛盾响应。实际本机状态只返回`unknown/unknown`，因此被视为未选择可用模型，未发送 Prompt、业务问题、工具结果或模型请求。默认`qa_core`运行时保持不变；本机 Provider 与精确模型 ID 选定后，才进入公开合成单轮模型调用验证。详见`docs/project/PI_PHASE11_MODEL_PREFLIGHT.md`。
 
+Pi Agent 外部模型选型（2026-08-27）：负责人已选定`deepseek / deepseek-v4-flash`；项目锁定的 Pi 模型目录包含该模型，首次调用范围固定为公开合成问题。`pi auth check --provider deepseek --no-refresh --json`返回`credentials_not_configured`，因此没有发送 Prompt 或发起外部请求。待负责人将`DEEPSEEK_API_KEY`仅写入本机密钥/环境管理后，再进行认证预检与一次公开合成单轮验证。
+
+Pi Agent DeepSeek 配置通道（2026-08-27）：新增双显式开关、精确`deepseek-v4-flash`模型 ID 和本机密钥检查；只有配置完整时才将`DEEPSEEK_API_KEY`传给单次 Pi state sidecar，默认 QA Core、工具探针和未启用状态不转发该密钥。使用临时测试密钥完成本机状态验证，Pi 返回`deepseek / deepseek-v4-flash`、无内置工具、无会话、离线且显式 Extension 已加载；该验证未发送 Prompt、未访问 DeepSeek 网络，也不代表账户认证或模型调用完成。针对性 Gateway 回归 13 项通过。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。

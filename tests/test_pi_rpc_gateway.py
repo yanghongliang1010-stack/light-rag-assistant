@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -11,8 +12,10 @@ from unittest.mock import Mock, patch
 
 from app.agent_runtime import AgentRuntimeRequest, AgentRuntimeUnavailable, PiRuntimeAdapter
 from app.pi_rpc_gateway import (
+    PiExternalModelConfig,
     PiRpcGateway,
     PiRpcGatewayError,
+    pi_external_model_config_from_environment,
     pi_gateway_from_environment,
 )
 from app.tool_registry import ToolRegistry
@@ -95,6 +98,50 @@ class PiRpcGatewayTests(unittest.TestCase):
         gateway = PiRpcGateway(runtime_root=self.runtime_root, runner=runner)
         gateway.get_state()
         self.assertNotIn("QA_CORE_PI_TOOL_BRIDGE_SOCKET", captured["env"])
+
+    def test_state_probe_passes_only_enabled_deepseek_configuration_to_sidecar(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            stdout = json.dumps(
+                {
+                    "id": request["id"],
+                    "type": "response",
+                    "command": "get_state",
+                    "success": True,
+                    "data": {
+                        "modelConfigured": True,
+                        "modelProvider": "deepseek",
+                        "modelId": "deepseek-v4-flash",
+                        "noBuiltinTools": True,
+                        "noSession": True,
+                        "offline": True,
+                        "extensionLoaded": True,
+                    },
+                }
+            )
+            return subprocess.CompletedProcess(args[0], 0, stdout=f"{stdout}\n", stderr="")
+
+        with patch.dict(
+            os.environ,
+            {"DEEPSEEK_API_KEY": "test-deepseek-key", "OPENAI_API_KEY": "must-not-forward"},
+            clear=True,
+        ):
+            PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+            ).get_state()
+
+        environment = captured["env"]
+        self.assertEqual(environment["QA_CORE_PI_MODEL_PROVIDER"], "deepseek")
+        self.assertEqual(environment["QA_CORE_PI_MODEL_ID"], "deepseek-v4-flash")
+        self.assertEqual(environment["DEEPSEEK_API_KEY"], "test-deepseek-key")
+        self.assertNotIn("OPENAI_API_KEY", environment)
 
     def test_state_probe_creates_and_cleans_up_private_bridge_for_registry(self) -> None:
         captured: dict[str, object] = {}
@@ -264,6 +311,38 @@ class PiRpcGatewayTests(unittest.TestCase):
             self.assertIsNone(pi_gateway_from_environment())
         with patch.dict("os.environ", {"QA_CORE_AGENT_RUNTIME": "pi"}, clear=True):
             self.assertIsInstance(pi_gateway_from_environment(), PiRpcGateway)
+
+    def test_external_model_configuration_requires_explicit_gate_and_deepseek_credential(
+        self,
+    ) -> None:
+        environment = {
+            "QA_CORE_PI_EXTERNAL_MODEL_ENABLED": "true",
+            "QA_CORE_EXTERNAL_AI_ENABLED": "true",
+            "QA_CORE_PI_MODEL_PROVIDER": "deepseek",
+            "QA_CORE_PI_MODEL_ID": "deepseek-v4-flash",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            config = pi_external_model_config_from_environment()
+        self.assertEqual(
+            config,
+            PiExternalModelConfig(provider="deepseek", model_id="deepseek-v4-flash"),
+        )
+
+    def test_external_model_configuration_rejects_missing_key_without_leaking_it(self) -> None:
+        environment = {
+            "QA_CORE_PI_EXTERNAL_MODEL_ENABLED": "true",
+            "QA_CORE_EXTERNAL_AI_ENABLED": "true",
+            "QA_CORE_PI_MODEL_PROVIDER": "deepseek",
+            "QA_CORE_PI_MODEL_ID": "deepseek-v4-flash",
+            "DEEPSEEK_API_KEY": "replace_with_your_key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            with self.assertRaisesRegex(
+                PiRpcGatewayError, "PI_EXTERNAL_MODEL_CREDENTIAL_MISSING"
+            ) as context:
+                pi_external_model_config_from_environment()
+        self.assertNotIn("replace_with_your_key", str(context.exception))
 
 
 if __name__ == "__main__":

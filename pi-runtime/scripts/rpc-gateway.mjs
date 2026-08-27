@@ -16,6 +16,7 @@ const extensionPath = join(repositoryRoot, ".pi", "extensions", "qa-core-tools.t
 const input = await readSingleRequest();
 const request = parseRequest(input);
 const configDirectory = await mkdtemp(join(tmpdir(), "qa-core-pi-gateway-"));
+const modelArguments = configuredModelArguments();
 let child;
 let timeoutHandle;
 
@@ -34,6 +35,7 @@ try {
       "--no-prompt-templates",
       "--no-context-files",
       "--no-approve",
+      ...modelArguments,
     ],
     {
       cwd: runtimeRoot,
@@ -218,6 +220,20 @@ function modelDescriptor(model) {
     return null;
   }
   return { provider, id };
+}
+
+function configuredModelArguments() {
+  const provider = process.env.QA_CORE_PI_MODEL_PROVIDER?.trim() ?? "";
+  const modelId = process.env.QA_CORE_PI_MODEL_ID?.trim() ?? "";
+  if (!provider && !modelId) return [];
+  if (
+    provider !== "deepseek" ||
+    modelId !== "deepseek-v4-flash" ||
+    !process.env.DEEPSEEK_API_KEY?.trim()
+  ) {
+    throw new Error("MODEL_CONFIGURATION_INVALID");
+  }
+  return ["--provider", provider, "--model", modelId];
 }
 
 function writeResponse(response) {
