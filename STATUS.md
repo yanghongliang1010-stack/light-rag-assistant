@@ -22,6 +22,8 @@ Pi Agent 融合专项 Phase 7 已完成（2026-08-27）：新增项目级`.pi/ex
 
 Pi Agent 融合专项 Phase 8 已完成（2026-08-27）：新增`PiToolBridgeServer`，通过`/private/tmp`下单次私有目录的 Unix Socket，将明确加载的 Pi Extension 限定连接到 Phase 6 的四项只读工具。目录权限`0700`、Socket 权限`0600`，桥接请求限为一条 16 KiB JSONL 且只接受固定字段；调用身份与只读权限只在 Python 端固定，Node 端只获得 Socket 路径。`tests.test_pi_tool_bridge`实际验证 Python Socket 协议、字段范围和 Node 客户端到`get_product`的回传；`tests.test_pi_rpc_gateway`验证仅在注入 Registry 时传递路径并在关闭后清理。`npm run pi:rpc:gateway:smoke`仍返回`extensionLoaded=true`、无内置工具、无会话和离线。Pi 聊天回合、模型调用、业务 Prompt、工具编排和浏览器流程仍未启用；默认`qa_core`运行时不变。详见`docs/project/PI_PHASE8_TOOL_BRIDGE.md`。
 
+Pi Agent 融合专项 Phase 9 已完成（2026-08-27）：新增`PiTurnTrace`，只关联`agent_start`、工具开始/结束、`agent_end`和`agent_settled`五类 Pi 事件。工具结束必须与同一白名单工具的开始事件对应；摘要只保存状态、工具数量、失败数量和工具名称，不保存问题、调用 ID、参数、工具结果正文、模型输出或会话内容。`tests.test_pi_turn_trace`覆盖成功收敛、未知工具、关联错配及日志字段边界。此阶段只完成公开合成事件合同自动验证；Pi 聊天、模型调用、业务 Prompt、工具编排、浏览器流程和真实数据运行仍未启用。后续实际单轮调用前需要负责人明确模型、Provider、数据外发范围和费用边界；详见`docs/project/PI_PHASE9_TURN_CONTRACT.md`。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。
