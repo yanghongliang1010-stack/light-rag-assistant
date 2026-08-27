@@ -24,6 +24,8 @@ Pi Agent 融合专项 Phase 8 已完成（2026-08-27）：新增`PiToolBridgeSer
 
 Pi Agent 融合专项 Phase 9 已完成（2026-08-27）：新增`PiTurnTrace`，只关联`agent_start`、工具开始/结束、`agent_end`和`agent_settled`五类 Pi 事件。工具结束必须与同一白名单工具的开始事件对应；摘要只保存状态、工具数量、失败数量和工具名称，不保存问题、调用 ID、参数、工具结果正文、模型输出或会话内容。`tests.test_pi_turn_trace`覆盖成功收敛、未知工具、关联错配及日志字段边界。此阶段只完成公开合成事件合同自动验证；Pi 聊天、模型调用、业务 Prompt、工具编排、浏览器流程和真实数据运行仍未启用。后续实际单轮调用前需要负责人明确模型、Provider、数据外发范围和费用边界；详见`docs/project/PI_PHASE9_TURN_CONTRACT.md`。
 
+Pi Agent 融合专项 Phase 10 已完成（2026-08-27）：新增固定`/qa-core-tool-probe`命令和专用 Node sidecar；实际 Pi 进程在无会话、无内置工具、离线运行边界下明确加载 QA Core Extension，调用`get_product(P1001)`后经 Unix Socket Tool Bridge 和`ToolRegistry`返回 Python。`tests.test_pi_tool_probe`确认结果只包含受控商品字段，不含描述；调用没有发送业务问题、没有调用模型，也没有开放自由工具、文件、Shell、网络或写操作。此项为公开合成的本机运行验证，不代表 Pi 聊天、模型回答、浏览器问答或真实数据运行已开启。详见`docs/project/PI_PHASE10_TOOL_PROBE.md`。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。

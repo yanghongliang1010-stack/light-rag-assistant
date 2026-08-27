@@ -10,7 +10,8 @@
   "scripts": {
     "pi:version": "pi --version",
     "pi:rpc:smoke": "node scripts/rpc-smoke.mjs",
-    "pi:rpc:gateway:smoke": "node scripts/rpc-gateway-smoke.mjs"
+    "pi:rpc:gateway:smoke": "node scripts/rpc-gateway-smoke.mjs",
+    "pi:tool-probe": "node scripts/rpc-tool-probe-gateway.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "0.84.3"

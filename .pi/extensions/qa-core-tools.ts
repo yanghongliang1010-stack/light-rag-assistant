@@ -73,4 +73,18 @@ export default function qaCoreToolsExtension(pi: ExtensionAPI) {
     description: "显示 QA Core 只读工具合同已加载状态。",
     handler: async () => {},
   });
+  pi.registerCommand("qa-core-tool-probe", {
+    description: "执行固定公开商品的只读桥接探针，不调用模型。",
+    handler: async () => {
+      const result = await callToolBridge("get_product", { product_id: "P1001" });
+      pi.sendMessage(
+        {
+          customType: "qa-core-tool-probe",
+          content: JSON.stringify(result),
+          display: false,
+        },
+        { triggerTurn: false },
+      );
+    },
+  });
 }

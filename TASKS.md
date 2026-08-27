@@ -578,3 +578,24 @@
 
 - 已完成事件合同自动验证；Pi 聊天、模型调用与业务 Prompt 均保持关闭。
 - 下一阶段是经负责人确认模型与数据外发边界后，接入单轮 Pi RPC 执行和工具结果到助手回答的受控转换。
+
+---
+
+## Pi Agent 融合专项：Phase 10 实际只读工具探针
+
+### 目标
+
+在不调用模型的情况下，实际验证 Pi Extension、Node sidecar、Unix Socket Tool Bridge 与 Python Registry 的完整只读调用链。
+
+### 任务
+
+- [x] 注册固定公开商品的模型无关 Pi Extension 命令。
+- [x] 建立只接受该固定探针请求的 Node sidecar，不开放自由工具或 Prompt。
+- [x] 将受控 ToolResult 返回 Python，并验证字段范围。
+- [x] 实际运行 Pi/Extension/Socket/Registry 公开合成回归。
+
+### 当前门禁
+
+- 已证明 Pi Extension 可实际调用受控只读 Registry；默认`qa_core`运行时不变。
+- Pi 模型调用、业务 Prompt、助手文本转换、浏览器问答和真实数据运行仍未启用。
+- 下一阶段需在已记录的模型、Provider、数据外发和费用边界下，接入单轮 Pi 模型执行与回答转换。

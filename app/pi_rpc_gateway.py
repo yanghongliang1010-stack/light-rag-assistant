@@ -97,6 +97,46 @@ class PiRpcGateway:
         self.get_state()
         raise PiRpcGatewayError("PI_RUNTIME_CHAT_NOT_CONFIGURED")
 
+    def probe_tool_bridge(self) -> dict[str, object]:
+        """执行固定公开合成工具探针，不发送业务问题或调用模型。"""
+        if self._tool_registry is None:
+            raise PiRpcGatewayError("PI_TOOL_BRIDGE_NOT_CONFIGURED")
+        sidecar = self._runtime_root / "scripts" / "rpc-tool-probe-gateway.mjs"
+        if not sidecar.is_file():
+            raise PiRpcGatewayError("PI_TOOL_PROBE_SIDECAR_MISSING")
+        request_id = f"qa-core-pi-tool-probe-{uuid4()}"
+        request = json.dumps({"id": request_id, "type": "tool_probe"}) + "\n"
+        completed = self._run_sidecar(
+            sidecar,
+            request,
+            tool_bridge_socket=self._tool_bridge_socket(),
+        )
+        return _parse_tool_probe_response(completed.stdout, request_id)
+
+    def _run_sidecar(
+        self,
+        sidecar: Path,
+        request: str,
+        *,
+        tool_bridge_socket: str | None,
+    ) -> subprocess.CompletedProcess[str]:
+        try:
+            completed = self._runner(
+                ["node", str(sidecar)],
+                input=request,
+                text=True,
+                capture_output=True,
+                cwd=self._runtime_root,
+                env=_sidecar_environment(tool_bridge_socket=tool_bridge_socket),
+                timeout=self._timeout_seconds,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise PiRpcGatewayError("PI_RPC_SIDECAR_UNAVAILABLE") from error
+        if completed.returncode != 0:
+            raise PiRpcGatewayError("PI_RPC_SIDECAR_UNAVAILABLE")
+        return completed
+
 
 def pi_gateway_from_environment(
     *, tool_registry: ToolRegistry | None = None
@@ -156,3 +196,29 @@ def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:
         offline=data["offline"],
         extension_loaded=data["extensionLoaded"],
     )
+
+
+def _parse_tool_probe_response(stdout: str, expected_id: str) -> dict[str, object]:
+    if len(stdout.encode("utf-8")) > _MAX_RPC_OUTPUT_BYTES:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_TOO_LARGE")
+    try:
+        messages = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+    except json.JSONDecodeError as error:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID") from error
+    if len(messages) != 1 or not isinstance(messages[0], dict):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    message = messages[0]
+    data = message.get("data")
+    result = data.get("result") if isinstance(data, dict) else None
+    if (
+        message.get("id") != expected_id
+        or message.get("type") != "response"
+        or message.get("command") != "tool_probe"
+        or message.get("success") is not True
+        or not isinstance(result, dict)
+        or result.get("success") is not True
+        or result.get("tool_name") != "get_product"
+        or not isinstance(result.get("data"), dict)
+    ):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    return result

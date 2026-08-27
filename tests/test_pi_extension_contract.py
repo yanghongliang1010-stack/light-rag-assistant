@@ -23,6 +23,7 @@ class PiExtensionContractTests(unittest.TestCase):
             self.assertIn(f'"{tool_name}"', content)
         self.assertEqual(content.count("pi.registerTool("), 4)
         self.assertIn('pi.registerCommand("qa-core-tools"', content)
+        self.assertIn('pi.registerCommand("qa-core-tool-probe"', content)
 
     def test_extension_does_not_enable_builtin_or_process_capabilities(self) -> None:
         content = self.extension.read_text(encoding="utf-8")
