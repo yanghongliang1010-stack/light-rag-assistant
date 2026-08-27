@@ -21,4 +21,4 @@ npm run pi:rpc:gateway:smoke
 
 RPC 冒烟检查使用临时 Pi 配置目录和离线模式，禁用会话、内置工具、Extension、Skill、Prompt Template 与项目上下文发现，只发送不调用模型的`get_state`命令。检查结束后会删除临时目录。
 
-`pi:rpc:gateway:smoke`通过 QA Core 的项目级 RPC sidecar 发送同一条受控`get_state`指令，用于验证 Node sidecar 与 Pi transport；它不会发送用户问题或业务数据。
+`pi:rpc:gateway:smoke`通过 QA Core 的项目级 RPC sidecar 发送受控`get_state`和`get_commands`指令，用于验证 Node sidecar、Pi transport 与唯一显式指定的 QA Core Extension；它不会发送用户问题或业务数据。

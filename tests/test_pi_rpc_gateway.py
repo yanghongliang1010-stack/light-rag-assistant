@@ -44,6 +44,7 @@ class PiRpcGatewayTests(unittest.TestCase):
                         "noBuiltinTools": True,
                         "noSession": True,
                         "offline": True,
+                        "extensionLoaded": True,
                     },
                 }
             )
@@ -56,6 +57,7 @@ class PiRpcGatewayTests(unittest.TestCase):
         self.assertTrue(state.no_builtin_tools)
         self.assertTrue(state.no_session)
         self.assertTrue(state.offline)
+        self.assertTrue(state.extension_loaded)
         sent = json.loads(str(captured["input"]))
         self.assertEqual(sent["type"], "get_state")
         self.assertNotIn("question", sent)
@@ -78,7 +80,7 @@ class PiRpcGatewayTests(unittest.TestCase):
                     stdout=(
                         '{"id":"qa-core-pi-state-placeholder","type":"response","command":"get_state",'
                         '"success":true,"data":{"modelConfigured":false,"noBuiltinTools":true,'
-                        '"noSession":true,"offline":true}}\n'
+                        '"noSession":true,"offline":true,"extensionLoaded":true}}\n'
                     ),
                     stderr="",
                 )

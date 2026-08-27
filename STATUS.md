@@ -18,6 +18,8 @@ Pi Agent 融合专项 Phase 5 已完成（2026-08-27）：新增`PiRpcGateway`�
 
 Pi Agent 融合专项 Phase 6 已完成（2026-08-27）：新增集中`ToolRegistry`和统一`ToolResult`，将`query_metric`、`search_authorized_knowledge`、`get_product`和`get_order_snapshot`固定为四项负责人只读工具。输入均使用 Pydantic 白名单并拒绝额外参数；结果只返回限定字段与稳定错误码，工具日志只记录工具名、成功/失败和错误码。`tests.test_tool_registry`与既有工具、运行时和 API 回归共 37 项通过，Ruff 与差异检查通过。Registry 尚未加载到 Pi 进程，未创建 Extension、未发送 Prompt 或执行写操作；默认 QA Core 问答保持不变。下一阶段为 Phase 7 最小 Pi Extension。
 
+Pi Agent 融合专项 Phase 7 已完成（2026-08-27）：新增项目级`.pi/extensions/qa-core-tools.ts`，只声明`query_metric`、`search_authorized_knowledge`、`get_product`和`get_order_snapshot`四项只读工具及加载确认命令。RPC sidecar 保持`--no-extensions`和`--no-builtin-tools`，仅以明确`--extension`路径加载该文件；启动后通过`get_commands`确认`qa-core-tools`命令，安全状态新增`extensionLoaded`。`npm run pi:rpc:gateway:smoke`实际返回`extensionLoaded=true`、无内置工具、无会话和离线；Python Gateway 和 Extension 静态合同回归通过。Extension 不包含 Bash、文件、网络或子进程调用，工具执行器尚未连接 Python Registry，未发送业务 Prompt 或执行写操作。下一阶段为 Pi 到 Python Tool Registry 的受控调用桥与结果关联。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。

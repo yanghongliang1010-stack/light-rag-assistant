@@ -26,6 +26,7 @@ class PiRuntimeState:
     no_builtin_tools: bool
     no_session: bool
     offline: bool
+    extension_loaded: bool
 
 
 class PiRpcGateway:
@@ -122,7 +123,7 @@ def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:
         or not isinstance(data, dict)
     ):
         raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
-    values = ("modelConfigured", "noBuiltinTools", "noSession", "offline")
+    values = ("modelConfigured", "noBuiltinTools", "noSession", "offline", "extensionLoaded")
     if any(not isinstance(data.get(key), bool) for key in values):
         raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
     return PiRuntimeState(
@@ -130,4 +131,5 @@ def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:
         no_builtin_tools=data["noBuiltinTools"],
         no_session=data["noSession"],
         offline=data["offline"],
+        extension_loaded=data["extensionLoaded"],
     )

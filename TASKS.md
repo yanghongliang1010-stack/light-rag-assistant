@@ -511,3 +511,27 @@
 - Tool Registry 仅注册四项只读业务能力，未注册写操作。
 - Registry 尚未挂载到 Pi 进程，默认 QA Core 问答保持不变。
 - 下一阶段是 Phase 7 最小 Pi Extension。
+
+---
+
+## Pi Agent 融合专项：Phase 7 最小 Pi Extension
+
+### 目标
+
+让 Pi 仅加载 QA Core 的四项只读工具声明，避免任何自动发现或内置工具获得执行权限。
+
+### 任务
+
+- [x] 创建项目级`.pi/extensions/qa-core-tools.ts`。
+- [x] 仅注册四项 Phase 6 的只读工具与一个加载确认命令。
+- [x] 禁止 Extension 使用 Bash、文件读写、网络或子进程能力。
+- [x] 修改 RPC sidecar：禁止自动发现，只显式加载该 Extension。
+- [x] 通过`get_commands`确认 Extension 已加载，不以日志或路径推断代替。
+- [x] 完成静态合同回归、Python Gateway 回归与实际 Pi 冒烟验证。
+- [x] 在 Pi 到 Python Tool Registry 桥接前停止。
+
+### 当前门禁
+
+- Pi 已识别四项工具合同，但没有获得业务数据或工具执行后端。
+- 默认`qa_core`运行时保持不变。
+- 下一阶段是受控 Tool Registry 调用桥与工具结果关联。

@@ -9,7 +9,9 @@ const MAX_STDERR_BYTES = 4096;
 const TIMEOUT_MS = 10_000;
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const runtimeRoot = resolve(scriptDirectory, "..");
+const repositoryRoot = resolve(runtimeRoot, "..");
 const piExecutable = join(runtimeRoot, "node_modules", ".bin", "pi");
+const extensionPath = join(repositoryRoot, ".pi", "extensions", "qa-core-tools.ts");
 
 const input = await readSingleRequest();
 const request = parseRequest(input);
@@ -25,6 +27,8 @@ try {
       "rpc",
       "--no-session",
       "--no-builtin-tools",
+      "--extension",
+      extensionPath,
       "--no-extensions",
       "--no-skills",
       "--no-prompt-templates",
@@ -49,6 +53,7 @@ try {
   );
 
   const state = await getState(child, request.id);
+  const extensionLoaded = await getExtensionState(child, request.id);
   writeResponse({
     id: request.id,
     type: "response",
@@ -59,6 +64,7 @@ try {
       noBuiltinTools: true,
       noSession: state.sessionFile == null,
       offline: true,
+      extensionLoaded,
     },
   });
 } catch {
@@ -102,11 +108,10 @@ function parseRequest(input) {
 function getState(pi, requestId) {
   return new Promise((resolveState, rejectState) => {
     let stdoutBuffer = "";
-    let stderrSize = 0;
-    let matchingResponse = null;
+    let settled = false;
     pi.stdout.setEncoding("utf8");
     pi.stderr.setEncoding("utf8");
-    pi.stdout.on("data", (chunk) => {
+    const onData = (chunk) => {
       stdoutBuffer += chunk;
       while (true) {
         const newlineIndex = stdoutBuffer.indexOf("\n");
@@ -122,27 +127,73 @@ function getState(pi, requestId) {
             message.id === requestId &&
             message.success === true
           ) {
-            matchingResponse = message;
-            pi.stdin.end();
+            settled = true;
+            pi.stdout.off("data", onData);
+            resolveState(message.data);
+            return;
           }
         } catch {
+          pi.stdout.off("data", onData);
           rejectState(new Error("PI_RPC_RESPONSE_INVALID"));
+          return;
         }
       }
-    });
-    pi.stderr.on("data", (chunk) => {
-      stderrSize = Math.min(MAX_STDERR_BYTES, stderrSize + Buffer.byteLength(chunk, "utf8"));
-    });
+    };
+    pi.stdout.on("data", onData);
+    pi.stderr.on("data", () => {});
     timeoutHandle = setTimeout(() => {
       pi.kill("SIGTERM");
       rejectState(new Error("PI_RPC_TIMEOUT"));
     }, TIMEOUT_MS);
     pi.once("error", rejectState);
-    pi.once("close", (code) => {
-      if (matchingResponse?.data && code === 0) resolveState(matchingResponse.data);
-      else rejectState(new Error("PI_RPC_UNAVAILABLE"));
+    pi.once("close", () => {
+      if (!settled) rejectState(new Error("PI_RPC_UNAVAILABLE"));
     });
     pi.stdin.write(`${JSON.stringify({ id: requestId, type: "get_state" })}\n`);
+  });
+}
+
+function getExtensionState(pi, requestId) {
+  return new Promise((resolveExtension, rejectExtension) => {
+    let stdoutBuffer = "";
+    let settled = false;
+    const commandId = `${requestId}-commands`;
+    const onData = (chunk) => {
+      stdoutBuffer += chunk;
+      while (true) {
+        const newlineIndex = stdoutBuffer.indexOf("\n");
+        if (newlineIndex === -1) break;
+        const line = stdoutBuffer.slice(0, newlineIndex).replace(/\r$/, "");
+        stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1);
+        if (!line) continue;
+        try {
+          const message = JSON.parse(line);
+          if (
+            message.type === "response" &&
+            message.command === "get_commands" &&
+            message.id === commandId &&
+            message.success === true &&
+            Array.isArray(message.data?.commands)
+          ) {
+            settled = true;
+            pi.stdout.off("data", onData);
+            pi.stdin.end();
+            resolveExtension(message.data.commands.some((item) => item?.name === "qa-core-tools"));
+            return;
+          }
+        } catch {
+          pi.stdout.off("data", onData);
+          rejectExtension(new Error("PI_RPC_RESPONSE_INVALID"));
+          return;
+        }
+      }
+    };
+    pi.stdout.on("data", onData);
+    pi.once("error", rejectExtension);
+    pi.once("close", () => {
+      if (!settled) rejectExtension(new Error("PI_RPC_UNAVAILABLE"));
+    });
+    pi.stdin.write(`${JSON.stringify({ id: commandId, type: "get_commands" })}\n`);
   });
 }
 

@@ -1,6 +1,8 @@
 .venv/
 node_modules/
-.pi/
+.pi/*
+!.pi/extensions/
+!.pi/extensions/qa-core-tools.ts
 npm-debug.log*
 .env
 .env.*
