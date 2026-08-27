@@ -48,7 +48,7 @@ Pi --mode rpc --no-session --no-builtin-tools
 | Agent Runtime Adapter | 本分支新增`app/agent_runtime.py` | 立即采用 |
 | 规则优先 Router | `app/routing.py` | 原样保留，不能交给模型改写 |
 | Knowledge / Database / Mixed 路由 | 授权 RAG、受控指标、混合分析 | 原样复用 |
-| Tool Registry | `app/tool_registry.py`与业务服务 | 已建立四项只读 Tool Contract；下一阶段仅由 Pi Extension 注册 |
+| Tool Registry | `app/tool_registry.py`与业务服务 | 已建立四项只读 Tool Contract，并只通过本机 Unix Socket 提供给明确加载的 Pi Extension |
 | Memory | `app/memory.py` | 继续只保存短期引用和偏好 |
 | Checkpoint / Queue | 导入任务、Redis、Celery、Checkpoint | 继续只服务长任务 |
 | 日志、指标、降级 | 关联 ID、AI/API/导入指标、失败矩阵 | 扩展 Pi 运行时事件，不复制系统 |

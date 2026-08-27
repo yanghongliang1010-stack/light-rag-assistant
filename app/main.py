@@ -89,6 +89,7 @@ from app.schemas import (
 from app.service import EcommerceAssistant
 from app.settings import bailian_rag_status, load_dotenv
 from app.structured_metrics import service_from_environment as structured_metrics_from_environment
+from app.tool_registry import create_read_only_tool_registry
 from app.web_security import https_enabled, issue_csrf_cookie, require_csrf
 
 app = FastAPI(
@@ -119,9 +120,22 @@ assistant = EcommerceAssistant(
     ),
     execution_recorder=recorder_from_environment(),
 )
-agent_runtime = runtime_from_environment(assistant, pi_gateway=pi_gateway_from_environment())
+pi_tool_registry = create_read_only_tool_registry(
+    commerce=commerce_store,
+    structured_metrics=structured_metrics,
+    authorized_rag=authorized_rag,
+)
+pi_gateway = pi_gateway_from_environment(tool_registry=pi_tool_registry)
+agent_runtime = runtime_from_environment(assistant, pi_gateway=pi_gateway)
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
+
+
+@app.on_event("shutdown")
+def close_pi_tool_bridge() -> None:
+    """进程停止时清理仅供 Pi sidecar 使用的本机 Unix Socket。"""
+    if pi_gateway is not None:
+        pi_gateway.close()
 
 
 @app.middleware("http")

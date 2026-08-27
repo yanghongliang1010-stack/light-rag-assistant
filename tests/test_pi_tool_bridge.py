@@ -1,0 +1,111 @@
+"""Pi 本机工具桥接：协议、数据范围和 Node 客户端回归。"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from app.commerce import CommerceStore
+from app.pi_tool_bridge import PiToolBridgeServer
+from app.tool_registry import create_read_only_tool_registry
+
+
+class PiToolBridgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        root = Path(self.directory.name)
+        (root / "products.json").write_text(
+            '[{"product_id":"P1001","name":"商品一","price":9.9,"stock":8,'
+            '"status":"In Stock","description":"not exposed"}]',
+            encoding="utf-8",
+        )
+        (root / "orders.json").write_text("[]", encoding="utf-8")
+        registry = create_read_only_tool_registry(
+            commerce=CommerceStore(root), structured_metrics=None, authorized_rag=None
+        )
+        self.bridge = PiToolBridgeServer(registry)
+        self.socket_path = self.bridge.start()
+
+    def tearDown(self) -> None:
+        self.bridge.close()
+        self.directory.cleanup()
+
+    def test_bridge_uses_private_socket_and_only_server_side_owner_context(self) -> None:
+        self.assertEqual(stat.S_IMODE(self.socket_path.stat().st_mode), 0o600)
+        response = _request(
+            self.socket_path,
+            {
+                "id": "bridge-test-1",
+                "type": "tool_call",
+                "tool_name": "get_product",
+                "arguments": {"product_id": "P1001"},
+            },
+        )
+        self.assertEqual(response["id"], "bridge-test-1")
+        self.assertTrue(response["result"]["success"])
+        self.assertEqual(response["result"]["data"]["stock"], 8)
+        self.assertNotIn("description", response["result"]["data"])
+
+    def test_bridge_rejects_unknown_shape_before_registry_execution(self) -> None:
+        response = _request(
+            self.socket_path,
+            {
+                "id": "bridge-test-2",
+                "type": "tool_call",
+                "tool_name": "get_product",
+                "arguments": {"product_id": "P1001"},
+                "actor_role": "owner",
+            },
+        )
+        self.assertFalse(response["result"]["success"])
+        self.assertEqual(response["result"]["error_code"], "TOOL_BRIDGE_REQUEST_INVALID")
+
+    def test_node_client_calls_the_local_bridge(self) -> None:
+        script = (
+            Path(__file__).resolve().parent.parent
+            / "pi-runtime"
+            / "scripts"
+            / "tool-bridge-smoke.mjs"
+        )
+        environment = {
+            "PATH": os.environ.get("PATH", ""),
+            "QA_CORE_PI_TOOL_BRIDGE_SOCKET": str(self.socket_path),
+        }
+        completed = subprocess.run(
+            ["node", str(script)],
+            capture_output=True,
+            check=False,
+            cwd=script.parent.parent,
+            env=environment,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        result = json.loads(completed.stdout)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["tool_name"], "get_product")
+        self.assertEqual(result["data"]["product_id"], "P1001")
+
+
+def _request(socket_path: Path, request: dict[str, object]) -> dict[str, object]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(5)
+        client.connect(str(socket_path))
+        client.sendall((json.dumps(request) + "\n").encode())
+        chunks: list[bytes] = []
+        while True:
+            chunk = client.recv(4_096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    return json.loads(b"".join(chunks).decode())
+
+
+if __name__ == "__main__":
+    unittest.main()

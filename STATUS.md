@@ -20,6 +20,8 @@ Pi Agent 融合专项 Phase 6 已完成（2026-08-27）：新增集中`ToolRegis
 
 Pi Agent 融合专项 Phase 7 已完成（2026-08-27）：新增项目级`.pi/extensions/qa-core-tools.ts`，只声明`query_metric`、`search_authorized_knowledge`、`get_product`和`get_order_snapshot`四项只读工具及加载确认命令。RPC sidecar 保持`--no-extensions`和`--no-builtin-tools`，仅以明确`--extension`路径加载该文件；启动后通过`get_commands`确认`qa-core-tools`命令，安全状态新增`extensionLoaded`。`npm run pi:rpc:gateway:smoke`实际返回`extensionLoaded=true`、无内置工具、无会话和离线；Python Gateway 和 Extension 静态合同回归通过。Extension 不包含 Bash、文件、网络或子进程调用，工具执行器尚未连接 Python Registry，未发送业务 Prompt 或执行写操作。下一阶段为 Pi 到 Python Tool Registry 的受控调用桥与结果关联。
 
+Pi Agent 融合专项 Phase 8 已完成（2026-08-27）：新增`PiToolBridgeServer`，通过`/private/tmp`下单次私有目录的 Unix Socket，将明确加载的 Pi Extension 限定连接到 Phase 6 的四项只读工具。目录权限`0700`、Socket 权限`0600`，桥接请求限为一条 16 KiB JSONL 且只接受固定字段；调用身份与只读权限只在 Python 端固定，Node 端只获得 Socket 路径。`tests.test_pi_tool_bridge`实际验证 Python Socket 协议、字段范围和 Node 客户端到`get_product`的回传；`tests.test_pi_rpc_gateway`验证仅在注入 Registry 时传递路径并在关闭后清理。`npm run pi:rpc:gateway:smoke`仍返回`extensionLoaded=true`、无内置工具、无会话和离线。Pi 聊天回合、模型调用、业务 Prompt、工具编排和浏览器流程仍未启用；默认`qa_core`运行时不变。详见`docs/project/PI_PHASE8_TOOL_BRIDGE.md`。
+
 ## 已完成
 
 - 已新增受控任务状态查询：登录管理员只能查看自己创建的导入任务；页面展示已完成步骤/总步骤、最近完成步骤、失败环节、完成时间与安全的处理建议，不展示文件、路径、业务数据、失败码或异常堆栈。

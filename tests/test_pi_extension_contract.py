@@ -34,7 +34,8 @@ class PiExtensionContractTests(unittest.TestCase):
             "spawn(",
         ):
             self.assertNotIn(forbidden, content)
-        self.assertIn("TOOL_BACKEND_NOT_ATTACHED", content)
+        self.assertIn("callToolBridge", content)
+        self.assertNotIn("TOOL_BACKEND_NOT_ATTACHED", content)
 
 
 if __name__ == "__main__":

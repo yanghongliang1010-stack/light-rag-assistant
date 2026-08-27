@@ -30,7 +30,7 @@ sidecar 先执行`get_state`，再执行`get_commands`，只有发现`qa-core-to
 
 ## 当前执行边界
 
-工具参数与名称和 Phase 6 的 Pydantic 合同一致；Extension 本身不包含文件、Shell、网络或进程调用。其工具执行器当前返回统一的`TOOL_BACKEND_NOT_ATTACHED`，因为 Pi 到 Python `ToolRegistry`的受控调用桥尚未建立。
+工具参数与名称和 Phase 6 的 Pydantic 合同一致；Extension 本身不包含文件、Shell、网络或进程调用。Phase 8 已将其执行器接到本机 Unix Socket Tool Bridge；桥接合同见[`PI_PHASE8_TOOL_BRIDGE.md`](PI_PHASE8_TOOL_BRIDGE.md)。
 
 因此，本阶段只证明 Extension 的显式加载和工具声明，不让 Pi 获得 QA Core 数据、文档、数据库、密钥或业务写入能力。默认`qa_core`运行时仍不启动 Pi。
 
@@ -40,4 +40,4 @@ sidecar 先执行`get_state`，再执行`get_commands`，只有发现`qa-core-to
 - `tests.test_pi_rpc_gateway`验证 Python 只接受带`extensionLoaded`的受控 sidecar 响应。
 - `npm run pi:rpc:gateway:smoke`实际启动 Pi，输出`extensionLoaded=true`、`noBuiltinTools=true`、`noSession=true`和`offline=true`。
 
-下一阶段再建立 Pi 到 Python Tool Registry 的受控调用桥；在桥接、工具结果关联和失败恢复验证完成前，不发送业务 Prompt。
+在 Pi 聊天回合、工具结果关联、失败恢复与端到端验证完成前，不发送业务 Prompt。

@@ -535,3 +535,25 @@
 - Pi 已识别四项工具合同，但没有获得业务数据或工具执行后端。
 - 默认`qa_core`运行时保持不变。
 - 下一阶段是受控 Tool Registry 调用桥与工具结果关联。
+
+---
+
+## Pi Agent 融合专项：Phase 8 受控 Tool Bridge
+
+### 目标
+
+将 Pi Extension 的四项只读工具通过仅本机可访问的受控通道连接到`ToolRegistry`，不开放网络能力或写操作。
+
+### 任务
+
+- [x] 建立私有 Unix Socket JSONL bridge，并限制单请求大小与固定字段。
+- [x] 由服务端固定负责人只读权限，继续使用 Registry 的白名单、参数校验与稳定错误码。
+- [x] 将 Socket 路径仅传给本次 Pi sidecar 与明确加载的 Extension。
+- [x] 验证 Socket 权限、请求拒绝、Node 到 Python 的只读工具结果和关闭清理。
+- [x] 重新验证显式 Extension 加载仍处于无内置工具、无会话和离线边界。
+
+### 当前门禁
+
+- Pi Extension 能通过本机 Unix Socket 调用四项既有只读工具；默认`qa_core`运行时不变。
+- Pi 聊天执行、工具编排、事件映射、失败恢复、浏览器流程和真实数据运行均未接入。
+- 下一阶段是受控 Pi 聊天回合与工具事件/结果关联设计，必须先定义模型、Prompt、回退和验证边界。

@@ -11,6 +11,8 @@ from typing import Callable
 from uuid import uuid4
 
 from app.agent_runtime import AgentRuntimeRequest
+from app.pi_tool_bridge import PiToolBridgeServer
+from app.tool_registry import ToolRegistry
 
 _MAX_RPC_OUTPUT_BYTES = 16 * 1024
 _DEFAULT_TIMEOUT_SECONDS = 10.0
@@ -40,10 +42,13 @@ class PiRpcGateway:
         runtime_root: Path | None = None,
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
         runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+        tool_registry: ToolRegistry | None = None,
     ) -> None:
         self._runtime_root = runtime_root or Path(__file__).resolve().parent.parent / "pi-runtime"
         self._timeout_seconds = timeout_seconds
         self._runner = runner
+        self._tool_registry = tool_registry
+        self._tool_bridge: PiToolBridgeServer | None = None
 
     def get_state(self) -> PiRuntimeState:
         """执行 Pi 的离线 `get_state`；不发送问题、模型输入或工具调用。"""
@@ -59,7 +64,7 @@ class PiRpcGateway:
                 text=True,
                 capture_output=True,
                 cwd=self._runtime_root,
-                env=_sidecar_environment(),
+                env=_sidecar_environment(tool_bridge_socket=self._tool_bridge_socket()),
                 timeout=self._timeout_seconds,
                 check=False,
             )
@@ -68,6 +73,19 @@ class PiRpcGateway:
         if completed.returncode != 0:
             raise PiRpcGatewayError("PI_RPC_SIDECAR_UNAVAILABLE")
         return _parse_state_response(completed.stdout, request_id)
+
+    def close(self) -> None:
+        """释放为 Pi 创建的单次进程内 Unix Socket 工具桥接。"""
+        if self._tool_bridge is not None:
+            self._tool_bridge.close()
+            self._tool_bridge = None
+
+    def _tool_bridge_socket(self) -> str | None:
+        if self._tool_registry is None:
+            return None
+        if self._tool_bridge is None:
+            self._tool_bridge = PiToolBridgeServer(self._tool_registry)
+        return str(self._tool_bridge.start())
 
     def run(self, request: AgentRuntimeRequest):
         """验证 Pi 进程边界后拒绝尚未配置的 Pi 聊天运行时。
@@ -80,17 +98,19 @@ class PiRpcGateway:
         raise PiRpcGatewayError("PI_RUNTIME_CHAT_NOT_CONFIGURED")
 
 
-def pi_gateway_from_environment() -> PiRpcGateway | None:
+def pi_gateway_from_environment(
+    *, tool_registry: ToolRegistry | None = None
+) -> PiRpcGateway | None:
     """仅在明确选择 Pi 运行时时创建 sidecar Gateway。"""
     mode = os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() or "qa_core"
     if mode != "pi":
         return None
-    return PiRpcGateway()
+    return PiRpcGateway(tool_registry=tool_registry)
 
 
-def _sidecar_environment() -> dict[str, str]:
+def _sidecar_environment(*, tool_bridge_socket: str | None = None) -> dict[str, str]:
     """只传递 Pi 启动需要的基础环境；sidecar 自行创建临时 Pi 配置目录。"""
-    return {
+    environment = {
         "HOME": os.getenv("HOME", ""),
         "LANG": os.getenv("LANG", "C.UTF-8"),
         "LC_CTYPE": os.getenv("LC_CTYPE", "C.UTF-8"),
@@ -100,6 +120,9 @@ def _sidecar_environment() -> dict[str, str]:
         "PI_SKIP_VERSION_CHECK": "1",
         "PI_TELEMETRY": "0",
     }
+    if tool_bridge_socket is not None:
+        environment["QA_CORE_PI_TOOL_BRIDGE_SOCKET"] = tool_bridge_socket
+    return environment
 
 
 def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:

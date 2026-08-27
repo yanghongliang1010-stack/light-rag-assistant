@@ -15,6 +15,7 @@ from app.pi_rpc_gateway import (
     PiRpcGatewayError,
     pi_gateway_from_environment,
 )
+from app.tool_registry import ToolRegistry
 
 
 class PiRpcGatewayTests(unittest.TestCase):
@@ -61,6 +62,67 @@ class PiRpcGatewayTests(unittest.TestCase):
         sent = json.loads(str(captured["input"]))
         self.assertEqual(sent["type"], "get_state")
         self.assertNotIn("question", sent)
+
+    def test_state_probe_only_passes_a_tool_bridge_socket_when_registry_is_supplied(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            stdout = json.dumps(
+                {
+                    "id": request["id"],
+                    "type": "response",
+                    "command": "get_state",
+                    "success": True,
+                    "data": {
+                        "modelConfigured": False,
+                        "noBuiltinTools": True,
+                        "noSession": True,
+                        "offline": True,
+                        "extensionLoaded": True,
+                    },
+                }
+            )
+            return subprocess.CompletedProcess(args[0], 0, stdout=f"{stdout}\n", stderr="")
+
+        gateway = PiRpcGateway(runtime_root=self.runtime_root, runner=runner)
+        gateway.get_state()
+        self.assertNotIn("QA_CORE_PI_TOOL_BRIDGE_SOCKET", captured["env"])
+
+    def test_state_probe_creates_and_cleans_up_private_bridge_for_registry(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            stdout = json.dumps(
+                {
+                    "id": request["id"],
+                    "type": "response",
+                    "command": "get_state",
+                    "success": True,
+                    "data": {
+                        "modelConfigured": False,
+                        "noBuiltinTools": True,
+                        "noSession": True,
+                        "offline": True,
+                        "extensionLoaded": True,
+                    },
+                }
+            )
+            return subprocess.CompletedProcess(args[0], 0, stdout=f"{stdout}\n", stderr="")
+
+        gateway = PiRpcGateway(
+            runtime_root=self.runtime_root,
+            runner=runner,
+            tool_registry=ToolRegistry(),
+        )
+        gateway.get_state()
+        socket_path = Path(captured["env"]["QA_CORE_PI_TOOL_BRIDGE_SOCKET"])
+        self.assertTrue(socket_path.is_socket())
+        gateway.close()
+        self.assertFalse(socket_path.exists())
 
     def test_invalid_sidecar_response_is_rejected(self) -> None:
         gateway = PiRpcGateway(

@@ -47,6 +47,9 @@ try {
         PI_OFFLINE: "1",
         PI_SKIP_VERSION_CHECK: "1",
         PI_TELEMETRY: "0",
+        ...(process.env.QA_CORE_PI_TOOL_BRIDGE_SOCKET
+          ? { QA_CORE_PI_TOOL_BRIDGE_SOCKET: process.env.QA_CORE_PI_TOOL_BRIDGE_SOCKET }
+          : {}),
       },
       stdio: ["pipe", "pipe", "pipe"],
     },
