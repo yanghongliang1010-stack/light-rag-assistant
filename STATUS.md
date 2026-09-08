@@ -2,6 +2,8 @@
 
 ## 当前阶段
 
+阶段 12 知识库流程本机 HTTP 验收（2026-09-08）：私有 PostgreSQL 16（`127.0.0.1:55432`）此前未随重启恢复，导致 Pilot 处于数据库不可用降级态；已用 EDB PG16 二进制重新启动该私有实例，Pilot `/ready` 数据库组件恢复 READY、`/health/live` 200（1.1.1）、未登录知识库接口继续 401。新增可复跑脚本`scripts/run_kb_http_acceptance.py`：在临时 SQLite、临时管理员与手工公开合成资料上，以真实本机 HTTP 完成登录 → CSRF 发布（201）→ 版本列表（只含摘要不含正文）→ 文档问答（`rag_evidence` 关联新发布版本键与`retrieval-local-tfidf-v1`、返回 1 个来源）→ 退出后 401 的全流程验收，输出安全摘要。该验收不读取真实数据、不动 Pilot 版本历史。浏览器视觉验收（页面文件选择与发布）仍待负责人登录 Pilot 后执行；负责人浏览器登录遇到阻碍，账号状态已排查为正常（active、无锁定、失败计数 0），问题在浏览器端。
+
 Pi Agent 融合专项 Phase 11 完成（2026-09-08）：在 Node 24.19.0（本机`/usr/local/bin/node`，见`pi-runtime/.nvmrc`；nvm 默认 v20 不满足 Pi 引擎要求）位于 PATH 时，经负责人批准 Provider、公开合成范围与费用边界后，以受控入口`.venv/bin/python -m scripts.run_pi_synthetic_model_probe`执行一次真实外部单轮调用：`deepseek / deepseek-v4-flash`仅接收固定公开合成提示词，返回`responseConfirmed=true`，事件收敛为`agent_start → agent_end → agent_settled`且工具调用为 0；输出只含安全聚合摘要，未保存提示词或模型正文。针对性 Gateway/契约回归 19 项通过。该调用证明 Provider 连通性与结果转换，不代表业务 Prompt、工具编排、浏览器问答或真实数据运行已启用；默认`qa_core`运行时保持不变。后续是否进入单轮业务问答或工具编排需负责人按专项规范另行确认。
 
 Pi Agent 融合专项 Phase 11（2026-08-27）：已为 DeepSeek 配置增加`zsh scripts/configure_pi_deepseek_key.sh`。脚本以隐藏输入方式更新本机 Git 忽略的`.env`，固定启用开关与`deepseek-v4-flash`模型标识，并将文件权限收紧至`0600`；脚本本身不联网、不发送 Prompt 或输出密钥。负责人已完成本机密钥写入，受控`--no-refresh`认证检查返回`authStatus=ready`；检查使用临时 Pi 配置目录，不发送 Prompt、业务数据或模型请求。
