@@ -103,9 +103,7 @@ class MixedAnalysisKbIntegrationTests(unittest.TestCase):
     def test_model_composer_called_only_after_persisted_authorized_evidence(self) -> None:
         bundle = self.service.prepare("退货政策是什么")
         self.assertEqual(bundle.metric_result.evidence.metric, MetricName.SALES_AMOUNT)
-        self.assertEqual(
-            bundle.rag_result.evidence.knowledge_base_version_key, KB_VERSION_KEY
-        )
+        self.assertEqual(bundle.rag_result.evidence.knowledge_base_version_key, KB_VERSION_KEY)
         self.assertEqual(
             bundle.rag_result.evidence.knowledge_base_version_id,
             self.publication.knowledge_base_version_id,
@@ -139,9 +137,7 @@ class MixedAnalysisKbIntegrationTests(unittest.TestCase):
         class _FailingProvider:
             def chat(self, request):  # noqa: ANN001 - 最小替身签名
                 del request
-                raise LLMProviderUnavailable(
-                    "LOCAL_MODEL_APPROVED", "MODEL_RESPONSE_UNAVAILABLE"
-                )
+                raise LLMProviderUnavailable("LOCAL_MODEL_APPROVED", "MODEL_RESPONSE_UNAVAILABLE")
 
         with patch("app.mixed_analysis.configured_llm_provider", return_value=_FailingProvider()):
             with self.assertRaisesRegex(MixedModelError, "LOCAL_MODEL_UNAVAILABLE"):

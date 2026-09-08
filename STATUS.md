@@ -2,6 +2,8 @@
 
 ## 当前阶段
 
+阶段 12 任务 5 Pilot 运行配置适配（2026-09-09）：`/ready` 从`pilot_login_only`演进为`pilot_operations`——新增对本机回环 Redis 的有界 PING 探测（遵守`RELIABILITY_TIMEOUT_CONTRACT`），数据库与 Redis 任一不可用即`not_ready`；Worker 无跨进程心跳，固定如实报告`NOT_VERIFIED`（不把已部署 LaunchAgent 当作存活证明）。公开合成回归 318 项通过；Pilot web 重启后真实输出：`status=ready`、`database=READY`、`redis=READY（PING 通过）`、`worker=NOT_VERIFIED`、外部 AI 禁用。告警（显式开关驱动）、缓存（无 Redis 缓存实现，合同级）与每日使用记录（已收尾）复核无需调整。合同文档`HEALTH_READINESS_CONTRACT.md`已同步。
+
 阶段 12 混合分析组合回归（2026-09-09）：新增`tests/test_mixed_analysis_kb_integration.py`，首次把持久化授权知识库（临时 SQLite 已发布版本，真实`DatabaseAuthorizedRagService`检索）与混合分析编排、Provider 替身组合验证：结构化事实与已发布授权证据双齐备时模型组织器才被调用，其请求包含知识库版本凭证；模型不可用时返回`LOCAL_MODEL_UNAVAILABLE`且只降级为本地双证据展示、不补造经营结论。本机未安装任何本地模型运行时，负责人已决定不下载模型、以受控替身验证；"真实本地模型运行"挂起，需在负责人决定安装运行时（如 Ollama）后进行。全量 315 项测试通过（1 项跳过）。
 
 阶段 12 知识库流程本机 HTTP 验收（2026-09-08）：私有 PostgreSQL 16（`127.0.0.1:55432`）此前未随重启恢复，导致 Pilot 处于数据库不可用降级态；已用 EDB PG16 二进制重新启动该私有实例，Pilot `/ready` 数据库组件恢复 READY、`/health/live` 200（1.1.1）、未登录知识库接口继续 401。新增可复跑脚本`scripts/run_kb_http_acceptance.py`：在临时 SQLite、临时管理员与手工公开合成资料上，以真实本机 HTTP 完成登录 → CSRF 发布（201）→ 版本列表（只含摘要不含正文）→ 文档问答（`rag_evidence` 关联新发布版本键与`retrieval-local-tfidf-v1`、返回 1 个来源）→ 退出后 401 的全流程验收，输出安全摘要。该验收不读取真实数据、不动 Pilot 版本历史。浏览器视觉验收（页面文件选择与发布）仍待负责人登录 Pilot 后执行；负责人浏览器登录遇到阻碍，账号状态已排查为正常（active、无锁定、失败计数 0），问题在浏览器端。

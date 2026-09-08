@@ -31,6 +31,7 @@ from app.main import (
     publish_knowledge_base,
     system_status,
 )
+from app.readiness import _pilot_redis_component
 from app.retrieval import SearchResult
 from app.routing import Intent, RouteDecision
 from app.schemas import ChatRequest, DependencyStatusResponse, KnowledgeBasePublishRequest
@@ -180,29 +181,101 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.profile, "public_demo")
         self.assertEqual(response.components[0].name, "public_demo")
 
-    def test_pilot_readiness_rejects_missing_login_database_configuration(self) -> None:
+    def test_pilot_readiness_rejects_missing_operations_dependencies(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True):
             response = health_ready()
         self.assertEqual(response.status, "not_ready")
-        self.assertEqual(response.profile, "pilot_login_only")
+        self.assertEqual(response.profile, "pilot_operations")
         self.assertEqual(response.components[0].state, "UNAVAILABLE")
+        self.assertEqual(response.components[1].state, "UNAVAILABLE")
 
-    def test_pilot_readiness_reports_login_ready_without_claiming_worker_ready(self) -> None:
+    def test_pilot_readiness_ready_when_database_and_redis_pass_worker_unverified(self) -> None:
         database = DependencyStatusResponse(
             name="database",
             state="READY",
             required=True,
             reason="safe test database readiness",
         )
+        broker = DependencyStatusResponse(
+            name="redis",
+            state="READY",
+            required=True,
+            reason="safe test redis readiness",
+        )
         with (
             patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True),
             patch("app.readiness._pilot_database_component", return_value=database),
+            patch("app.readiness._pilot_redis_component", return_value=broker),
         ):
             response = health_ready()
         self.assertEqual(response.status, "ready")
-        self.assertEqual(response.profile, "pilot_login_only")
+        self.assertEqual(response.profile, "pilot_operations")
         self.assertEqual(response.components[0].state, "READY")
-        self.assertEqual(response.components[1].state, "NOT_REQUIRED")
+        self.assertEqual(response.components[1].state, "READY")
+        self.assertEqual(response.components[2].name, "worker")
+        self.assertEqual(response.components[2].state, "NOT_VERIFIED")
+
+    def test_pilot_readiness_not_ready_when_redis_probe_fails(self) -> None:
+        database = DependencyStatusResponse(
+            name="database",
+            state="READY",
+            required=True,
+            reason="safe test database readiness",
+        )
+        broker = DependencyStatusResponse(
+            name="redis",
+            state="UNAVAILABLE",
+            required=True,
+            reason="safe test redis unavailability",
+        )
+        with (
+            patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True),
+            patch("app.readiness._pilot_database_component", return_value=database),
+            patch("app.readiness._pilot_redis_component", return_value=broker),
+        ):
+            response = health_ready()
+        self.assertEqual(response.status, "not_ready")
+        self.assertEqual(response.profile, "pilot_operations")
+
+    def test_pilot_redis_probe_is_ready_when_ping_succeeds(self) -> None:
+        class _FakeRedisClient:
+            def ping(self) -> bool:
+                return True
+
+            def close(self) -> None:
+                return None
+
+        with (
+            patch.dict(
+                os.environ,
+                {"QA_CORE_REDIS_URL": "redis://127.0.0.1:16379/0"},
+                clear=True,
+            ),
+            patch("app.readiness.redis.Redis.from_url", return_value=_FakeRedisClient()),
+        ):
+            component = _pilot_redis_component()
+        self.assertEqual(component.state, "READY")
+        self.assertTrue(component.required)
+
+    def test_pilot_redis_probe_is_unavailable_when_ping_fails(self) -> None:
+        class _FakeRedisClient:
+            def ping(self) -> bool:
+                raise RuntimeError("connection refused")
+
+            def close(self) -> None:
+                return None
+
+        with (
+            patch.dict(
+                os.environ,
+                {"QA_CORE_REDIS_URL": "redis://127.0.0.1:16379/0"},
+                clear=True,
+            ),
+            patch("app.readiness.redis.Redis.from_url", return_value=_FakeRedisClient()),
+        ):
+            component = _pilot_redis_component()
+        self.assertEqual(component.state, "UNAVAILABLE")
+        self.assertTrue(component.required)
 
     def test_unknown_environment_is_not_ready(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "staging"}, clear=True):

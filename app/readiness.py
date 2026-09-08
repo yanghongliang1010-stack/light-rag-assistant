@@ -1,13 +1,18 @@
-"""区分进程存活与当前范围内依赖就绪状态，不建立任何外部连接。"""
+"""区分进程存活与当前范围内依赖就绪状态。
+
+除 Pilot 就绪检查会对本机回环 PostgreSQL 与 Redis 建立有界只读探测外，
+不连接外部服务。
+"""
 
 from __future__ import annotations
 
 import os
 
+import redis
 from sqlalchemy import text
 
 from app.auth_bootstrap import database_is_at_auth_foundation
-from app.runtime_reliability import create_runtime_engine
+from app.runtime_reliability import create_runtime_engine, get_celery_reliability_settings
 from app.schemas import DependencyStatusResponse, LivenessResponse, ReadinessResponse
 
 SERVICE_NAME = "nes-ai-qa-core"
@@ -21,7 +26,7 @@ def liveness() -> LivenessResponse:
 
 
 def readiness() -> ReadinessResponse:
-    """报告当前环境可用范围；Pilot 仅验证登录所需的本机数据库。"""
+    """报告当前环境可用范围；Pilot 报告数据库与 Redis 的真实探测结果。"""
     environment = os.getenv("QA_CORE_ENV", "dev").strip().lower() or "dev"
     if environment not in SUPPORTED_ENVIRONMENTS:
         return ReadinessResponse(
@@ -40,23 +45,22 @@ def readiness() -> ReadinessResponse:
 
     if environment == "pilot":
         database = _pilot_database_component()
+        broker = _pilot_redis_component()
         return ReadinessResponse(
-            status="ready" if database.state == "READY" else "not_ready",
+            status="ready"
+            if database.state == "READY" and broker.state == "READY"
+            else "not_ready",
             environment=environment,
-            profile="pilot_login_only",
+            profile="pilot_operations",
             components=[
                 database,
-                DependencyStatusResponse(
-                    name="redis",
-                    state="NOT_REQUIRED",
-                    required=False,
-                    reason="当前仅验证登录；真实异步导入前必须单独启用 Redis。",
-                ),
+                broker,
                 DependencyStatusResponse(
                     name="worker",
-                    state="NOT_REQUIRED",
+                    state="NOT_VERIFIED",
                     required=False,
-                    reason="当前仅验证登录；真实数据导入前必须单独启动 Worker。",
+                    reason="Pilot Worker 已部署为本机 LaunchAgent，但没有跨进程心跳，"
+                    "无法从只读探测证明其存活或队列消费。",
                 ),
                 DependencyStatusResponse(
                     name="external_ai",
@@ -91,6 +95,44 @@ def readiness() -> ReadinessResponse:
                 reason="测试和默认本地演示不调用外部 AI。",
             ),
         ],
+    )
+
+
+def _pilot_redis_component() -> DependencyStatusResponse:
+    """只读 PING 本机回环 Redis；连接与套接字等待遵守有限超时合同。"""
+    redis_url = os.getenv("QA_CORE_REDIS_URL", "").strip()
+    if not redis_url:
+        return DependencyStatusResponse(
+            name="redis",
+            state="UNAVAILABLE",
+            required=True,
+            reason="Pilot 运行配置要求 Redis 作为导入队列；未配置 QA_CORE_REDIS_URL。",
+        )
+    settings = get_celery_reliability_settings()
+    client: redis.Redis | None = None
+    try:
+        client = redis.Redis.from_url(
+            redis_url,
+            socket_connect_timeout=settings.redis_connect_timeout_seconds,
+            socket_timeout=settings.redis_socket_timeout_seconds,
+        )
+        if client.ping() is not True:
+            raise RuntimeError("redis ping failed")
+    except Exception:
+        return DependencyStatusResponse(
+            name="redis",
+            state="UNAVAILABLE",
+            required=True,
+            reason="Redis PING 失败（有限超时内），异步导入队列链路不可用。",
+        )
+    finally:
+        if client is not None:
+            client.close()
+    return DependencyStatusResponse(
+        name="redis",
+        state="READY",
+        required=True,
+        reason="Redis PING 通过，导入队列链路可用。",
     )
 
 

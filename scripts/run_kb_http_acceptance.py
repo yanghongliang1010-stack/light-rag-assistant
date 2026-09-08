@@ -128,18 +128,14 @@ class _HttpClient:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
         self.jar = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(self.jar)
-        )
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
     def request(
         self, method: str, path: str, payload: dict | None = None, *, csrf: bool = False
     ) -> tuple[int, dict]:
         headers = {"Content-Type": "application/json"}
         if csrf:
-            cookie = next(
-                (c for c in self.jar if c.name == CSRF_COOKIE_NAME), None
-            )
+            cookie = next((c for c in self.jar if c.name == CSRF_COOKIE_NAME), None)
             if cookie is None:
                 raise RuntimeError("CSRF Cookie 缺失。")
             headers["X-CSRF-Token"] = cookie.value
