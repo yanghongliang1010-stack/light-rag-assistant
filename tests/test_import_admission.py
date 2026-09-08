@@ -194,6 +194,17 @@ class ImportAdmissionTests(unittest.TestCase):
         )
         self.assertEqual(result.state, "pending")
 
+    def test_private_staging_rejects_not_yet_enabled_entity_kinds(self) -> None:
+        storage = PrivateImportStorage(Path(self.temp_dir.name) / "private-inputs")
+
+        for kind in ("INVENTORY_SNAPSHOT", "AFTER_SALE", "REFUND", "COST", "SETTLEMENT"):
+            with self.subTest(kind=kind):
+                upload = UploadFile(file=BytesIO(b"public synthetic"), filename="facts.csv")
+                with self.assertRaisesRegex(ImportAdmissionError, "UPLOAD_ENTITY_KIND_REJECTED"):
+                    asyncio.run(storage.stage(upload, entity_kind=kind))
+
+        self.assertFalse(storage.incoming_root.exists())
+
     def test_private_staging_rejects_unsafe_client_filenames_without_creating_files(self) -> None:
         storage = PrivateImportStorage(Path(self.temp_dir.name) / "private-inputs")
 

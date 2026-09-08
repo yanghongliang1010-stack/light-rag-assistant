@@ -44,6 +44,21 @@ from app.structured_metrics import (
 )
 from app.tools import choose_tool, execute_tool
 
+_AFTERSALES_RULE_PHRASES = (
+    "售后规则",
+    "售后政策",
+    "售后流程",
+    "退款政策",
+    "退货政策",
+    "七天无理由",
+)
+
+
+def _asks_aftersales_rules(question: str) -> bool:
+    """售后规则查询在无授权文档时使用 Q017 专属原因码。"""
+    normalized = question.strip().lower()
+    return any(phrase in normalized for phrase in _AFTERSALES_RULE_PHRASES)
+
 
 @dataclass(frozen=True)
 class AssistantResult:
@@ -209,6 +224,17 @@ class EcommerceAssistant:
         self, session_id: str, question: str, resolved: str, decision: RouteDecision
     ) -> AssistantResult:
         if self.authorized_rag is None:
+            if _asks_aftersales_rules(resolved):
+                boundary = unavailable_boundary("MISSING_AUTHORIZED_AFTERSALES_RULES")
+                self.memory.record(session_id, question, boundary.answer)
+                return self._result(
+                    boundary.answer,
+                    decision,
+                    session_id,
+                    resolved,
+                    answer_mode=boundary.answer_mode,
+                    degraded_reason=boundary.reason_code,
+                )
             return self._formal_route_boundary(session_id, question, resolved, decision)
         try:
             rag_result = self.authorized_rag.search(resolved)
@@ -227,7 +253,11 @@ class EcommerceAssistant:
                 degraded_reason=boundary.reason_code,
             )
         if not rag_result.sources:
-            boundary = unavailable_boundary("NO_RELEVANT_AUTHORIZED_EVIDENCE")
+            boundary = unavailable_boundary(
+                "MISSING_AUTHORIZED_AFTERSALES_RULES"
+                if _asks_aftersales_rules(resolved)
+                else "NO_RELEVANT_AUTHORIZED_EVIDENCE"
+            )
             self.memory.record(session_id, question, boundary.answer)
             return self._result(
                 boundary.answer,

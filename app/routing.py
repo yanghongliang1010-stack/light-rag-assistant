@@ -62,6 +62,9 @@ KNOWLEDGE_POLICY_PHRASES = ("多久发货", "什么时候发货", "发货规则"
 INVENTORY_WORDS = ("库存", "有货", "缺货")
 EXTERNAL_CATALOG_PRODUCT_PATTERN = re.compile(r"\bdummy-\d+\b", re.IGNORECASE)
 REFUND_FACT_WORDS = ("退款率", "退款金额", "退款额", "退款订单")
+COST_FACT_WORDS = ("成本", "毛利", "毛利率", "进价", "成本价")
+SHARE_FACT_WORDS = ("分润", "佣金", "提成", "分成比例")
+AFTERSALE_FACT_WORDS = ("售后工单", "售后记录", "售后单", "售后处理")
 REALTIME_WORDS = ("实时", "实时数据")
 RAG_DOCUMENT_WORDS = (
     "sop",
@@ -144,6 +147,27 @@ def route_question(question: str) -> RouteDecision:
             0.99,
             "当前数据合同没有退款事实或退款处理状态",
             "MISSING_REFUND_FACTS",
+        )
+    if any(word in normalized for word in COST_FACT_WORDS):
+        return RouteDecision(
+            Intent.UNAVAILABLE,
+            0.99,
+            "当前数据合同没有单位成本事实，不能用记录利润倒推毛利或成本",
+            "MISSING_COST_FACTS",
+        )
+    if any(word in normalized for word in SHARE_FACT_WORDS):
+        return RouteDecision(
+            Intent.UNAVAILABLE,
+            0.99,
+            "当前数据合同没有分润或佣金结算事实，不能按猜测比例计算分润",
+            "MISSING_SHARE_SETTLEMENT_FACTS",
+        )
+    if any(word in normalized for word in AFTERSALE_FACT_WORDS):
+        return RouteDecision(
+            Intent.UNAVAILABLE,
+            0.99,
+            "当前数据合同没有售后工单事实或售后处理状态",
+            "MISSING_AFTERSALE_FACTS",
         )
     if any(word in normalized for word in REALTIME_WORDS):
         return RouteDecision(

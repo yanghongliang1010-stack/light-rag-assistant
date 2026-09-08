@@ -2,8 +2,8 @@
 
 ## 文档状态
 
-- 版本：`0.1-confirmed`
-- 确认日期：2026-08-23
+- 版本：`0.2-confirmed`
+- 确认日期：2026-08-23；2026-09-09 补充 §8.1 缺失事实导入合同（库存/售后/退款/成本/分润均未启用，接收层统一拒绝）
 - 适用范围：第一版本机单用户试运行，以及未来经登记的单店铺/单直播业务数据源
 - 当前证据：公开合成测试已验证接收、Worker 候选入库、Checkpoint、幂等、有限恢复、失败隔离，以及“只有正式版本可被查询解析”的门禁；`dataco-v1-processed`字段映射已实现并以公开合成夹具测试。DataCo 金额按来源最多 4 位小数保存，记录利润允许为负；正式发布仍须通过真实导入与对账。
 
@@ -187,6 +187,22 @@
 | 库存/退款/售后增量 | 对应事实缺失 | 不允许生成或推断 |
 
 因此，当前阶段只能确认“未来如何安全导入”的规则，不能声称已经完成一次应用导入，更不能声称每日导入、自动恢复或真实业务实时更新已经验证。
+
+## 8.1 缺失事实的导入合同（未启用）
+
+> 2026-09-09 更新：库存快照与售后记录曾在 Web 上传页暴露为“可选”文件，但 Worker 校验只接受`PRODUCT_MASTER`+`ORDER_DETAIL` 组合，这类文件必然使整批失败并进入隔离。为消除“必然失败的入口”，接收层白名单已收口为`ORDER_DETAIL`、`PRODUCT_MASTER`两类，前端不再提供库存/售后上传控件；任何未启用事实类型的文件提交都会在接收阶段被明确拒绝（`UPLOAD_ENTITY_KIND_REJECTED`），不再进入 Worker。
+
+以下五类事实当前均**未启用导入**，各自的最小字段合同、拒答口径与未来表设计见 [DATA_DICTIONARY.md](DATA_DICTIONARY.md) §7、[METRIC_DICTIONARY.md](METRIC_DICTIONARY.md) 与 [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §8。启用任一类型前，必须同时满足：数据源用途登记与授权、稳定业务键、迁移建表、校验器 `entity_kind` 与表头白名单、文件级 schema 版本、完整快照或变更集语义声明、受控分析指标白名单，以及负责人确认。
+
+| 缺失事实 | 计划 `entity_kind` | 当前接收行为（2026-09-09 起） | 启用后的最小文件字段（详见数据字典 §7） | 启用后的受控分析 |
+|---|---|---|---|---|
+| 库存快照 | `INVENTORY_SNAPSHOT` | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `snapshot_at`、`product_id`、`available_stock`、`locked_stock`、`in_transit_stock` | 库存查询从拒答转为只读该快照；仍禁止用销量或商品状态推断 |
+| 售后工单/记录 | `AFTER_SALE` | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `after_sale_id`、`order_id`、`product_id`、`reason_code`、`reason_text`、`status`、`occurred_at` | 售后处理进度可查；`reason_text` 必须先通过个人信息检查 |
+| 退款事实 | `REFUND`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `refund_id`、`order_id`、`refund_status`、`refund_amount`、`refund_completed_at` | 净销售额/退款率/退款金额占比按已确认公式启用；跨期规则见 [BUSINESS_TIME_AND_EVENT_RULES.md](BUSINESS_TIME_AND_EVENT_RULES.md) §3；取消订单不等于退款 |
+| 成本 | `COST`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `order_detail_id`、`product_id`、`cost_amount`、`cost_effective_at` | 正式毛利/毛利率按已确认公式启用；不向后倒写既有记录利润 |
+| 分润/佣金结算 | `SETTLEMENT`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `settlement_id`、`order_detail_id`、`share_amount`、`settlement_status`、`settled_at`、`rule_version` | 分润金额按结算事实聚合；比例规则仅用于核对，不代替结算记录 |
+
+在任一类型启用前，对应问题的受控行为均为稳定拒答，原因码固定为：`MISSING_INVENTORY_SNAPSHOT`、`MISSING_AFTERSALE_FACTS`、`MISSING_REFUND_FACTS`、`MISSING_COST_FACTS`、`MISSING_SHARE_SETTLEMENT_FACTS`；售后规则/政策文档类查询在无已授权文档时返回`MISSING_AUTHORIZED_AFTERSALES_RULES`（Q017）。
 
 ## 9. 第一版用户操作流程
 

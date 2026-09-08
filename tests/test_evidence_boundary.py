@@ -31,6 +31,20 @@ class EvidenceBoundaryTests(unittest.TestCase):
         self.assertEqual(result.reason_code, "NO_RELEVANT_AUTHORIZED_EVIDENCE")
         self.assertIn("无法回答", result.answer)
 
+    def test_missing_cost_share_and_aftersale_facts_refuse_without_a_guess(self) -> None:
+        for code in (
+            "MISSING_COST_FACTS",
+            "MISSING_SHARE_SETTLEMENT_FACTS",
+            "MISSING_AFTERSALE_FACTS",
+            "MISSING_AUTHORIZED_AFTERSALES_RULES",
+        ):
+            with self.subTest(code=code):
+                result = unavailable_boundary(code)
+                self.assertEqual(result.answer_mode, "evidence_unavailable")
+                self.assertEqual(result.reason_code, code)
+                self.assertIn("当前无法回答", result.answer)
+                self.assertNotIn("{", result.answer)
+
 
 if __name__ == "__main__":
     unittest.main()

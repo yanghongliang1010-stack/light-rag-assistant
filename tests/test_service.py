@@ -208,12 +208,26 @@ class EcommerceAssistantTests(unittest.TestCase):
         result = assistant.handle("s1", "七天无理由规则是什么？")
 
         self.assertEqual(result.answer_mode, "evidence_unavailable")
-        self.assertEqual(result.degraded_reason, "NO_RELEVANT_AUTHORIZED_EVIDENCE")
-        self.assertIn("没有与该问题直接相关", result.answer)
+        self.assertEqual(result.degraded_reason, "MISSING_AUTHORIZED_AFTERSALES_RULES")
+        self.assertIn("售后规则", result.answer)
         self.assertIsNotNone(result.rag_evidence)
         snapshot = ai_runtime_metrics.snapshot()
         self.assertEqual(snapshot["rag_no_result_count"], 1)
-        self.assertEqual(snapshot["degraded_response_count"], 1)
+
+    def test_aftersales_rule_question_without_authorized_rag_uses_dedicated_reason_code(
+        self,
+    ) -> None:
+        assistant = EcommerceAssistant(
+            self.documents,
+            self.assistant.commerce,
+            ConversationMemory(),
+        )
+
+        result = assistant.handle("s1", "售后规则是怎么样的？")
+
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "MISSING_AUTHORIZED_AFTERSALES_RULES")
+        self.assertIn("售后规则文档", result.answer)
 
     def test_structured_query_without_a_published_version_is_refused(self) -> None:
         controlled_service = unittest.mock.create_autospec(

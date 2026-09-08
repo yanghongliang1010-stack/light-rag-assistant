@@ -2,6 +2,8 @@
 
 ## 当前阶段
 
+阶段 12 任务 4 缺失事实导入合同与受控分析（2026-09-09）：接收层`ALLOWED_ENTITY_KINDS`收口为`ORDER_DETAIL`/`PRODUCT_MASTER`，Web 上传页移除"库存快照/售后记录（可选）"控件——此前该入口必然使批次失败并隔离，属设计矛盾；五类未启用事实文件现统一在接收阶段被`UPLOAD_ENTITY_KIND_REJECTED`拒绝。路由新增成本/毛利`MISSING_COST_FACTS`、分润/佣金`MISSING_SHARE_SETTLEMENT_FACTS`、售后工单`MISSING_AFTERSALE_FACTS`三个专属拒答码，并落地合同要求但此前只有死文案的 Q017`MISSING_AUTHORIZED_AFTERSALES_RULES`（授权 RAG 未启用或无命中且问题属售后规则时发出）；原"七天无理由无命中→NO_RELEVANT"用例已按合同升级为新码。`DATA_IMPORT_CONTRACT.md`升级 0.2 并新增 §8.1 五类缺失事实文件级导入合同（未启用语义、启用前置条件、最小字段与受控分析映射）。新增/升级回归 8 项，全量 325 项通过（1 跳过），前端 Node 语法与静态检查通过。启用任一类型仍需数据源授权与负责人单独确认。
+
 阶段 12 任务 5 Pilot 运行配置适配（2026-09-09）：`/ready` 从`pilot_login_only`演进为`pilot_operations`——新增对本机回环 Redis 的有界 PING 探测（遵守`RELIABILITY_TIMEOUT_CONTRACT`），数据库与 Redis 任一不可用即`not_ready`；Worker 无跨进程心跳，固定如实报告`NOT_VERIFIED`（不把已部署 LaunchAgent 当作存活证明）。公开合成回归 318 项通过；Pilot web 重启后真实输出：`status=ready`、`database=READY`、`redis=READY（PING 通过）`、`worker=NOT_VERIFIED`、外部 AI 禁用。告警（显式开关驱动）、缓存（无 Redis 缓存实现，合同级）与每日使用记录（已收尾）复核无需调整。合同文档`HEALTH_READINESS_CONTRACT.md`已同步。
 
 阶段 12 混合分析组合回归（2026-09-09）：新增`tests/test_mixed_analysis_kb_integration.py`，首次把持久化授权知识库（临时 SQLite 已发布版本，真实`DatabaseAuthorizedRagService`检索）与混合分析编排、Provider 替身组合验证：结构化事实与已发布授权证据双齐备时模型组织器才被调用，其请求包含知识库版本凭证；模型不可用时返回`LOCAL_MODEL_UNAVAILABLE`且只降级为本地双证据展示、不补造经营结论。本机未安装任何本地模型运行时，负责人已决定不下载模型、以受控替身验证；"真实本地模型运行"挂起，需在负责人决定安装运行时（如 Ollama）后进行。全量 315 项测试通过（1 项跳过）。

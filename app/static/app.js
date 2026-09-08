@@ -262,8 +262,6 @@ async function submitImport(event) {
   [
     [productFile, "PRODUCT_MASTER"],
     [orderFile, "ORDER_DETAIL"],
-    [document.querySelector("#import-inventory-file").files[0], "INVENTORY_SNAPSHOT"],
-    [document.querySelector("#import-after-sale-file").files[0], "AFTER_SALE"],
   ].forEach(([file, entityKind]) => {
     if (file) { formData.append("files", file); formData.append("entity_kinds", entityKind); }
   });

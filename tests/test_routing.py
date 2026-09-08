@@ -54,6 +54,28 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(decision.intent, Intent.UNAVAILABLE)
         self.assertEqual(decision.reason_code, "MISSING_REALTIME_FEED")
 
+    def test_refund_rate_question_is_refused_without_refund_facts(self) -> None:
+        decision = route_question("本月退款率是多少")
+        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(decision.reason_code, "MISSING_REFUND_FACTS")
+
+    def test_cost_and_gross_margin_questions_are_refused_without_cost_facts(self) -> None:
+        for question in ("2026 年 1 月的毛利率是多少", "这个商品的成本价是多少"):
+            with self.subTest(question=question):
+                decision = route_question(question)
+                self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+                self.assertEqual(decision.reason_code, "MISSING_COST_FACTS")
+
+    def test_revenue_share_questions_are_refused_without_settlement_facts(self) -> None:
+        decision = route_question("本月分润金额是多少")
+        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(decision.reason_code, "MISSING_SHARE_SETTLEMENT_FACTS")
+
+    def test_after_sale_case_questions_are_refused_without_case_facts(self) -> None:
+        decision = route_question("售后工单处理到哪一步了")
+        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(decision.reason_code, "MISSING_AFTERSALE_FACTS")
+
     def test_after_sales_rule_routes_to_authorized_document_search(self) -> None:
         decision = route_question("售后规则是怎么样的")
         self.assertEqual(decision.intent, Intent.RAG_DOCUMENT)

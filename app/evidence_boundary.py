@@ -37,6 +37,18 @@ def unavailable_boundary(reason_code: str) -> EvidenceBoundary:
             "当前无法回答：已发布数据缺少退款编号、状态、金额和完成时间，不能把取消订单当作退款。"
         ),
         "MISSING_REALTIME_FEED": "当前无法回答：系统只有历史已发布批次，未接入实时数据源。",
+        "MISSING_COST_FACTS": (
+            "当前无法回答：已发布数据没有单位成本或成本生效事实"
+            "（cost_amount、cost_effective_at），不能倒推毛利、毛利率或成本。"
+        ),
+        "MISSING_SHARE_SETTLEMENT_FACTS": (
+            "当前无法回答：已发布数据没有分润或佣金结算事实"
+            "（settlement_id、share_amount、settled_at、rule_version），不能按猜测比例计算分润。"
+        ),
+        "MISSING_AFTERSALE_FACTS": (
+            "当前无法回答：已发布数据没有售后工单事实"
+            "（after_sale_id、status、occurred_at），售后处理进度与明细不可查。"
+        ),
         "MISSING_AUTHORIZED_AFTERSALES_RULES": (
             "当前无法回答：没有已授权且可追溯的售后规则文档；"
             "请先导入并发布带来源、版本和生效信息的规则文档。"

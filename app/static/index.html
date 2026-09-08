@@ -109,8 +109,6 @@
             <div class="import-file-grid">
               <label for="import-product-file">商品主表 <span class="required-mark">必填</span><input id="import-product-file" type="file" accept=".csv,.xlsx" required /></label>
               <label for="import-order-file">订单明细 <span class="required-mark">必填</span><input id="import-order-file" type="file" accept=".csv,.xlsx" required /></label>
-              <label for="import-inventory-file">库存快照（可选）<input id="import-inventory-file" type="file" accept=".csv,.xlsx" /></label>
-              <label for="import-after-sale-file">售后记录（可选）<input id="import-after-sale-file" type="file" accept=".csv,.xlsx" /></label>
             </div>
             <p class="helper-text">每日完整快照需选择同一业务日期的商品主表和订单明细。单文件不超过 100 MiB；不要上传姓名、手机号、地址、订单备注等第一版不需要的个人信息。</p>
             <div class="form-actions"><button class="primary-button" id="submit-import" type="submit">提交并开始处理</button><span id="import-result" class="form-result" role="status"></span></div>
