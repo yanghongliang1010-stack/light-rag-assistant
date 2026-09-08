@@ -27,6 +27,9 @@ class PiRpcGatewayTests(unittest.TestCase):
         self.runtime_root = Path(self.directory.name)
         (self.runtime_root / "scripts").mkdir()
         (self.runtime_root / "scripts" / "rpc-gateway.mjs").write_text("// test", encoding="utf-8")
+        (self.runtime_root / "scripts" / "rpc-model-probe-gateway.mjs").write_text(
+            "// test", encoding="utf-8"
+        )
 
     def tearDown(self) -> None:
         self.directory.cleanup()
@@ -343,6 +346,71 @@ class PiRpcGatewayTests(unittest.TestCase):
             ) as context:
                 pi_external_model_config_from_environment()
         self.assertNotIn("replace_with_your_key", str(context.exception))
+
+    def test_public_synthetic_model_probe_uses_fixed_non_business_contract(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "public_synthetic_model_probe",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "responseConfirmed": True,
+                    "events": ["agent_start", "agent_end", "agent_settled"],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test-deepseek-key"}, clear=True):
+            result = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+            ).probe_public_synthetic_model()
+
+        request = json.loads(str(captured["input"]))
+        self.assertEqual(request, {"id": request["id"], "type": "public_synthetic_model_probe"})
+        self.assertTrue(result.response_confirmed)
+        self.assertEqual(result.provider, "deepseek")
+        self.assertEqual(result.model_id, "deepseek-v4-flash")
+        self.assertEqual(result.turn_summary.state, "settled")
+        self.assertEqual(result.turn_summary.tool_call_count, 0)
+        self.assertNotIn("question", request)
+
+    def test_public_synthetic_model_probe_rejects_extra_events(self) -> None:
+        response = {
+            "id": "qa-core-pi-model-probe-placeholder",
+            "type": "response",
+            "command": "public_synthetic_model_probe",
+            "success": True,
+            "data": {
+                "provider": "deepseek",
+                "modelId": "deepseek-v4-flash",
+                "responseConfirmed": True,
+                "events": ["agent_start", "tool_execution_start", "agent_end", "agent_settled"],
+            },
+        }
+        gateway = PiRpcGateway(
+            runtime_root=self.runtime_root,
+            runner=Mock(
+                return_value=subprocess.CompletedProcess(
+                    [], 0, stdout=json.dumps(response), stderr=""
+                )
+            ),
+            model_config=PiExternalModelConfig(provider="deepseek", model_id="deepseek-v4-flash"),
+        )
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test-deepseek-key"}, clear=True):
+            with patch("app.pi_rpc_gateway.uuid4", return_value="placeholder"):
+                with self.assertRaisesRegex(PiRpcGatewayError, "PI_MODEL_PROBE_EVENT_INVALID"):
+                    gateway.probe_public_synthetic_model()
 
 
 if __name__ == "__main__":

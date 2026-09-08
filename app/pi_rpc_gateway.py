@@ -12,12 +12,17 @@ from uuid import uuid4
 
 from app.agent_runtime import AgentRuntimeRequest
 from app.pi_tool_bridge import PiToolBridgeServer
+from app.pi_turn_trace import PiTurnSummary, PiTurnTrace, PiTurnTraceError
 from app.tool_registry import ToolRegistry
 
 _MAX_RPC_OUTPUT_BYTES = 16 * 1024
 _DEFAULT_TIMEOUT_SECONDS = 10.0
+_MODEL_PROBE_TIMEOUT_SECONDS = 30.0
 _DEEPSEEK_PROVIDER = "deepseek"
 _DEEPSEEK_MODEL_ID = "deepseek-v4-flash"
+_MODEL_PROBE_ALLOWED_TOOLS = frozenset(
+    {"query_metric", "search_authorized_knowledge", "get_product", "get_order_snapshot"}
+)
 
 
 class PiRpcGatewayError(RuntimeError):
@@ -41,6 +46,16 @@ class PiExternalModelConfig:
 
     provider: str
     model_id: str
+
+
+@dataclass(frozen=True)
+class PiSyntheticModelProbe:
+    """公开合成单轮模型探针的安全摘要，不保存提示词或模型正文。"""
+
+    provider: str
+    model_id: str
+    response_confirmed: bool
+    turn_summary: PiTurnSummary
 
 
 class PiRpcGateway:
@@ -105,6 +120,28 @@ class PiRpcGateway:
             raise PiRpcGatewayError("PI_MODEL_PREFLIGHT_NOT_READY")
         return state
 
+    def probe_public_synthetic_model(self) -> PiSyntheticModelProbe:
+        """只发送固定公开探针，不接收业务问题、工具结果或知识库内容。"""
+        if self._model_config is None:
+            raise PiRpcGatewayError("PI_MODEL_PREFLIGHT_NOT_READY")
+        sidecar = self._runtime_root / "scripts" / "rpc-model-probe-gateway.mjs"
+        if not sidecar.is_file():
+            raise PiRpcGatewayError("PI_MODEL_PROBE_SIDECAR_MISSING")
+        request_id = f"qa-core-pi-model-probe-{uuid4()}"
+        request = json.dumps({"id": request_id, "type": "public_synthetic_model_probe"}) + "\n"
+        completed = self._run_sidecar(
+            sidecar,
+            request,
+            tool_bridge_socket=None,
+            model_config=self._model_config,
+            timeout_seconds=_MODEL_PROBE_TIMEOUT_SECONDS,
+        )
+        return _parse_synthetic_model_probe_response(
+            completed.stdout,
+            expected_id=request_id,
+            expected_model=self._model_config,
+        )
+
     def close(self) -> None:
         """释放为 Pi 创建的单次进程内 Unix Socket 工具桥接。"""
         if self._tool_bridge is not None:
@@ -150,6 +187,8 @@ class PiRpcGateway:
         request: str,
         *,
         tool_bridge_socket: str | None,
+        model_config: PiExternalModelConfig | None = None,
+        timeout_seconds: float | None = None,
     ) -> subprocess.CompletedProcess[str]:
         try:
             completed = self._runner(
@@ -158,8 +197,11 @@ class PiRpcGateway:
                 text=True,
                 capture_output=True,
                 cwd=self._runtime_root,
-                env=_sidecar_environment(tool_bridge_socket=tool_bridge_socket),
-                timeout=self._timeout_seconds,
+                env=_sidecar_environment(
+                    tool_bridge_socket=tool_bridge_socket,
+                    model_config=model_config,
+                ),
+                timeout=timeout_seconds or self._timeout_seconds,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -216,9 +258,12 @@ def _sidecar_environment(
     if tool_bridge_socket is not None:
         environment["QA_CORE_PI_TOOL_BRIDGE_SOCKET"] = tool_bridge_socket
     if model_config is not None:
+        api_key = os.getenv("DEEPSEEK_API_KEY", "")
+        if _is_placeholder_secret(api_key):
+            raise PiRpcGatewayError("PI_EXTERNAL_MODEL_CREDENTIAL_MISSING")
         environment["QA_CORE_PI_MODEL_PROVIDER"] = model_config.provider
         environment["QA_CORE_PI_MODEL_ID"] = model_config.model_id
-        environment["DEEPSEEK_API_KEY"] = os.environ["DEEPSEEK_API_KEY"]
+        environment["DEEPSEEK_API_KEY"] = api_key
     return environment
 
 
@@ -269,6 +314,52 @@ def _parse_state_response(stdout: str, expected_id: str) -> PiRuntimeState:
         no_session=data["noSession"],
         offline=data["offline"],
         extension_loaded=data["extensionLoaded"],
+    )
+
+
+def _parse_synthetic_model_probe_response(
+    stdout: str,
+    *,
+    expected_id: str,
+    expected_model: PiExternalModelConfig,
+) -> PiSyntheticModelProbe:
+    if len(stdout.encode("utf-8")) > _MAX_RPC_OUTPUT_BYTES:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_TOO_LARGE")
+    try:
+        messages = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+    except json.JSONDecodeError as error:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID") from error
+    if len(messages) != 1 or not isinstance(messages[0], dict):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    message = messages[0]
+    data = message.get("data")
+    if (
+        message.get("id") != expected_id
+        or message.get("type") != "response"
+        or message.get("command") != "public_synthetic_model_probe"
+        or message.get("success") is not True
+        or not isinstance(data, dict)
+        or data.get("provider") != expected_model.provider
+        or data.get("modelId") != expected_model.model_id
+        or data.get("responseConfirmed") is not True
+        or not isinstance(data.get("events"), list)
+        or any(not isinstance(item, str) for item in data["events"])
+    ):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    trace = PiTurnTrace(allowed_tool_names=_MODEL_PROBE_ALLOWED_TOOLS)
+    try:
+        for event_type in data["events"]:
+            trace.consume({"type": event_type})
+    except PiTurnTraceError as error:
+        raise PiRpcGatewayError("PI_MODEL_PROBE_EVENT_INVALID") from error
+    summary = trace.summary()
+    if summary.state != "settled" or summary.tool_call_count != 0:
+        raise PiRpcGatewayError("PI_MODEL_PROBE_EVENT_INVALID")
+    return PiSyntheticModelProbe(
+        provider=expected_model.provider,
+        model_id=expected_model.model_id,
+        response_confirmed=True,
+        turn_summary=summary,
     )
 
 

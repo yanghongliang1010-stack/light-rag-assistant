@@ -1,8 +1,8 @@
 # Pi Agent Phase 11：模型配置预检
 
-> 状态：`credential-required`
+> 状态：`first-model-call-completed`
 >
-> 更新日期：2026-08-27
+> 更新日期：2026-09-08
 
 ## 目标
 
@@ -26,7 +26,7 @@ Provider 密钥、认证头、基础地址、完整模型对象、Cookie、文�
 
 项目负责人已选择外部 Provider：`deepseek`，目标模型为`deepseek-v4-flash`。该模型已存在于项目锁定的 Pi 本地模型目录中；DeepSeek 官方文档的 OpenAI 兼容地址为`https://api.deepseek.com`。
 
-当前`pi auth check --provider deepseek --no-refresh --json`返回`credentials_not_configured`，因此 Pi 预检仍不会得到可用模型标识。Pi 继续处于无内置工具、无会话、离线和显式 Extension 加载边界。
+负责人已完成本机密钥写入；受控认证检查返回`authStatus=ready`，Provider 为`deepseek`、模型标识为`deepseek-v4-flash`。检查使用临时 Pi 配置目录和`--no-refresh`，不发送 Prompt 或业务数据，也不输出密钥。Pi 继续处于无内置工具、无会话、离线和显式 Extension 加载边界。
 
 ## 本机配置合同
 
@@ -56,4 +56,14 @@ zsh scripts/configure_pi_deepseek_key.sh
 
 ## 进入下一阶段所需条件
 
-负责人需要在本机密钥/环境管理中配置`DEEPSEEK_API_KEY`，不提交 Git、不打印或记录。认证就绪后，下一阶段仅以公开合成问题进行一次受控单轮模型调用，并验证事件、工具失败、超时和回答转换；不会自动把业务数据或知识库内容发送给外部服务。
+认证与首轮公开合成单轮模型调用均已完成（2026-09-08）。是否进入业务问答单轮执行、工具编排或浏览器流程，需由负责人按专项规范另行确认模型 Prompt 范围、业务数据外发与费用边界；不会自动把业务数据或知识库内容发送给外部服务。
+
+## 首次外部调用范围与结果（负责人已确认并执行）
+
+首次调用固定使用`deepseek / deepseek-v4-flash`，仅发送内部固定提示词`Reply with exactly QA_CORE_PI_PUBLIC_SYNTHETIC_OK and nothing else.`及固定系统指令；不发送网页问题、会话历史、商品、订单、经营数据、知识库片段、文件内容、Cookie 或工具结果。
+
+Pi 以单轮、无会话、无工具、无 Extension、无 Skill、无上下文文件和`thinking=off`启动；返回值只确认固定响应与生命周期事件，不保存模型正文。调用目的仅为验证 Provider 连通性与结果转换。
+
+DeepSeek 当前按实际输入/输出 Token 计费。`deepseek-v4-flash`峰时价格为每百万输入 Token `$0.44`、每百万输出 Token `$1.32`，首次请求预期远低于`$0.01`，实际费用以 Provider 账单为准。
+
+2026-09-08 经负责人批准（Provider、公开合成范围、目的与费用边界均已知悉）后，以受控入口`python -m scripts.run_pi_synthetic_model_probe`执行一次真实调用，结果为`success=true`、`provider=deepseek`、`modelId=deepseek-v4-flash`、`responseConfirmed=true`，Pi 事件序列为`agent_start → agent_end → agent_settled`，工具调用 0 次。执行需在 Node 24.19.0（本机`/usr/local/bin/node`，见`pi-runtime/.nvmrc`）位于 PATH 时进行；nvm 默认 v20 会导致 Pi 因缺少 Node 22+ API 启动失败。本项证明 Provider 连通性与回答转换成立，不构成业务问答、工具编排或浏览器流程已启用。
