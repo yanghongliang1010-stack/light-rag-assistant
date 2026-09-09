@@ -13,17 +13,27 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import perf_counter
-from typing import Protocol
+from typing import Mapping, Protocol
 
 from app.ai_metrics import ai_runtime_metrics
 from app.authorized_rag import AuthorizedRagError, AuthorizedRagResult, RagEvidence
+from app.domain_snapshots import (
+    DomainSnapshotResult,
+    DomainSnapshotService,
+    render_snapshot_result,
+)
 from app.evidence_boundary import (
     mixed_error_boundary,
     rag_error_boundary,
     structured_error_boundary,
     unavailable_boundary,
 )
-from app.memory import ConversationMemory
+from app.memory import (
+    EXPENSE_PATTERN,
+    LEAD_PATTERN,
+    REFUND_PATTERN,
+    ConversationMemory,
+)
 from app.mixed_analysis import render_evidence_only_bundle
 from app.multi_agent_control_plane import (
     DefinitionState,
@@ -44,6 +54,7 @@ from app.structured_metrics import (
     MetricQueryResult,
     StructuredMetricError,
     render_metric_query_result,
+    render_trend_query_result,
 )
 
 ENGINE_CONTRACT_VERSION = "multi-agent-fixed-graph-v1"
@@ -64,6 +75,7 @@ class StepArtifact:
     metric_result: MetricQueryResult | None = None
     rag_result: AuthorizedRagResult | None = None
     bundle_ok: bool | None = None
+    snapshot_result: DomainSnapshotResult | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +140,10 @@ class FixedGraphExecutionEngine:
         memory: ConversationMemory,
         composer: ExplanationComposer | None = None,
         run_recorder: RunRecorder | None = None,
+        # 阶段 14：财务/CRM 指标服务与域单据快照服务
+        finance_metrics: ControlledMetricQueryService | None = None,
+        crm_metrics: ControlledMetricQueryService | None = None,
+        snapshot_services: Mapping[str, DomainSnapshotService] | None = None,
     ) -> None:
         self._control_plane = control_plane
         self._structured_metrics = structured_metrics
@@ -135,6 +151,9 @@ class FixedGraphExecutionEngine:
         self._memory = memory
         self._composer = composer
         self._run_recorder = run_recorder
+        self._finance_metrics = finance_metrics
+        self._crm_metrics = crm_metrics
+        self._snapshot_services = snapshot_services or {}
 
     def registered_workflow_for(self, intent: Intent) -> WorkflowDefinition | None:
         """只返回该路由已发布（registered）的工作流；草稿不可执行。"""
@@ -278,6 +297,23 @@ class FixedGraphExecutionEngine:
             "evidence-guard": lambda: self._evidence_guard_step(step, completed),
             "explanation-composer": lambda: self._composer_step(step),
             "output-guard": lambda: StepArtifact(step.step_key, step.agent_key, "ok", 0),
+            # 阶段 14：多业务域证据步骤
+            "finance-metric-evidence": lambda: self._domain_metric_step(
+                step, resolved, service=self._finance_metrics
+            ),
+            "crm-metric-evidence": lambda: self._domain_metric_step(
+                step, resolved, service=self._crm_metrics
+            ),
+            "data-analysis-evidence": lambda: self._metric_evidence_step(step, resolved),
+            "finance-evidence": lambda: self._snapshot_evidence_step(
+                step, resolved, service_key="expense", pattern=EXPENSE_PATTERN
+            ),
+            "crm-evidence": lambda: self._snapshot_evidence_step(
+                step, resolved, service_key="lead", pattern=LEAD_PATTERN
+            ),
+            "refund-evidence": lambda: self._snapshot_evidence_step(
+                step, resolved, service_key="refund", pattern=REFUND_PATTERN
+            ),
         }.get(step.agent_key)
         if handler is None:
             return StepArtifact(
@@ -293,6 +329,7 @@ class FixedGraphExecutionEngine:
             artifact.metric_result,
             artifact.rag_result,
             artifact.bundle_ok,
+            artifact.snapshot_result,
         )
 
     def _metric_evidence_step(self, step: WorkflowStepDefinition, resolved: str) -> StepArtifact:
@@ -309,6 +346,77 @@ class FixedGraphExecutionEngine:
         except StructuredMetricError as error:
             return StepArtifact(step.step_key, step.agent_key, "failed", 0, reason_code=str(error))
         return StepArtifact(step.step_key, step.agent_key, "ok", 0, metric_result=result)
+
+    def _domain_metric_step(
+        self,
+        step: WorkflowStepDefinition,
+        resolved: str,
+        *,
+        service: ControlledMetricQueryService | None,
+    ) -> StepArtifact:
+        """财务/CRM 指标证据：域服务缺失或白名单外指标都以受控码失败。"""
+        if service is None:
+            return StepArtifact(
+                step.step_key,
+                step.agent_key,
+                "failed",
+                0,
+                reason_code="METRIC_SERVICE_NOT_CONFIGURED",
+            )
+        try:
+            result = service.execute_question(resolved)
+        except StructuredMetricError as error:
+            return StepArtifact(step.step_key, step.agent_key, "failed", 0, reason_code=str(error))
+        return StepArtifact(step.step_key, step.agent_key, "ok", 0, metric_result=result)
+
+    def _snapshot_evidence_step(
+        self,
+        step: WorkflowStepDefinition,
+        resolved: str,
+        *,
+        service_key: str,
+        pattern,
+    ) -> StepArtifact:
+        """域单据快照证据：编号解析失败/服务缺失/未命中都返回稳定码。"""
+        service = self._snapshot_services.get(service_key)
+        if service is None:
+            return StepArtifact(
+                step.step_key,
+                step.agent_key,
+                "failed",
+                0,
+                reason_code="SNAPSHOT_SERVICE_NOT_CONFIGURED",
+            )
+        match = pattern.search(resolved)
+        if match is None:
+            return StepArtifact(
+                step.step_key,
+                step.agent_key,
+                "failed",
+                0,
+                reason_code="SNAPSHOT_ID_NOT_RESOLVABLE",
+            )
+        try:
+            result = service.lookup(match.group(0).upper())
+        except StructuredMetricError as error:
+            return StepArtifact(step.step_key, step.agent_key, "failed", 0, reason_code=str(error))
+        if result is None:
+            return StepArtifact(
+                step.step_key,
+                step.agent_key,
+                "failed",
+                0,
+                reason_code=self._snapshot_not_found_code(service_key),
+            )
+        return StepArtifact(step.step_key, step.agent_key, "ok", 0, snapshot_result=result)
+
+    @staticmethod
+    def _snapshot_not_found_code(service_key: str) -> str:
+        return {
+            "expense": "EXPENSE_NOT_FOUND",
+            "lead": "LEAD_NOT_FOUND",
+            "refund": "REFUND_NOT_FOUND",
+        }[service_key]
 
     def _knowledge_evidence_step(self, step: WorkflowStepDefinition, resolved: str) -> StepArtifact:
         if self._authorized_rag is None:
@@ -401,12 +509,56 @@ class FixedGraphExecutionEngine:
             ),
             None,
         )
+        snapshot = next(
+            (
+                artifact.snapshot_result
+                for artifact in artifacts.values()
+                if artifact.snapshot_result is not None
+            ),
+            None,
+        )
 
         if failed_required is not None:
             boundary = self._failure_boundary(decision.intent, failed_required.reason_code)
             result = self._boundary_result(boundary, session_id, question, resolved, decision)
             ai_runtime_metrics.record_query_completed(degraded=True)
             return result
+
+        # 阶段 14：域指标（财务/CRM）与近 N 天趋势（数据分析）
+        if decision.intent in {Intent.FINANCE_METRIC, Intent.CRM_METRIC} and metric is not None:
+            return self._assemble_metric_success(
+                answer=render_metric_query_result(metric),
+                session_id=session_id,
+                question=question,
+                resolved=resolved,
+                decision=decision,
+                metric=metric,
+            )
+        if decision.intent is Intent.TREND_METRIC and metric is not None:
+            return self._assemble_metric_success(
+                answer=render_trend_query_result(metric),
+                session_id=session_id,
+                question=question,
+                resolved=resolved,
+                decision=decision,
+                metric=metric,
+                answer_mode="controlled_trend",
+            )
+        # 阶段 14：域单据快照（报销单/商机/退款单）
+        if decision.intent in {Intent.EXPENSE_QUERY, Intent.LEAD_QUERY, Intent.REFUND_QUERY}:
+            if snapshot is None:
+                boundary = unavailable_boundary("MISSING_COMPLETE_MIXED_EVIDENCE")
+                return self._boundary_result(boundary, session_id, question, resolved, decision)
+            answer = render_snapshot_result(snapshot)
+            self._memory.record(session_id, question, answer)
+            ai_runtime_metrics.record_query_completed(degraded=False)
+            return self._assistant_result(
+                answer,
+                decision,
+                session_id,
+                resolved,
+                answer_mode="controlled_fact",
+            )
 
         if decision.intent is Intent.STRUCTURED_METRIC and metric is not None:
             answer = render_metric_query_result(metric)
@@ -460,6 +612,28 @@ class FixedGraphExecutionEngine:
         boundary = unavailable_boundary("MISSING_COMPLETE_MIXED_EVIDENCE")
         return self._boundary_result(boundary, session_id, question, resolved, decision)
 
+    def _assemble_metric_success(
+        self,
+        *,
+        answer: str,
+        session_id: str,
+        question: str,
+        resolved: str,
+        decision: RouteDecision,
+        metric: MetricQueryResult,
+        answer_mode: str = "controlled_metric",
+    ) -> AssistantResult:
+        self._memory.record(session_id, question, answer)
+        ai_runtime_metrics.record_query_completed(degraded=False)
+        return self._assistant_result(
+            answer,
+            decision,
+            session_id,
+            resolved,
+            answer_mode=answer_mode,
+            metric_evidence=metric.evidence,
+        )
+
     @staticmethod
     def _failure_boundary(intent: Intent, reason_code: str | None) -> object:
         """按失败类别映射到既有稳定用户边界，保持与 QA Core 相同措辞。"""
@@ -469,6 +643,12 @@ class FixedGraphExecutionEngine:
             "NO_RELEVANT_AUTHORIZED_EVIDENCE",
             "MISSING_AUTHORIZED_AFTERSALES_RULES",
             "MISSING_COMPLETE_MIXED_EVIDENCE",
+            # 阶段 14：域单据快照不可用边界
+            "EXPENSE_NOT_FOUND",
+            "LEAD_NOT_FOUND",
+            "REFUND_NOT_FOUND",
+            "SNAPSHOT_ID_NOT_RESOLVABLE",
+            "SNAPSHOT_SERVICE_NOT_CONFIGURED",
         }
         if code in unavailable_codes:
             return unavailable_boundary(code)

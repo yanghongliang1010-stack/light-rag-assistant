@@ -68,6 +68,20 @@ def unavailable_boundary(reason_code: str) -> EvidenceBoundary:
         "MISSING_COMPLETE_MIXED_EVIDENCE": (
             "当前无法完成混合分析：结构化事实或授权文档证据不完整，系统不会让模型补足缺失内容。"
         ),
+        # 阶段 14：域单据快照边界
+        "EXPENSE_NOT_FOUND": (
+            "当前无法回答：已发布财务版本中没有该报销单编号的快照记录；请核对编号或确认数据已发布。"
+        ),
+        "LEAD_NOT_FOUND": (
+            "当前无法回答：已发布 CRM 版本中没有该商机编号的快照记录；请核对编号或确认数据已发布。"
+        ),
+        "REFUND_NOT_FOUND": (
+            "当前无法回答：已发布客服版本中没有该退款单编号的快照记录；请核对编号或确认数据已发布。"
+        ),
+        "SNAPSHOT_ID_NOT_RESOLVABLE": (
+            "当前无法回答：问题里没有可识别的单据编号；请提供 EXP/LEAD/RFD 编号。"
+        ),
+        "SNAPSHOT_SERVICE_NOT_CONFIGURED": "当前无法回答：单据快照服务未配置。",
     }
     return EvidenceBoundary(
         answer=messages.get(reason_code, "当前无法取得足够的可追溯证据，系统不会猜测结果。"),

@@ -33,6 +33,7 @@ from app.auth_service import (
 )
 from app.commerce import CommerceStore, catalog_source_from_environment
 from app.document_store import MAX_DOCUMENT_BYTES, DocumentStore
+from app.domain_services import domain_services_from_environment
 from app.execution_records import recorder_from_environment
 from app.import_admission import (
     ImportAdmissionError,
@@ -133,6 +134,7 @@ conversation_memory = ConversationMemory()
 structured_metrics = structured_metrics_from_environment()
 authorized_rag = authorized_rag_from_environment()
 knowledge_publisher = knowledge_publisher_from_environment()
+domain_services = domain_services_from_environment()
 assistant = EcommerceAssistant(
     store,
     commerce_store,
@@ -150,6 +152,9 @@ pi_tool_registry = create_read_only_tool_registry(
     commerce=commerce_store,
     structured_metrics=structured_metrics,
     authorized_rag=authorized_rag,
+    finance_metrics=domain_services.finance_metrics if domain_services is not None else None,
+    crm_metrics=domain_services.crm_metrics if domain_services is not None else None,
+    snapshot_services=domain_services.snapshot_services if domain_services is not None else None,
 )
 pi_gateway = pi_gateway_from_environment(tool_registry=pi_tool_registry)
 multi_agent_definition_store: MultiAgentDefinitionStore | None = store_from_environment()
@@ -189,6 +194,9 @@ def _build_multi_agent_engine(control_plane) -> FixedGraphExecutionEngine | None
         authorized_rag=authorized_rag,
         memory=conversation_memory,
         run_recorder=multi_agent_run_recorder,
+        finance_metrics=domain_services.finance_metrics if domain_services is not None else None,
+        crm_metrics=domain_services.crm_metrics if domain_services is not None else None,
+        snapshot_services=domain_services.snapshot_services if domain_services is not None else None,
     )
 
 
