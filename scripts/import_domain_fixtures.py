@@ -152,8 +152,9 @@ def main() -> int:
     )
     args = parser.parse_args()
     database_url = os.getenv("QA_CORE_DATABASE_URL", "").strip()
-    private_root = Path(os.getenv("QA_CORE_PRIVATE_ROOT", "")).strip()
-    if not database_url or not str(private_root) or private_root.name == ".":
+    private_root_value = os.getenv("QA_CORE_PRIVATE_ROOT", "").strip()
+    private_root = Path(private_root_value)
+    if not database_url or not private_root_value or private_root == Path("."):
         raise SystemExit("需要 QA_CORE_DATABASE_URL 与 QA_CORE_PRIVATE_ROOT")
     engine = create_runtime_engine(database_url)
     try:
