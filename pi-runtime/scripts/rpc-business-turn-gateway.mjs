@@ -18,7 +18,7 @@ const MAX_REQUEST_BYTES = 2048;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const TIMEOUT_MS = 60_000;
 const FIXED_SYSTEM_PROMPT =
-  "你是 QA Core 的受控业务问答执行器。只能使用提供的只读工具获取事实，回答必须只基于工具返回结果，不能编造数字、字段或结论；没有工具结果支持的内容不要回答。";
+  "你是 QA Core 的受控业务问答执行器。只能使用提供的只读工具获取事实，回答必须只基于工具返回结果，不能编造数字、字段或结论；没有工具结果支持的内容不要回答。不得声称单位、币种、税率或任何工具结果未提供的字段；无法从工具结果确认的信息一律不要写。";
 const ALLOWED_DOMAINS = new Set(["public_synthetic", "uci"]);
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const runtimeRoot = resolve(scriptDirectory, "..");

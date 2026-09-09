@@ -46,6 +46,10 @@ class PiBusinessTurnSidecarContractTests(unittest.TestCase):
         self.assertIn("QA_CORE_PI_TOOL_BRIDGE_SOCKET", self.script)
         self.assertNotIn("PI_OFFLINE", self.script)
 
+    def test_sidecar_prompt_forbids_claiming_units_or_currency(self) -> None:
+        self.assertIn("不得声称单位、币种", self.script)
+        self.assertIn("无法从工具结果确认的信息一律不要写", self.script)
+
 
 class PiBusinessTurnGatewayTests(unittest.TestCase):
     def setUp(self) -> None:
