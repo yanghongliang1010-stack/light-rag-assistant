@@ -1,0 +1,17 @@
+{
+  "metadata": {
+    "schema_version": "qa-core-public-example-v1",
+    "data_version": "public-synthetic-finance-2026-01-v1",
+    "dataset_kind": "hand-authored-synthetic",
+    "contains_real_data": false,
+    "derived_from_private_data": false,
+    "currency": "CNY",
+    "timezone": "Asia/Shanghai",
+    "session_mode": "NO_SESSION",
+    "business_date_start": "2026-01-14",
+    "business_date_end": "2026-01-16",
+    "source_system": "public-synthetic-finance",
+    "entity_kind": "EXPENSE_DETAIL",
+    "purpose": "财务域公开合成夹具：报销单快照查询与报销金额指标核对"
+  }
+}

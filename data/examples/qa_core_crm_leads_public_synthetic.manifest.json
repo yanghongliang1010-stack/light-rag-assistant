@@ -1,0 +1,17 @@
+{
+  "metadata": {
+    "schema_version": "qa-core-public-example-v1",
+    "data_version": "public-synthetic-crm-2026-01-v1",
+    "dataset_kind": "hand-authored-synthetic",
+    "contains_real_data": false,
+    "derived_from_private_data": false,
+    "currency": "CNY",
+    "timezone": "Asia/Shanghai",
+    "session_mode": "NO_SESSION",
+    "business_date_start": "2026-01-14",
+    "business_date_end": "2026-01-16",
+    "source_system": "public-synthetic-crm",
+    "entity_kind": "LEAD_DETAIL",
+    "purpose": "销售 CRM 域公开合成夹具：商机快照查询与线索/商机指标核对"
+  }
+}

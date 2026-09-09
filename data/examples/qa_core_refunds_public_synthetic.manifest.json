@@ -1,0 +1,17 @@
+{
+  "metadata": {
+    "schema_version": "qa-core-public-example-v1",
+    "data_version": "public-synthetic-refund-2026-01-v1",
+    "dataset_kind": "hand-authored-synthetic",
+    "contains_real_data": false,
+    "derived_from_private_data": false,
+    "currency": "CNY",
+    "timezone": "Asia/Shanghai",
+    "session_mode": "NO_SESSION",
+    "business_date_start": "2026-01-14",
+    "business_date_end": "2026-01-16",
+    "source_system": "public-synthetic-refund",
+    "entity_kind": "REFUND_DETAIL",
+    "purpose": "智能客服域公开合成夹具：退款单进度快照查询"
+  }
+}

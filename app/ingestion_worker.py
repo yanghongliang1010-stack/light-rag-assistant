@@ -12,32 +12,38 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from celery.exceptions import SoftTimeLimitExceeded
-from sqlalchemy import func, select, update
+from sqlalchemy import Table, func, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.import_models import (
     data_version,
+    expense_detail_fact,
     import_batch,
     import_failure_report,
     import_file,
     import_task,
     import_task_checkpoint,
+    lead_pipeline_fact,
     order_detail_fact,
     product,
     product_snapshot,
+    refund_detail_fact,
 )
 from app.import_publication import ImportPublicationService, PublicationError
 from app.ingestion_checkpoints import (
     CANDIDATE_VERSION_ALLOCATED,
     CHECKPOINT_HANDLER_VERSION,
+    EXPENSE_FACTS_STAGED,
     INDEX_REQUIREMENT_DECIDED,
     INDEX_VERIFIED_OR_NA,
     INPUTS_VERIFIED,
+    LEAD_FACTS_STAGED,
     MANIFEST_LOCKED,
     ORDER_FACTS_STAGED,
     PRODUCT_SNAPSHOT_STAGED,
     RECONCILIATION_PASSED,
+    REFUND_FACTS_STAGED,
     SCHEMA_AND_KEYS_VALIDATED,
     checkpoint_summary,
 )
@@ -47,6 +53,39 @@ from app.settings import load_dotenv
 PUBLIC_SYNTHETIC_SCHEMA_VERSION = "qa-core-public-example-v1"
 DATACO_PROCESSED_SCHEMA_VERSION = "dataco-v1-processed"
 FORMAL_SALES_STATUSES = {"已完成", "已关闭"}
+# 阶段 14：多业务域单实体批次的表头、正式状态与批次组成。
+RETAIL_KIND_SET = frozenset({"PRODUCT_MASTER", "ORDER_DETAIL"})
+EXPENSE_HEADERS = {
+    "expense_id",
+    "expense_category",
+    "department_name",
+    "expense_status",
+    "applied_at",
+    "recorded_expense_amount",
+}
+LEAD_HEADERS = {
+    "lead_id",
+    "lead_stage",
+    "source_channel",
+    "owner_region",
+    "status",
+    "created_at",
+    "pipeline_amount",
+}
+REFUND_HEADERS = {
+    "refund_id",
+    "order_id",
+    "refund_status",
+    "refund_reason_code",
+    "applied_at",
+    "refund_amount",
+}
+FORMAL_EXPENSE_STATUSES = {"已报销", "已入账"}
+FORMAL_LEAD_STATUSES = {"跟进中", "已确认"}
+FORMAL_REFUND_STATUSES = {"退款完成", "已关闭"}
+_DOMAIN_KIND_SETS = frozenset(
+    frozenset({kind}) for kind in ("EXPENSE_DETAIL", "LEAD_DETAIL", "REFUND_DETAIL")
+)
 PRODUCT_HEADERS = {
     "product_id",
     "product_name",
@@ -206,6 +245,21 @@ _FAILURE_REPORTS = {
         "订单金额、数量或折扣之间的关系不符合校验规则。",
         "核对来源金额和数量后重新导出并提交。",
     ),
+    "DUPLICATE_EXPENSE_ID": (
+        "data_quality",
+        "报销单编号存在重复，无法避免重复累计。",
+        "在来源文件中修正重复报销单编号后重新提交。",
+    ),
+    "DUPLICATE_LEAD_ID": (
+        "data_quality",
+        "线索/商机编号存在重复，无法避免重复累计。",
+        "在来源文件中修正重复编号后重新提交。",
+    ),
+    "DUPLICATE_REFUND_ID": (
+        "data_quality",
+        "退款单编号存在重复，无法避免重复累计。",
+        "在来源文件中修正重复退款单编号后重新提交。",
+    ),
 }
 _DATA_FORMAT_FAILURE_CODES = {
     "SCHEMA_VERSION_NOT_SUPPORTED",
@@ -286,22 +340,26 @@ class IngestionWorker:
                     ),
                     current_time,
                 )
-                products, orders = self._read_and_validate(batch, files)
+                validated = self._read_and_validate(batch, files)
+                if set(validated) == RETAIL_KIND_SET:
+                    summary = checkpoint_summary(
+                        product_count=len(validated["PRODUCT_MASTER"]),
+                        order_detail_count=len(validated["ORDER_DETAIL"]),
+                    )
+                else:
+                    summary = checkpoint_summary(
+                        domain_record_count=len(next(iter(validated.values())))
+                    )
                 self._record_checkpoint(
                     task_id,
                     SCHEMA_AND_KEYS_VALIDATED,
                     str(task["manifest_fingerprint"]),
-                    checkpoint_summary(product_count=len(products), order_detail_count=len(orders)),
+                    summary,
                     current_time,
                 )
                 failure_state = "processing"
                 candidate_id = self._stage_candidate(
-                    batch,
-                    task_id,
-                    str(task["manifest_fingerprint"]),
-                    products,
-                    orders,
-                    current_time,
+                    batch, task_id, str(task["manifest_fingerprint"]), validated, current_time
                 )
                 self._finish_indexing(task_id, str(task["manifest_fingerprint"]), current_time)
                 publication = self.publication_service.publish(task_id, now=current_time)
@@ -422,15 +480,27 @@ class IngestionWorker:
 
     def _read_and_validate(
         self, batch: dict[str, object], files: list[dict[str, object]]
-    ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-        if batch["batch_type"] not in {"HISTORICAL_FULL", "DAILY_PARTITION_SNAPSHOT"}:
-            raise IngestionError("BATCH_TYPE_NOT_ALLOWED")
+    ) -> dict[str, list[dict[str, object]]]:
+        """按批次组成读取并校验，返回按 entity_kind 分组后的映射行。"""
         schema_version = str(batch["schema_version"])
         if schema_version not in {PUBLIC_SYNTHETIC_SCHEMA_VERSION, DATACO_PROCESSED_SCHEMA_VERSION}:
             raise IngestionError("SCHEMA_VERSION_NOT_SUPPORTED")
         by_kind = {str(item["entity_kind"]): item for item in files}
-        if set(by_kind) != {"PRODUCT_MASTER", "ORDER_DETAIL"}:
-            raise IngestionError("REQUIRED_FILES_MISSING")
+        kind_set = set(by_kind)
+        if kind_set == RETAIL_KIND_SET:
+            return self._read_and_validate_retail(batch, by_kind, schema_version)
+        if kind_set in _DOMAIN_KIND_SETS:
+            return self._read_and_validate_domain(batch, by_kind)
+        raise IngestionError("REQUIRED_FILES_MISSING")
+
+    def _read_and_validate_retail(
+        self,
+        batch: dict[str, object],
+        by_kind: dict[str, dict[str, object]],
+        schema_version: str,
+    ) -> dict[str, list[dict[str, object]]]:
+        if batch["batch_type"] not in {"HISTORICAL_FULL", "DAILY_PARTITION_SNAPSHOT"}:
+            raise IngestionError("BATCH_TYPE_NOT_ALLOWED")
         products = self._read_csv(by_kind["PRODUCT_MASTER"])
         orders = self._read_csv(by_kind["ORDER_DETAIL"])
         if not products or not orders:
@@ -462,7 +532,37 @@ class IngestionWorker:
                 or any(item["business_date"] != expected_date for item in mapped_orders)
             ):
                 raise IngestionError("DAILY_SNAPSHOT_DATE_SCOPE_INVALID")
-        return mapped_products, mapped_orders
+        return {"PRODUCT_MASTER": mapped_products, "ORDER_DETAIL": mapped_orders}
+
+    def _read_and_validate_domain(
+        self, batch: dict[str, object], by_kind: dict[str, dict[str, object]]
+    ) -> dict[str, list[dict[str, object]]]:
+        """单实体域批次：仅允许公开合成合同与历史全量批次。"""
+        if str(batch["schema_version"]) != PUBLIC_SYNTHETIC_SCHEMA_VERSION:
+            raise IngestionError("SCHEMA_VERSION_NOT_SUPPORTED")
+        if batch["batch_type"] != "HISTORICAL_FULL":
+            raise IngestionError("BATCH_TYPE_NOT_ALLOWED")
+        kind = next(iter(by_kind))
+        rows = self._read_csv(by_kind[kind])
+        if not rows:
+            raise IngestionError("EMPTY_REQUIRED_FILE")
+        mapper_by_kind = {
+            "EXPENSE_DETAIL": (EXPENSE_HEADERS, self._map_expense, "source_expense_id"),
+            "LEAD_DETAIL": (LEAD_HEADERS, self._map_lead, "source_lead_id"),
+            "REFUND_DETAIL": (REFUND_HEADERS, self._map_refund, "source_refund_id"),
+        }
+        headers, mapper, source_id_key = mapper_by_kind[kind]
+        self._verify_headers(rows, headers)
+        mapped = [mapper(row) for row in rows]
+        ids = [str(item[source_id_key]) for item in mapped]
+        duplicate_code = {
+            "EXPENSE_DETAIL": "DUPLICATE_EXPENSE_ID",
+            "LEAD_DETAIL": "DUPLICATE_LEAD_ID",
+            "REFUND_DETAIL": "DUPLICATE_REFUND_ID",
+        }[kind]
+        if len(ids) != len(set(ids)):
+            raise IngestionError(duplicate_code)
+        return {kind: mapped}
 
     def _read_csv(self, file_record: dict[str, object]) -> list[dict[str, str]]:
         storage_key = str(file_record["storage_key"])
@@ -536,6 +636,50 @@ class IngestionWorker:
         }
 
     @staticmethod
+    def _map_expense(row: dict[str, str]) -> dict[str, object]:
+        status = _required(row, "expense_status")
+        applied_at = _local_datetime(row, "applied_at")
+        return {
+            "source_expense_id": _required(row, "expense_id"),
+            "expense_category": _required(row, "expense_category"),
+            "department_name": _required(row, "department_name"),
+            "expense_status": status,
+            "is_formal_expense_status": status in FORMAL_EXPENSE_STATUSES,
+            "applied_at_local": applied_at,
+            "business_date": applied_at.date(),
+            "recorded_expense_amount": _money(row, "recorded_expense_amount"),
+        }
+
+    @staticmethod
+    def _map_lead(row: dict[str, str]) -> dict[str, object]:
+        status = _required(row, "status")
+        created_at = _local_datetime(row, "created_at")
+        return {
+            "source_lead_id": _required(row, "lead_id"),
+            "lead_stage": _required(row, "lead_stage"),
+            "source_channel": _required(row, "source_channel"),
+            "owner_region": _required(row, "owner_region"),
+            "lead_status": status,
+            "is_formal_lead_status": status in FORMAL_LEAD_STATUSES,
+            "created_at_local": created_at,
+            "business_date": created_at.date(),
+            "pipeline_amount": _money(row, "pipeline_amount", allow_negative=False),
+        }
+
+    @staticmethod
+    def _map_refund(row: dict[str, str]) -> dict[str, object]:
+        applied_at = _local_datetime(row, "applied_at")
+        return {
+            "source_refund_id": _required(row, "refund_id"),
+            "source_order_id": _required(row, "order_id"),
+            "refund_status": _required(row, "refund_status"),
+            "refund_reason_code": _required(row, "refund_reason_code"),
+            "applied_at_local": applied_at,
+            "business_date": applied_at.date(),
+            "refund_amount": _money(row, "refund_amount", allow_negative=False),
+        }
+
+    @staticmethod
     def _map_dataco_product(row: dict[str, str]) -> dict[str, object]:
         return {
             "source_product_id": _required(row, "商品编号"),
@@ -578,6 +722,110 @@ class IngestionWorker:
         }
 
     def _stage_candidate(
+        self,
+        batch: dict[str, object],
+        task_id: str,
+        manifest_fingerprint: str,
+        validated: dict[str, list[dict[str, object]]],
+        current_time: datetime,
+    ) -> str:
+        """候选版本落地：零售双实体批次走原流水线，域单实体批次走域事实落地。"""
+        if set(validated) == RETAIL_KIND_SET:
+            return self._stage_retail_candidate(
+                batch,
+                task_id,
+                manifest_fingerprint,
+                validated["PRODUCT_MASTER"],
+                validated["ORDER_DETAIL"],
+                current_time,
+            )
+        return self._stage_domain_candidate(
+            batch, task_id, manifest_fingerprint, validated, current_time
+        )
+
+    def _stage_domain_candidate(
+        self,
+        batch: dict[str, object],
+        task_id: str,
+        manifest_fingerprint: str,
+        validated: dict[str, list[dict[str, object]]],
+        current_time: datetime,
+    ) -> str:
+        kind = next(iter(validated))
+        rows = validated[kind]
+        candidate_id = str(uuid4())
+        batch_id = str(batch["batch_id"])
+        staged_checkpoint = {
+            "EXPENSE_DETAIL": EXPENSE_FACTS_STAGED,
+            "LEAD_DETAIL": LEAD_FACTS_STAGED,
+            "REFUND_DETAIL": REFUND_FACTS_STAGED,
+        }[kind]
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(import_task)
+                .where(import_task.c.task_id == task_id, import_task.c.state == "validating")
+                .values(state="processing", state_changed_at=current_time)
+            )
+            connection.execute(
+                data_version.insert().values(
+                    data_version_id=candidate_id,
+                    version_key=f"candidate-{batch_id}",
+                    origin_batch_id=batch_id,
+                    schema_version=batch["schema_version"],
+                    source_system=batch["source_system"],
+                    session_mode=batch["session_mode"],
+                    data_date_start=min(item["business_date"] for item in rows),
+                    data_date_end=max(item["business_date"] for item in rows),
+                    source_exported_at=batch["source_exported_at"],
+                    received_at=batch["received_at"],
+                    visibility_state="candidate",
+                    published_at=None,
+                    retired_at=None,
+                    rejection_reason_code=None,
+                    created_at=current_time,
+                )
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                CANDIDATE_VERSION_ALLOCATED,
+                _checkpoint_fingerprint(
+                    manifest_fingerprint, candidate_id, CANDIDATE_VERSION_ALLOCATED[1]
+                ),
+                checkpoint_summary(candidate_data_version_id=candidate_id),
+                current_time,
+            )
+            connection.execute(
+                _domain_fact_table(kind).insert(),
+                [
+                    {
+                        **_domain_fact_row_values(kind, candidate_id, item),
+                        "created_at": current_time,
+                    }
+                    for item in rows
+                ],
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                staged_checkpoint,
+                _checkpoint_fingerprint(manifest_fingerprint, candidate_id, staged_checkpoint[1]),
+                checkpoint_summary(domain_record_count=len(rows)),
+                current_time,
+            )
+            self._insert_checkpoint(
+                connection,
+                task_id,
+                RECONCILIATION_PASSED,
+                _checkpoint_fingerprint(
+                    manifest_fingerprint, candidate_id, RECONCILIATION_PASSED[1]
+                ),
+                checkpoint_summary(domain_record_count=len(rows)),
+                current_time,
+            )
+        return candidate_id
+
+    def _stage_retail_candidate(
         self,
         batch: dict[str, object],
         task_id: str,
@@ -1055,6 +1303,58 @@ class IngestionWorker:
                         created_at=current_time,
                     )
                 )
+
+
+def _domain_fact_table(kind: str) -> Table:
+    """阶段 14：域实体种类 → 事实表（只读固定映射，不接收外部输入）。"""
+    return {
+        "EXPENSE_DETAIL": expense_detail_fact,
+        "LEAD_DETAIL": lead_pipeline_fact,
+        "REFUND_DETAIL": refund_detail_fact,
+    }[kind]
+
+
+def _domain_fact_row_values(kind: str, data_version_id: str, item: dict[str, object]) -> dict:
+    """把域映射行转成事实表插入行（主键、版本归属与业务字段同表约定）。"""
+    common = {"data_version_id": data_version_id}
+    if kind == "EXPENSE_DETAIL":
+        return {
+            "expense_detail_fact_id": str(uuid4()),
+            **common,
+            "source_expense_id": str(item["source_expense_id"]),
+            "expense_category": str(item["expense_category"]),
+            "department_name": str(item["department_name"]),
+            "expense_status": str(item["expense_status"]),
+            "is_formal_expense_status": bool(item["is_formal_expense_status"]),
+            "applied_at_local": item["applied_at_local"],
+            "business_date": item["business_date"],
+            "recorded_expense_amount": item["recorded_expense_amount"],
+        }
+    if kind == "LEAD_DETAIL":
+        return {
+            "lead_pipeline_fact_id": str(uuid4()),
+            **common,
+            "source_lead_id": str(item["source_lead_id"]),
+            "lead_stage": str(item["lead_stage"]),
+            "source_channel": str(item["source_channel"]),
+            "owner_region": str(item["owner_region"]),
+            "lead_status": str(item["lead_status"]),
+            "is_formal_lead_status": bool(item["is_formal_lead_status"]),
+            "created_at_local": item["created_at_local"],
+            "business_date": item["business_date"],
+            "pipeline_amount": item["pipeline_amount"],
+        }
+    return {
+        "refund_detail_fact_id": str(uuid4()),
+        **common,
+        "source_refund_id": str(item["source_refund_id"]),
+        "source_order_id": str(item["source_order_id"]),
+        "refund_status": str(item["refund_status"]),
+        "refund_reason_code": str(item["refund_reason_code"]),
+        "applied_at_local": item["applied_at_local"],
+        "business_date": item["business_date"],
+        "refund_amount": item["refund_amount"],
+    }
 
 
 def _required(row: dict[str, str], key: str) -> str:

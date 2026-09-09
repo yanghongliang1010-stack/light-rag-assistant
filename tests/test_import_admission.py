@@ -205,6 +205,40 @@ class ImportAdmissionTests(unittest.TestCase):
 
         self.assertFalse(storage.incoming_root.exists())
 
+    def test_domain_entity_kinds_are_admitted_and_stage_their_files(self) -> None:
+        storage = PrivateImportStorage(Path(self.temp_dir.name) / "private-inputs")
+        for kind in ("EXPENSE_DETAIL", "LEAD_DETAIL", "REFUND_DETAIL"):
+            with self.subTest(kind=kind):
+                upload = UploadFile(
+                    file=BytesIO(b"expense_id,amount\nEXP-10001,1.00\n"),
+                    filename=f"{kind.lower()}.csv",
+                )
+                staged = asyncio.run(storage.stage(upload, entity_kind=kind))
+                self.assertTrue(staged.storage_key.startswith("incoming/"))
+                self.assertTrue(staged.storage_key.endswith(".csv"))
+                self.assertNotIn(kind.lower(), staged.storage_key)
+
+    def test_domain_kind_submission_creates_pending_task_without_redispatch(self) -> None:
+        dispatcher = RecordingDispatcher(self.engine)
+        service = ImportAdmissionService(self.engine, dispatcher)
+        for kind in ("EXPENSE_DETAIL", "LEAD_DETAIL", "REFUND_DETAIL"):
+            with self.subTest(kind=kind):
+                result = service.admit(
+                    submitted_by_user_id=SYNTHETIC_USER_ID,
+                    submission=self._submission(),
+                    staged_files=[
+                        self._file(kind, "b" * 64, storage_key=f"incoming/{kind.lower()}.csv")
+                    ],
+                    now=datetime(2026, 8, 24, tzinfo=UTC),
+                )
+                self.assertEqual(result.state, "pending")
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(import_file)).mappings().all()
+        self.assertEqual(
+            {row["entity_kind"] for row in rows}, {"EXPENSE_DETAIL", "LEAD_DETAIL", "REFUND_DETAIL"}
+        )
+        self.assertEqual(len(dispatcher.task_ids), 3)
+
     def test_private_staging_rejects_unsafe_client_filenames_without_creating_files(self) -> None:
         storage = PrivateImportStorage(Path(self.temp_dir.name) / "private-inputs")
 

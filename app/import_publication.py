@@ -10,18 +10,27 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.engine import Engine
 
-from app.import_models import data_version, import_task, import_task_checkpoint
+from app.import_models import data_version, import_file, import_task, import_task_checkpoint
 
-_REQUIRED_PUBLICATION_CHECKPOINTS = {
+_COMMON_REQUIRED_PUBLICATION_CHECKPOINTS = {
     "MANIFEST_LOCKED",
     "INPUTS_VERIFIED",
     "SCHEMA_AND_KEYS_VALIDATED",
     "CANDIDATE_VERSION_ALLOCATED",
-    "PRODUCT_SNAPSHOT_STAGED",
-    "ORDER_FACTS_STAGED",
     "RECONCILIATION_PASSED",
     "INDEX_REQUIREMENT_DECIDED",
     "INDEX_VERIFIED_OR_NA",
+}
+_RETAIL_REQUIRED_PUBLICATION_CHECKPOINTS = {
+    *_COMMON_REQUIRED_PUBLICATION_CHECKPOINTS,
+    "PRODUCT_SNAPSHOT_STAGED",
+    "ORDER_FACTS_STAGED",
+}
+# 阶段 14：单实体域批次的落地检查点（每任务只含一种域实体）。
+_DOMAIN_FACTS_STAGED_CHECKPOINTS = {
+    "EXPENSE_DETAIL": "EXPENSE_FACTS_STAGED",
+    "LEAD_DETAIL": "LEAD_FACTS_STAGED",
+    "REFUND_DETAIL": "REFUND_FACTS_STAGED",
 }
 _NO_AUTHORIZED_DOCUMENTS = "not_applicable_no_authorized_documents"
 
@@ -230,7 +239,23 @@ class ImportPublicationService:
                 )
             ).scalars()
         )
-        if not _REQUIRED_PUBLICATION_CHECKPOINTS <= checkpoint_keys:
+        batch_id = connection.execute(
+            select(import_task.c.batch_id).where(import_task.c.task_id == task_id)
+        ).scalar_one()
+        kinds = set(
+            connection.execute(
+                select(import_file.c.entity_kind).where(import_file.c.batch_id == batch_id)
+            ).scalars()
+        )
+        if kinds == {"PRODUCT_MASTER", "ORDER_DETAIL"}:
+            required = _RETAIL_REQUIRED_PUBLICATION_CHECKPOINTS
+        elif kinds and kinds <= set(_DOMAIN_FACTS_STAGED_CHECKPOINTS):
+            required = _COMMON_REQUIRED_PUBLICATION_CHECKPOINTS | {
+                _DOMAIN_FACTS_STAGED_CHECKPOINTS[kind] for kind in kinds
+            }
+        else:
+            raise PublicationError("PUBLISH_CHECKPOINTS_INCOMPLETE")
+        if not required <= checkpoint_keys:
             raise PublicationError("PUBLISH_CHECKPOINTS_INCOMPLETE")
 
     @staticmethod

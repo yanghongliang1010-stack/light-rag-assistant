@@ -27,7 +27,14 @@ from app.runtime_reliability import configure_celery_reliability, create_runtime
 from app.settings import load_dotenv
 
 ALLOWED_IMPORT_SUFFIXES = {".csv", ".xlsx"}
-ALLOWED_ENTITY_KINDS = {"ORDER_DETAIL", "PRODUCT_MASTER"}
+ALLOWED_ENTITY_KINDS = {
+    "ORDER_DETAIL",
+    "PRODUCT_MASTER",
+    # 阶段 14：多业务域实体
+    "EXPENSE_DETAIL",
+    "LEAD_DETAIL",
+    "REFUND_DETAIL",
+}
 MAX_IMPORT_FILES = 10
 MAX_IMPORT_FILE_BYTES = 100 * 1024 * 1024
 UPLOAD_CHUNK_BYTES = 1024 * 1024
