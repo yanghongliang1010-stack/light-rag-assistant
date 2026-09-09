@@ -338,7 +338,7 @@ class ImportAdmissionTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0013_authorized_knowledge_base",
+                    "0014_multi_agent_registry",
                 )
                 names = {
                     row[0]

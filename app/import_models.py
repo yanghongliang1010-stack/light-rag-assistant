@@ -351,3 +351,42 @@ knowledge_base_member = Table(
         name="uq_knowledge_base_member_position",
     ),
 )
+
+
+agent_definition = Table(
+    "agent_definition",
+    metadata,
+    Column("definition_id", Uuid(as_uuid=False), primary_key=True),
+    Column("agent_key", String(64), nullable=False),
+    Column("display_name", String(128), nullable=False),
+    Column("description", String(512), nullable=False),
+    Column("role", String(32), nullable=False),
+    Column("version", String(16), nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("tool_names", JSON, nullable=False),
+    Column("model_policy", String(32), nullable=False),
+    Column("can_delegate", Boolean, nullable=False),
+    Column("can_write", Boolean, nullable=False),
+    Column("row_version", Integer, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("agent_key", "version", name="uq_agent_definition_key_version"),
+)
+
+workflow_definition = Table(
+    "workflow_definition",
+    metadata,
+    Column("definition_id", Uuid(as_uuid=False), primary_key=True),
+    Column("workflow_key", String(64), nullable=False),
+    Column("display_name", String(128), nullable=False),
+    Column("description", String(512), nullable=False),
+    Column("version", String(16), nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("route_intents", JSON, nullable=False),
+    Column("steps", JSON, nullable=False),
+    Column("execution_mode", String(32), nullable=False),
+    Column("row_version", Integer, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("workflow_key", "version", name="uq_workflow_definition_key_version"),
+)

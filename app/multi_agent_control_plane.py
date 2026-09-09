@@ -35,6 +35,8 @@ class ModelPolicy(str, Enum):
 
 
 class DefinitionState(str, Enum):
+    """定义生命周期：草稿可编辑，发布版本（registered）可被后续执行器采用。"""
+
     REGISTERED = "registered"
     DRAFT = "draft"
 
@@ -181,7 +183,11 @@ class LocalMultiAgentControlPlane:
                 or workflow.execution_mode != "fixed_graph"
                 or not workflow.route_intents
                 or not workflow.steps
-                or workflow.state is not DefinitionState.DRAFT
+                or workflow.state
+                not in {
+                    DefinitionState.DRAFT,
+                    DefinitionState.REGISTERED,
+                }
                 or not workflow.display_name.strip()
                 or not workflow.description.strip()
                 or any(not isinstance(intent, Intent) for intent in workflow.route_intents)

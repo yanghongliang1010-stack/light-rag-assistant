@@ -55,8 +55,8 @@ from app.multi_agent_control_plane import (
     AgentDefinition,
     WorkflowDefinition,
     WorkflowStepDefinition,
-    build_default_control_plane,
 )
+from app.multi_agent_store import control_plane_from_environment
 from app.observability import (
     api_request_metrics,
     configure_private_file_logging_from_environment,
@@ -140,7 +140,7 @@ pi_tool_registry = create_read_only_tool_registry(
 )
 pi_gateway = pi_gateway_from_environment(tool_registry=pi_tool_registry)
 agent_runtime = runtime_from_environment(assistant, pi_gateway=pi_gateway)
-multi_agent_control_plane = build_default_control_plane()
+multi_agent_control_plane = control_plane_from_environment()
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
 
