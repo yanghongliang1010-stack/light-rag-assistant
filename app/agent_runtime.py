@@ -16,6 +16,7 @@ from app.multi_agent_engine import (
     FixedGraphExecutionEngine,
     MultiAgentRouteNotRegistered,
 )
+from app.supervisor_engine import SupervisorExecutionEngine, SupervisorNotDelegable
 from app.observability import log_event
 from app.service import AssistantResult, EcommerceAssistant
 
@@ -113,6 +114,44 @@ class PiRuntimeAdapter:
         )
 
 
+class SupervisorRuntimeAdapter:
+    """Supervisor 运行时：固定图优先，委派不可用时回退 QA Core。"""
+
+    def __init__(
+        self,
+        assistant: EcommerceAssistant,
+        engine: SupervisorExecutionEngine,
+    ) -> None:
+        self._assistant = assistant
+        self._engine = engine
+        self.runtime_name = engine.runtime_name
+        self.runtime_ref = engine.runtime_ref
+
+    def run(self, request: AgentRuntimeRequest) -> AgentRuntimeExecution:
+        try:
+            outcome = self._engine.run(session_id=request.session_id, question=request.question)
+        except (SupervisorNotDelegable, MultiAgentRouteNotRegistered):
+            result = self._assistant.handle(request.session_id, request.question)
+            return AgentRuntimeExecution(
+                result=result,
+                runtime_name="qa_core",
+                runtime_ref=FallbackRuntimeAdapter.runtime_ref,
+            )
+        except Exception as error:
+            log_event(
+                "agent.runtime_failed",
+                component="agent_runtime",
+                runtime_name=self.runtime_name,
+                outcome="failed",
+            )
+            raise AgentRuntimeUnavailable("SUPERVISOR_RUNTIME_UNAVAILABLE") from error
+        return AgentRuntimeExecution(
+            result=outcome.result,
+            runtime_name=self.runtime_name,
+            runtime_ref=self.runtime_ref,
+        )
+
+
 class MultiAgentFixedGraphRuntimeAdapter:
     """以固定图执行，路由未注册时回退既有 QA Core 处理。"""
 
@@ -158,6 +197,7 @@ def runtime_from_environment(
     *,
     pi_gateway: PiRuntimeGateway | None = None,
     multi_agent_engine: FixedGraphExecutionEngine | None = None,
+    supervisor_engine: SupervisorExecutionEngine | None = None,
 ) -> AgentRuntimeAdapter:
     """Select a runtime without silently changing execution semantics."""
     mode = os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() or "qa_core"
@@ -167,6 +207,10 @@ def runtime_from_environment(
         if multi_agent_engine is None:
             raise AgentRuntimeConfigurationError("MULTI_AGENT_ENGINE_NOT_CONFIGURED")
         return MultiAgentFixedGraphRuntimeAdapter(assistant, multi_agent_engine)
+    if mode == "supervisor":
+        if supervisor_engine is None:
+            raise AgentRuntimeConfigurationError("SUPERVISOR_ENGINE_NOT_CONFIGURED")
+        return SupervisorRuntimeAdapter(assistant, supervisor_engine)
     if mode == "pi":
         if pi_gateway is None:
             raise AgentRuntimeConfigurationError("PI_RUNTIME_GATEWAY_NOT_CONFIGURED")

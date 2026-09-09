@@ -113,6 +113,7 @@ from app.schemas import (
 from app.service import EcommerceAssistant
 from app.settings import bailian_rag_status, load_dotenv
 from app.structured_metrics import service_from_environment as structured_metrics_from_environment
+from app.supervisor_engine import SupervisorExecutionEngine
 from app.tool_registry import create_read_only_tool_registry
 from app.web_security import https_enabled, issue_csrf_cookie, require_csrf
 
@@ -159,6 +160,24 @@ multi_agent_control_plane = (
 multi_agent_run_recorder = run_recorder_from_environment()
 
 
+def _reload_engines() -> None:
+    """工作流发布后重建固定图与 Supervisor 引擎，使新定义即时生效。"""
+    global multi_agent_engine, multi_agent_supervisor_engine
+    multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
+    multi_agent_supervisor_engine = (
+        SupervisorExecutionEngine(
+            control_plane=multi_agent_control_plane,
+            fixed_engine=multi_agent_engine,
+            tool_registry=pi_tool_registry,
+            memory=conversation_memory,
+            recorder=multi_agent_run_recorder,
+        )
+        if multi_agent_engine is not None
+        and os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() == "supervisor"
+        else None
+    )
+
+
 def _build_multi_agent_engine(control_plane) -> FixedGraphExecutionEngine | None:
     """显式开关开启时构建固定图引擎；未开启返回 None 保持默认运行时。"""
     if os.getenv("QA_CORE_MULTI_AGENT_ENABLED", "false").strip().lower() != "true":
@@ -173,8 +192,23 @@ def _build_multi_agent_engine(control_plane) -> FixedGraphExecutionEngine | None
 
 
 multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
+multi_agent_supervisor_engine = (
+    SupervisorExecutionEngine(
+        control_plane=multi_agent_control_plane,
+        fixed_engine=multi_agent_engine,
+        tool_registry=pi_tool_registry,
+        memory=conversation_memory,
+        recorder=multi_agent_run_recorder,
+    )
+    if multi_agent_engine is not None
+    and os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() == "supervisor"
+    else None
+)
 agent_runtime = runtime_from_environment(
-    assistant, pi_gateway=pi_gateway, multi_agent_engine=multi_agent_engine
+    assistant,
+    pi_gateway=pi_gateway,
+    multi_agent_engine=multi_agent_engine,
+    supervisor_engine=multi_agent_supervisor_engine,
 )
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
@@ -724,7 +758,7 @@ def list_agent_definitions() -> list[AgentDefinitionResponse]:
 def publish_workflow_definition(workflow_key: str, request: Request) -> WorkflowPublishResponse:
     """发布后立即重载控制面注册表；未配置 PostgreSQL 时明确 503。"""
     require_csrf(request)
-    global multi_agent_control_plane, multi_agent_engine
+    global multi_agent_control_plane
     if multi_agent_definition_store is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -737,7 +771,7 @@ def publish_workflow_definition(workflow_key: str, request: Request) -> Workflow
             status_code=status.HTTP_409_CONFLICT, detail="工作流发布规则未满足。"
         ) from error
     multi_agent_control_plane = multi_agent_definition_store.control_plane()
-    multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
+    _reload_engines()
     return WorkflowPublishResponse(workflow_key=workflow_key, state="registered")
 
 
