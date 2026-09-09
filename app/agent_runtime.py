@@ -16,9 +16,9 @@ from app.multi_agent_engine import (
     FixedGraphExecutionEngine,
     MultiAgentRouteNotRegistered,
 )
-from app.supervisor_engine import SupervisorExecutionEngine, SupervisorNotDelegable
 from app.observability import log_event
 from app.service import AssistantResult, EcommerceAssistant
+from app.supervisor_engine import SupervisorExecutionEngine, SupervisorNotDelegable
 
 
 class AgentRuntimeConfigurationError(RuntimeError):
