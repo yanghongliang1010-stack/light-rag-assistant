@@ -70,6 +70,25 @@ class LLMProviderTests(unittest.TestCase):
         self.assertEqual(ctx.exception.runtime_mode, "LOCAL_MODEL_APPROVED")
         self.assertNotIn("secret transport detail", str(ctx.exception))
 
+    def test_external_deepseek_profile_disables_thinking_and_bounds_output(self) -> None:
+        provider = CompatibleAPIProvider(
+            {
+                "LLM_BASE_URL": "https://api.deepseek.com/chat/completions",
+                "LLM_API_KEY": "test-secret-key",
+                "LLM_MODEL": "deepseek-v4-flash",
+                "MODEL_RUNTIME_MODE": "EXTERNAL_MODEL_APPROVED",
+                "LLM_MAX_OUTPUT_TOKENS": 512,
+            }
+        )
+        with mock.patch(
+            "app.llm_provider._post_json",
+            return_value={"choices": [{"message": {"content": "受控结果"}}]},
+        ) as post_json:
+            provider.chat(LLMProviderRequest("固定规则", "固定证据"))
+        body = post_json.call_args.args[2]
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+        self.assertEqual(body["max_tokens"], 512)
+
     def test_mock_provider_never_uses_network(self) -> None:
         provider = MockProvider(
             LLMProviderResponse(

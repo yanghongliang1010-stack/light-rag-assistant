@@ -119,6 +119,8 @@ class EcommerceAssistant:
 
         if decision.intent == Intent.HUMAN_CONFIRMATION:
             result = self._human_confirmation(session_id, question, resolved, decision)
+        elif decision.intent == Intent.SYSTEM_INFO:
+            result = self._system_info(session_id, question, resolved, decision)
         elif decision.intent == Intent.STRUCTURED_METRIC:
             result = self._structured_metric(session_id, question, resolved, decision)
         elif decision.intent == Intent.RAG_DOCUMENT:
@@ -356,6 +358,26 @@ class EcommerceAssistant:
             needs_human_confirmation=True,
         )
 
+    def _system_info(
+        self, session_id: str, question: str, resolved: str, decision: RouteDecision
+    ) -> AssistantResult:
+        """解释当前能力边界，不依赖知识库或触发模型调用。"""
+        answer = (
+            "我是 QA Core 零售运营助手。涉及“结构化经营数据 + 已授权运营资料”的"
+            "混合问答，当前使用 DeepSeek deepseek-v4-flash 组织已验证证据；"
+            "商品、订单、销量和销售额等事实仍由本地受控数据与规则计算，不由模型猜测。\n\n"
+            "你可以直接问：指定日期的销售额或销量、商品或订单查询、已发布的运营规则与 SOP。"
+            "若要做混合分析，请同时给出日期范围和需要参考的已发布规则。"
+        )
+        self.memory.record(session_id, question, answer)
+        return self._result(
+            answer,
+            decision,
+            session_id,
+            resolved,
+            answer_mode="system_info",
+        )
+
     def _document_management(
         self, session_id: str, question: str, resolved: str, decision: RouteDecision
     ) -> AssistantResult:
@@ -443,7 +465,22 @@ class EcommerceAssistant:
     def _knowledge_qa(
         self, session_id: str, question: str, resolved: str, decision: RouteDecision
     ) -> AssistantResult:
-        answer = answer_question(resolved, self.documents.retriever())
+        try:
+            answer = answer_question(resolved, self.documents.retriever())
+        except ValueError:
+            text = (
+                "我目前还没有可用于这类问题的本地说明资料。你可以直接查询商品、订单、"
+                "指定日期的销售额或销量；运营规则和 SOP 请先在“知识库”页面发布后再提问。"
+            )
+            self.memory.record(session_id, question, text)
+            return self._result(
+                text,
+                decision,
+                session_id,
+                resolved,
+                answer_mode="capability_guidance",
+                degraded_reason="MISSING_LOCAL_KNOWLEDGE_DOCUMENTS",
+            )
         self.memory.record(session_id, question, answer.text)
         return self._result(
             answer.text,

@@ -6,7 +6,7 @@
 .venv/bin/python scripts/create_pilot_backup.py --environment pilot --confirm-create-backup
 ```
 
-脚本只允许 `QA_CORE_ENV=pilot`、外部 AI 关闭、回环 PostgreSQL 及仓库外的 `QA_CORE_PRIVATE_ROOT`。它先确认可用磁盘空间、数据库迁移记录与本机 `pg_dump`/`pg_restore`，再在私有 `backups/` 下创建唯一备份目录。
+脚本只允许 `QA_CORE_ENV=pilot`、回环 PostgreSQL 及仓库外的 `QA_CORE_PRIVATE_ROOT`。外部模型开关不会被备份脚本读取为调用指令，备份也不会向模型发送数据；它先确认可用磁盘空间、数据库迁移记录与本机 `pg_dump`/`pg_restore`，再在私有 `backups/` 下创建唯一备份目录。
 
 每个备份包含：
 

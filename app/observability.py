@@ -28,6 +28,7 @@ API_ENDPOINT_GROUPS = frozenset(
         "chat",
         "imports",
         "knowledge",
+        "agents",
         "commerce",
         "system",
         "other",

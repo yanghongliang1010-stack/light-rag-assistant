@@ -27,14 +27,23 @@ from app.main import (
     health_live,
     health_ready,
     import_metrics_snapshot,
+    list_agent_definitions,
     list_knowledge_bases,
+    list_workflow_definitions,
+    multi_agent_platform_status,
+    preview_agent_plan,
     publish_knowledge_base,
     system_status,
 )
 from app.readiness import _pilot_redis_component
 from app.retrieval import SearchResult
 from app.routing import Intent, RouteDecision
-from app.schemas import ChatRequest, DependencyStatusResponse, KnowledgeBasePublishRequest
+from app.schemas import (
+    AgentPlanPreviewRequest,
+    ChatRequest,
+    DependencyStatusResponse,
+    KnowledgeBasePublishRequest,
+)
 from app.service import AssistantResult
 from app.structured_metrics import MetricEvidence
 
@@ -48,6 +57,37 @@ class ApiTests(unittest.TestCase):
         self.assertIn("/ready", paths)
         self.assertIn("/api/v1/chat", paths)
         self.assertIn("/api/v1/knowledge-bases", paths)
+        self.assertIn("/api/v1/agents/platform", paths)
+        self.assertIn("/api/v1/agents", paths)
+        self.assertIn("/api/v1/workflows", paths)
+        self.assertIn("/api/v1/agent-plans/preview", paths)
+
+    def test_multi_agent_control_plane_exposes_safe_versioned_contracts(self) -> None:
+        platform = multi_agent_platform_status()
+        agents = list_agent_definitions()
+        workflows = list_workflow_definitions()
+
+        self.assertEqual(platform.control_plane_state, "ready")
+        self.assertEqual(platform.workflow_execution_state, "not_implemented")
+        self.assertEqual(len(agents), 6)
+        self.assertEqual(len(workflows), 3)
+        serialized = "".join(item.model_dump_json() for item in (*agents, *workflows))
+        self.assertNotIn("prompt", serialized.lower())
+        self.assertNotIn("question", serialized.lower())
+        self.assertTrue(all(not agent.can_write for agent in agents))
+
+    def test_agent_plan_preview_does_not_echo_question_or_execute_workflow(self) -> None:
+        sensitive_marker = "PRIVATE-QUESTION-MARKER"
+        response = preview_agent_plan(
+            AgentPlanPreviewRequest(
+                question=f"查询 2026-09-01 的销售额 {sensitive_marker}",
+            )
+        )
+
+        self.assertEqual(response.route_intent, "structured_metric")
+        self.assertEqual(response.workflow_key, "structured-evidence")
+        self.assertEqual(response.execution_mode, "fixed_graph_preview")
+        self.assertNotIn(sensitive_marker, response.model_dump_json())
 
     def test_knowledge_base_list_returns_registration_summary_without_text(self) -> None:
         request = type("RequestStub", (), {})()
@@ -168,11 +208,42 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(context.exception.status_code, 503)
 
     def test_system_status_does_not_claim_public_demo_is_business_data(self) -> None:
-        response = system_status()
+        with patch("app.main.structured_metrics", None):
+            response = system_status()
         self.assertEqual(response.data_mode, "public_synthetic_demo")
         self.assertIsNone(response.data_date)
         self.assertIsNone(response.data_batch)
         self.assertTrue(response.degraded)
+
+    def test_system_status_reports_only_published_pilot_version_metadata(self) -> None:
+        metrics = unittest.mock.Mock(engine=object(), source_system="approved-source")
+        with (
+            patch("app.main.structured_metrics", metrics),
+            patch(
+                "app.main.resolve_current_published_data_version",
+                return_value={
+                    "version_key": "pilot-version-v2",
+                    "data_date_start": date(2026, 9, 1),
+                    "data_date_end": date(2026, 9, 2),
+                },
+            ),
+        ):
+            response = system_status()
+        self.assertEqual(response.data_mode, "pilot_published_data")
+        self.assertEqual(response.data_date, "2026-09-01 至 2026-09-02")
+        self.assertEqual(response.data_batch, "pilot-version-v2")
+        self.assertFalse(response.degraded)
+
+    def test_system_status_never_uses_candidate_or_missing_pilot_version(self) -> None:
+        metrics = unittest.mock.Mock(engine=object(), source_system="approved-source")
+        with (
+            patch("app.main.structured_metrics", metrics),
+            patch("app.main.resolve_current_published_data_version", return_value=None),
+        ):
+            response = system_status()
+        self.assertEqual(response.data_mode, "pilot_no_published_data")
+        self.assertTrue(response.degraded)
+        self.assertIsNone(response.data_batch)
 
     def test_test_environment_is_ready_only_for_public_demo(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "test"}, clear=True):
@@ -206,6 +277,9 @@ class ApiTests(unittest.TestCase):
             patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True),
             patch("app.readiness._pilot_database_component", return_value=database),
             patch("app.readiness._pilot_redis_component", return_value=broker),
+            patch(
+                "app.readiness.get_mixed_model_settings", side_effect=RuntimeError("not configured")
+            ),
         ):
             response = health_ready()
         self.assertEqual(response.status, "ready")
@@ -214,6 +288,28 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.components[1].state, "READY")
         self.assertEqual(response.components[2].name, "worker")
         self.assertEqual(response.components[2].state, "NOT_VERIFIED")
+        self.assertEqual(response.components[3].name, "external_ai")
+        self.assertEqual(response.components[3].state, "DISABLED_BY_POLICY")
+
+    def test_pilot_readiness_reports_approved_external_ai_without_calling_it(self) -> None:
+        database = DependencyStatusResponse(
+            name="database", state="READY", required=True, reason="safe test database readiness"
+        )
+        broker = DependencyStatusResponse(
+            name="redis", state="READY", required=True, reason="safe test redis readiness"
+        )
+        with (
+            patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True),
+            patch("app.readiness._pilot_database_component", return_value=database),
+            patch("app.readiness._pilot_redis_component", return_value=broker),
+            patch(
+                "app.readiness.get_mixed_model_settings",
+                return_value={"MODEL_RUNTIME_MODE": "EXTERNAL_MODEL_APPROVED"},
+            ),
+        ):
+            response = health_ready()
+        self.assertEqual(response.components[3].state, "NOT_VERIFIED")
+        self.assertIn("DeepSeek", response.components[3].reason)
 
     def test_pilot_readiness_not_ready_when_redis_probe_fails(self) -> None:
         database = DependencyStatusResponse(

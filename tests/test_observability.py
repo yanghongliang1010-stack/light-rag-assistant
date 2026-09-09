@@ -42,6 +42,16 @@ class ObservabilityTests(unittest.TestCase):
 
         return asyncio.run(send_request())
 
+    def post_asgi(self, path: str, *, json_body: dict[str, str]) -> httpx.Response:
+        async def send_request() -> httpx.Response:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://testserver"
+            ) as client:
+                return await client.post(path, json=json_body)
+
+        return asyncio.run(send_request())
+
     def test_health_response_contains_generated_request_id(self) -> None:
         response = self.get_asgi("/api/v1/health/live")
         self.assertEqual(response.status_code, 200)
@@ -95,6 +105,49 @@ class ObservabilityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["detail"], "需要登录。")
         self.assertEqual(response.json()["request_id"], response.headers["X-Request-ID"])
+
+    def test_configured_auth_rejects_anonymous_agent_control_plane_access(self) -> None:
+        class AuthRequiredService:
+            def authenticated_user(self, _: str) -> str:
+                raise AuthenticationError("AUTH_REQUIRED")
+
+        with patch("app.main.auth_service", AuthRequiredService()):
+            for path in (
+                "/api/v1/agents/platform",
+                "/api/v1/agents",
+                "/api/v1/workflows",
+            ):
+                with self.subTest(path=path):
+                    response = self.get_asgi(path)
+                    self.assertEqual(response.status_code, 401)
+                    self.assertEqual(response.json()["detail"], "需要登录。")
+
+            response = self.post_asgi(
+                "/api/v1/agent-plans/preview",
+                json_body={"question": "查询 2026-09-01 的销售额"},
+            )
+            self.assertEqual(response.status_code, 401)
+
+    def test_agent_control_plane_http_contract_is_read_only_and_does_not_echo_question(
+        self,
+    ) -> None:
+        marker = "PRIVATE-PLAN-MARKER"
+        with patch("app.main.auth_service", None):
+            platform = self.get_asgi("/api/v1/agents/platform")
+            agents = self.get_asgi("/api/v1/agents")
+            workflows = self.get_asgi("/api/v1/workflows")
+            preview = self.post_asgi(
+                "/api/v1/agent-plans/preview",
+                json_body={"question": f"查询 2026-09-01 的销售额 {marker}"},
+            )
+
+        self.assertEqual(platform.status_code, 200)
+        self.assertEqual(platform.json()["workflow_execution_state"], "not_implemented")
+        self.assertEqual(len(agents.json()), 6)
+        self.assertEqual(len(workflows.json()), 3)
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.json()["execution_mode"], "fixed_graph_preview")
+        self.assertNotIn(marker, preview.text)
 
     def test_structured_log_only_contains_whitelisted_metadata(self) -> None:
         stream = StringIO()
@@ -249,6 +302,14 @@ class ObservabilityTests(unittest.TestCase):
         metrics = ApiRequestMetrics()
         metrics.record(endpoint_group="knowledge", status_code=201, latency_ms=1)
         self.assertEqual(metrics.snapshot()["request_series"][0]["endpoint_group"], "knowledge")  # type: ignore[index]
+
+    def test_agent_control_plane_uses_an_allowed_metric_group(self) -> None:
+        self.assertEqual(_api_endpoint_group("/api/v1/agents"), "agents")
+        self.assertEqual(_api_endpoint_group("/api/v1/workflows"), "agents")
+        self.assertEqual(_api_endpoint_group("/api/v1/agent-plans/preview"), "agents")
+        metrics = ApiRequestMetrics()
+        metrics.record(endpoint_group="agents", status_code=200, latency_ms=1)
+        self.assertEqual(metrics.snapshot()["request_series"][0]["endpoint_group"], "agents")  # type: ignore[index]
 
     def test_api_metrics_endpoint_returns_a_safe_snapshot(self) -> None:
         response = self.get_asgi("/api/v1/system/metrics/api")

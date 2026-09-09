@@ -116,14 +116,27 @@ class MixedModelSettingsTests(unittest.TestCase):
 
     def test_external_model_uses_external_approved_mode_after_explicit_switch(self) -> None:
         environment = {
-            "LLM_BASE_URL": "https://example.test/v1/chat/completions",
-            "LLM_MODEL": "public-synthetic-model",
+            "LLM_BASE_URL": "https://api.deepseek.com/chat/completions",
+            "LLM_MODEL": "deepseek-v4-flash",
             "LLM_API_KEY": "test-secret-key",
             "QA_CORE_EXTERNAL_AI_ENABLED": "true",
+            "QA_CORE_EXTERNAL_AI_PROVIDER": "deepseek",
         }
         with patch.dict(os.environ, environment, clear=True), patch("app.settings.load_dotenv"):
             settings = get_mixed_model_settings()
         self.assertEqual(settings["MODEL_RUNTIME_MODE"], "EXTERNAL_MODEL_APPROVED")
+
+    def test_external_model_rejects_unapproved_provider_or_endpoint(self) -> None:
+        environment = {
+            "LLM_BASE_URL": "https://example.test/chat/completions",
+            "LLM_MODEL": "deepseek-v4-flash",
+            "LLM_API_KEY": "test-secret-key",
+            "QA_CORE_EXTERNAL_AI_ENABLED": "true",
+            "QA_CORE_EXTERNAL_AI_PROVIDER": "other-provider",
+        }
+        with patch.dict(os.environ, environment, clear=True), patch("app.settings.load_dotenv"):
+            with self.assertRaisesRegex(RuntimeError, "DeepSeek Provider"):
+                get_mixed_model_settings()
 
     def test_model_transport_timeout_and_retry_bounds_are_enforced(self) -> None:
         environment = {

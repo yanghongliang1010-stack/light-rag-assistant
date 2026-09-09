@@ -14,6 +14,8 @@ from sqlalchemy import text
 from app.auth_bootstrap import database_is_at_auth_foundation
 from app.runtime_reliability import create_runtime_engine, get_celery_reliability_settings
 from app.schemas import DependencyStatusResponse, LivenessResponse, ReadinessResponse
+from app.settings import get_mixed_model_settings
+from app.worker_heartbeat import heartbeat_max_age_seconds, worker_heartbeat_age_seconds
 
 SERVICE_NAME = "nes-ai-qa-core"
 SERVICE_VERSION = "1.1.1"
@@ -55,19 +57,8 @@ def readiness() -> ReadinessResponse:
             components=[
                 database,
                 broker,
-                DependencyStatusResponse(
-                    name="worker",
-                    state="NOT_VERIFIED",
-                    required=False,
-                    reason="Pilot Worker 已部署为本机 LaunchAgent，但没有跨进程心跳，"
-                    "无法从只读探测证明其存活或队列消费。",
-                ),
-                DependencyStatusResponse(
-                    name="external_ai",
-                    state="DISABLED_BY_POLICY",
-                    required=False,
-                    reason="DataCo Pilot 禁止外部 LLM、Embedding 与 Rerank。",
-                ),
+                _pilot_worker_component(),
+                _pilot_external_ai_component(),
             ],
         )
 
@@ -136,6 +127,32 @@ def _pilot_redis_component() -> DependencyStatusResponse:
     )
 
 
+def _pilot_external_ai_component() -> DependencyStatusResponse:
+    """只读取外部模型门禁，不在健康检查中产生出站调用或费用。"""
+    try:
+        settings = get_mixed_model_settings()
+    except RuntimeError:
+        return DependencyStatusResponse(
+            name="external_ai",
+            state="DISABLED_BY_POLICY",
+            required=False,
+            reason="Pilot 未配置经批准的外部模型；默认不发送任何内容到外部 AI。",
+        )
+    if settings["MODEL_RUNTIME_MODE"] == "EXTERNAL_MODEL_APPROVED":
+        return DependencyStatusResponse(
+            name="external_ai",
+            state="NOT_VERIFIED",
+            required=False,
+            reason="DeepSeek 受控配置已获批准；健康检查不发起外部调用，实际可用性由受控问答验收记录证明。",
+        )
+    return DependencyStatusResponse(
+        name="external_ai",
+        state="NOT_VERIFIED",
+        required=False,
+        reason="已配置本机模型；健康检查不调用模型，实际可用性尚未由本端探测证明。",
+    )
+
+
 def _pilot_database_component() -> DependencyStatusResponse:
     """只读验证本机认证库；不读取账号、会话或业务事实。"""
     database_url = os.getenv("QA_CORE_DATABASE_URL", "").strip()
@@ -182,4 +199,30 @@ def _pilot_database_component() -> DependencyStatusResponse:
         state="READY",
         required=True,
         reason="本机认证库、兼容迁移和活动管理员已通过只读检查。",
+    )
+
+
+def _pilot_worker_component() -> DependencyStatusResponse:
+    """根据私有最小心跳判断 Worker 是否近期 ready；不读取任务或业务数据。"""
+    age_seconds = worker_heartbeat_age_seconds()
+    if age_seconds is None:
+        return DependencyStatusResponse(
+            name="worker",
+            state="NOT_VERIFIED",
+            required=False,
+            reason="尚未发现可验证的 Pilot Worker 心跳；Worker 未启动、刚重启或心跳文件不可读时均会如此显示。",
+        )
+    maximum_age = heartbeat_max_age_seconds()
+    if age_seconds > maximum_age:
+        return DependencyStatusResponse(
+            name="worker",
+            state="UNAVAILABLE",
+            required=False,
+            reason=f"Pilot Worker 心跳已超过 {maximum_age} 秒，无法证明其仍在消费导入队列。",
+        )
+    return DependencyStatusResponse(
+        name="worker",
+        state="READY",
+        required=False,
+        reason=f"Pilot Worker 最近 {age_seconds} 秒内已写入最小存活心跳；这不替代导入任务端到端验收。",
     )

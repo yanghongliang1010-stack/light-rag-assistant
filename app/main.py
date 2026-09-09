@@ -51,6 +51,12 @@ from app.knowledge_store import (
 )
 from app.memory import ConversationMemory
 from app.mixed_analysis import MixedAnalysisService
+from app.multi_agent_control_plane import (
+    AgentDefinition,
+    WorkflowDefinition,
+    WorkflowStepDefinition,
+    build_default_control_plane,
+)
 from app.observability import (
     api_request_metrics,
     configure_private_file_logging_from_environment,
@@ -59,8 +65,12 @@ from app.observability import (
     new_correlation_id,
 )
 from app.pi_rpc_gateway import pi_gateway_from_environment
+from app.query_versions import resolve_current_published_data_version
 from app.readiness import liveness, readiness
 from app.schemas import (
+    AgentDefinitionResponse,
+    AgentPlanPreviewRequest,
+    AgentPlanPreviewResponse,
     AiMetricsSnapshotResponse,
     ApiMetricsSnapshotResponse,
     AuthSessionResponse,
@@ -79,12 +89,15 @@ from app.schemas import (
     LoginRequest,
     MemoryClearResponse,
     MetricEvidenceResponse,
+    MultiAgentPlatformStatusResponse,
     OrderResponse,
     ProductResponse,
     RagEvidenceResponse,
     ReadinessResponse,
     SourceResponse,
     SystemStatusResponse,
+    WorkflowDefinitionResponse,
+    WorkflowStepResponse,
 )
 from app.service import EcommerceAssistant
 from app.settings import bailian_rag_status, load_dotenv
@@ -94,7 +107,7 @@ from app.web_security import https_enabled, issue_csrf_cookie, require_csrf
 
 app = FastAPI(
     title="NES-AI 电商智能问答 Core",
-    description="2026 年整理的独立开源演示版：意图路由、只读工具、会话记忆和可降级 RAG。",
+    description="意图路由、只读工具、会话记忆和可降级 RAG。",
     version="1.1.1",
 )
 load_dotenv()
@@ -127,6 +140,7 @@ pi_tool_registry = create_read_only_tool_registry(
 )
 pi_gateway = pi_gateway_from_environment(tool_registry=pi_tool_registry)
 agent_runtime = runtime_from_environment(assistant, pi_gateway=pi_gateway)
+multi_agent_control_plane = build_default_control_plane()
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
 
@@ -200,6 +214,8 @@ def _api_endpoint_group(route_template: str) -> str:
         return "imports"
     if route_template.startswith("/api/v1/knowledge-bases"):
         return "knowledge"
+    if route_template.startswith(("/api/v1/agents", "/api/v1/workflows", "/api/v1/agent-plans")):
+        return "agents"
     if route_template.startswith(("/api/v1/products", "/api/v1/orders")):
         return "commerce"
     if route_template.startswith("/api/v1/system"):
@@ -213,7 +229,7 @@ def _is_api_metric_request(path: str) -> bool:
 
 
 def _requires_authenticated_user(request: Request) -> bool:
-    """公开合成演示保持开放；配置认证数据库后保护业务查询与资料接口。"""
+    """配置认证数据库后保护业务查询与资料接口。"""
     if auth_service is None:
         return False
     return request.url.path in {
@@ -224,7 +240,15 @@ def _requires_authenticated_user(request: Request) -> bool:
         "/api/v1/imports",
         "/api/v1/knowledge-bases",
     } or request.url.path.startswith(
-        ("/api/v1/chat/sessions/", "/api/v1/products", "/api/v1/orders", "/api/v1/imports")
+        (
+            "/api/v1/chat/sessions/",
+            "/api/v1/products",
+            "/api/v1/orders",
+            "/api/v1/imports",
+            "/api/v1/agents",
+            "/api/v1/workflows",
+            "/api/v1/agent-plans",
+        )
     )
 
 
@@ -617,6 +641,8 @@ def ai_metrics_snapshot() -> dict[str, object]:
 @app.get("/api/v1/system/status", response_model=SystemStatusResponse, summary="当前数据与降级状态")
 def system_status() -> SystemStatusResponse:
     """返回页面所需的真实系统边界，绝不把公开示例标记为业务数据批次。"""
+    if structured_metrics is not None:
+        return _pilot_system_status()
     return SystemStatusResponse(
         data_date=None,
         data_batch=None,
@@ -627,6 +653,133 @@ def system_status() -> SystemStatusResponse:
             "问答仅使用仓库内公开示例与本地检索。"
         ),
     )
+
+
+@app.get(
+    "/api/v1/agents/platform",
+    response_model=MultiAgentPlatformStatusResponse,
+    summary="查看本地多 Agent 平台状态",
+)
+def multi_agent_platform_status() -> MultiAgentPlatformStatusResponse:
+    """返回控制面真实状态，不把计划预览描述为工作流执行。"""
+    return MultiAgentPlatformStatusResponse(**multi_agent_control_plane.platform_status())
+
+
+@app.get(
+    "/api/v1/agents",
+    response_model=list[AgentDefinitionResponse],
+    summary="查看已登记 Agent",
+)
+def list_agent_definitions() -> list[AgentDefinitionResponse]:
+    return [_agent_definition_response(agent) for agent in multi_agent_control_plane.list_agents()]
+
+
+@app.get(
+    "/api/v1/workflows",
+    response_model=list[WorkflowDefinitionResponse],
+    summary="查看已登记固定工作流",
+)
+def list_workflow_definitions() -> list[WorkflowDefinitionResponse]:
+    return [
+        _workflow_definition_response(workflow)
+        for workflow in multi_agent_control_plane.list_workflows()
+    ]
+
+
+@app.post(
+    "/api/v1/agent-plans/preview",
+    response_model=AgentPlanPreviewResponse,
+    summary="预览固定 Agent 执行计划",
+)
+def preview_agent_plan(payload: AgentPlanPreviewRequest) -> AgentPlanPreviewResponse:
+    """仅根据既有规则返回计划元数据，不执行 Agent、工具或模型。"""
+    preview = multi_agent_control_plane.preview(payload.question)
+    return AgentPlanPreviewResponse(
+        route_intent=preview.route_intent.value,
+        reason_code=preview.reason_code,
+        workflow_key=preview.workflow.workflow_key if preview.workflow is not None else None,
+        workflow_version=preview.workflow.version if preview.workflow is not None else None,
+        execution_mode=preview.execution_mode,
+        steps=[_workflow_step_response(step) for step in preview.steps],
+    )
+
+
+def _agent_definition_response(agent: AgentDefinition) -> AgentDefinitionResponse:
+    return AgentDefinitionResponse(
+        agent_key=agent.agent_key,
+        display_name=agent.display_name,
+        description=agent.description,
+        role=agent.role.value,
+        version=agent.version,
+        state=agent.state.value,
+        tool_names=list(agent.tool_names),
+        model_policy=agent.model_policy.value,
+        can_delegate=agent.can_delegate,
+        can_write=agent.can_write,
+    )
+
+
+def _workflow_definition_response(
+    workflow: WorkflowDefinition,
+) -> WorkflowDefinitionResponse:
+    return WorkflowDefinitionResponse(
+        workflow_key=workflow.workflow_key,
+        display_name=workflow.display_name,
+        description=workflow.description,
+        version=workflow.version,
+        state=workflow.state.value,
+        route_intents=[intent.value for intent in workflow.route_intents],
+        execution_mode=workflow.execution_mode,
+        steps=[_workflow_step_response(step) for step in workflow.steps],
+    )
+
+
+def _workflow_step_response(step: WorkflowStepDefinition) -> WorkflowStepResponse:
+    return WorkflowStepResponse(
+        step_key=step.step_key,
+        agent_key=step.agent_key,
+        depends_on=list(step.depends_on),
+        required=step.required,
+        timeout_ms=step.timeout_ms,
+    )
+
+
+def _pilot_system_status() -> SystemStatusResponse:
+    """只读已发布版本的安全元数据；不返回业务事实、来源系统或内部 ID。"""
+    try:
+        current = resolve_current_published_data_version(
+            structured_metrics.engine,
+            source_system=structured_metrics.source_system,
+        )
+    except Exception:
+        return SystemStatusResponse(
+            data_mode="pilot_status_unavailable",
+            degraded=True,
+            degradation_reason="Pilot 已配置结构化问答，但当前无法读取已发布数据版本状态；请检查本机服务依赖后重试。",
+        )
+    if current is None:
+        return SystemStatusResponse(
+            data_mode="pilot_no_published_data",
+            degraded=True,
+            degradation_reason="Pilot 尚未发布可供问答使用的数据版本；系统不会把候选、失败或历史版本作为当前业务数据。",
+        )
+    date_start = current.get("data_date_start")
+    date_end = current.get("data_date_end")
+    coverage = _format_published_data_coverage(date_start, date_end)
+    return SystemStatusResponse(
+        data_date=coverage,
+        data_batch=str(current["version_key"]),
+        data_mode="pilot_published_data",
+        degraded=False,
+        degradation_reason="当前使用已正式发布的数据版本；页面仅显示版本与日期范围，不展示业务明细。",
+    )
+
+
+def _format_published_data_coverage(date_start: object, date_end: object) -> str | None:
+    """将版本日期范围格式化为展示文本，不推断缺失数据。"""
+    if isinstance(date_start, date) and isinstance(date_end, date):
+        return f"{date_start.isoformat()} 至 {date_end.isoformat()}"
+    return None
 
 
 @app.post(

@@ -5,15 +5,28 @@ from __future__ import annotations
 import os
 
 from celery import Celery
+from celery.signals import worker_ready, worker_shutdown
 
 from app.import_admission import INGEST_QUEUE_NAME, INGEST_TASK_NAME
 from app.ingestion_worker import service_from_environment
 from app.runtime_reliability import configure_celery_reliability
 from app.settings import load_dotenv
+from app.worker_heartbeat import start_worker_heartbeat, stop_worker_heartbeat
 
 load_dotenv()
 celery_app = Celery("qa_core", broker=os.getenv("QA_CORE_REDIS_URL", "") or None)
 configure_celery_reliability(celery_app)
+
+
+@worker_ready.connect
+def record_worker_ready(**_: object) -> None:
+    """仅在 Celery 主进程确认 ready 后开始写入私有存活心跳。"""
+    start_worker_heartbeat()
+
+
+@worker_shutdown.connect
+def stop_worker_heartbeat_on_shutdown(**_: object) -> None:
+    stop_worker_heartbeat()
 
 
 @celery_app.task(name=INGEST_TASK_NAME)

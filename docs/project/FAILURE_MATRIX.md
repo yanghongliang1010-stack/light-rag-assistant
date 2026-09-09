@@ -35,7 +35,7 @@
 | Celery Worker | 只运行`INGEST_AND_PUBLISH`；未安装 | 登录、普通问答、结构化查询、RAG 查询和已发布版本读取 | 新导入的校验/处理/索引/发布；不要在 API 请求线程内替代执行 | 导入停在`pending`或按未来领取/心跳规则识别为卡住；旧已发布版本继续可查 | 有活跃导入且心跳过期触发`WORKER_STALE`/`IMPORT_STUCK` P2；按 Checkpoint 与恢复合同处理，不直接修改状态 |
 | Embedding | DataCo 模式外部服务禁用；正式本地实现未选择 | 结构化查询、已有本地检索索引的读取、无 RAG 需求的问题 | 任何新的依赖 Embedding 的文档向量化/知识库发布；不得改发外部云服务 | 当前无授权文档时继续`MISSING_AUTHORIZED_AFTERSALES_RULES`；未来新文档不能发布为新知识库版本，旧已发布知识库保留 | 当前`DISABLED_BY_POLICY`不告警；若未来经批准启用后异常，记录`dependency.checked`，新知识库发布失败且由后续范围/告警规则决定处理 |
 | Rerank | DataCo 模式外部服务禁用；正式本地实现未选择 | 结构化查询；RAG 在检索合同明确允许时可用基础本地排序返回受控引用 | 不能把 Rerank 失败伪装为已重排；若当前检索合同要求重排，则不发布/不使用该新知识库版本 | 返回基础检索结果并标`degraded`，或返回`DEPENDENCY_RERANK_UNAVAILABLE`；不得生成无来源结论 | 当前`DISABLED_BY_POLICY`不告警；未来经批准启用后，记录降级与质量指标，按检索合同决定是否告警 |
-| LLM | DataCo 模式外部服务禁用；模型适配器不承担事实计算 | 结构化数字、受控模板、追问、拒答、人工确认和带本地引用的检索式回答 | 任何把模型当数据库、生成无证据经营结论或发送真实内容到外部模型的路径 | 混合链路在双证据已取得时，外部模型失败返回`answer_mode=mixed_local_evidence_fallback`及本地结构化/授权检索证据；不夸大为“AI 已分析”，不改变数据/知识版本 | 当前`DISABLED_BY_POLICY`不告警；未来经批准启用后异常时，不能重试到未批准提供商，详见`CLOUD_MODEL_FALLBACK_CONTRACT.md` |
+| LLM | 默认禁用；唯一例外为负责人批准的 DeepSeek `deepseek-v4-flash`双证据组织器，模型适配器不承担事实计算 | 结构化数字、受控模板、追问、拒答、人工确认和带本地引用的检索式回答 | 任何把模型当数据库、生成无证据经营结论、向 DeepSeek 发送原始订单/个人信息/完整私有文件，或改发未批准提供商的路径 | 混合链路在双证据已取得时，外部模型失败返回`answer_mode=mixed_local_evidence_fallback`及本地结构化/授权检索证据；不夸大为“AI 已分析”，不改变数据/知识版本 | 默认`DISABLED_BY_POLICY`不告警；获批配置异常时记录受控失败码，不能跨提供商重试，详见`CLOUD_MODEL_FALLBACK_CONTRACT.md` |
 
 ## 4. 面向路由的降级规则
 

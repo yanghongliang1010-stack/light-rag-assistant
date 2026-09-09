@@ -126,6 +126,11 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(decision.intent, Intent.KNOWLEDGE_QA)
         self.assertEqual(decision.reason_code, "DEMO_KNOWLEDGE_QA")
 
+    def test_model_identity_routes_to_local_system_info(self) -> None:
+        decision = route_question("你是什么大模型？")
+        self.assertEqual(decision.intent, Intent.SYSTEM_INFO)
+        self.assertEqual(decision.reason_code, "SYSTEM_CAPABILITY_INFO")
+
 
 if __name__ == "__main__":
     unittest.main()

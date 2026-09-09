@@ -5,6 +5,7 @@ const pageTitle = document.querySelector("#page-title");
 const authAction = document.querySelector("#auth-action");
 const titles = { question: "运营问答", catalog: "商品目录", knowledge: "知识库", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
 const answerModeLabels = { local_tool: "业务数据", authorized_rag: "授权知识库", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "数据与知识", local_retrieval: "知识检索" };
+const dataModeLabels = { public_synthetic_demo: "公开演示", pilot_published_data: "已发布数据", pilot_no_published_data: "等待发布", pilot_status_unavailable: "状态待确认" };
 let signedInUserId = null;
 
 function showView(view) {
@@ -41,7 +42,7 @@ function saveChatTurns() {
 }
 
 function welcomeMessageHtml() {
-  return `<article class="message-row assistant-row"><span class="message-avatar" aria-hidden="true">Q</span><div class="message-column"><div class="message-meta"><strong>QA Core</strong><span>运营助理</span></div><div class="message-bubble assistant-bubble"><p>你好，需要查询什么？我可以协助处理商品、库存、订单、经营数据，以及已发布的运营规则与 SOP。</p><div class="chat-suggestions" aria-label="推荐提问"><button type="button" data-question-suggestion="P1001 商品多少钱？">查询商品价格</button><button type="button" data-question-suggestion="今天库存还剩多少？">查看库存</button><button type="button" data-question-suggestion="直播结束后如何进行运营复盘？">运营复盘</button></div></div></div></article>`;
+  return `<article class="message-row assistant-row welcome-row"><span class="message-avatar" aria-hidden="true">Q</span><div class="message-column"><div class="message-meta"><strong>QA Core</strong><span>运营智能助手</span></div><div class="message-bubble assistant-bubble"><p>你好。你可以查询已授权的商品、库存、订单聚合指标，以及已发布的运营规则和 SOP。</p><div class="chat-suggestions" aria-label="推荐提问"><button type="button" data-question-suggestion="P1001 商品多少钱？">查询商品价格</button><button type="button" data-question-suggestion="今天库存还剩多少？">查看库存</button><button type="button" data-question-suggestion="直播结束后如何进行运营复盘？">运营复盘</button></div></div></div></article>`;
 }
 
 function evidenceHtml(turn) {
@@ -224,7 +225,7 @@ async function refreshSystemStatus() {
     const response = await fetch("/api/v1/system/status");
     const body = await response.json();
     if (!response.ok) throw new Error("系统状态暂时不可用。");
-    dataMode.textContent = body.data_mode === "public_synthetic_demo" ? "运营数据" : body.data_mode;
+    dataMode.textContent = dataModeLabels[body.data_mode] || body.data_mode;
     dataDate.textContent = body.data_date || "暂无可用数据日期";
     dataBatch.textContent = body.data_batch || "尚无导入批次";
     degradeStatus.textContent = body.degraded ? "已降级" : "正常";

@@ -6,13 +6,13 @@
     <meta name="description" content="QA Core 零售运营智能问答系统" />
     <title>QA Core · 运营问答</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23cf5c2b'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Arial' font-size='34' font-weight='700' fill='white'%3EQ%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/static/styles.css?v=20260826-ui2" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260909-ui3" />
   </head>
   <body>
     <main class="shell">
       <aside class="sidebar" aria-label="主导航">
-        <a class="brand" href="#question" aria-label="QA Core 首页">QA <span>Core</span></a>
-        <p class="brand-note">零售运营助手</p>
+        <a class="brand" href="#question" aria-label="QA Core 首页"><span class="brand-mark">Q</span>QA Core</a>
+        <p class="brand-note">运营智能工作台</p>
         <nav class="nav-list">
           <a class="nav-link is-active" href="#question" data-view="question"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H8l-4 3v-14Z"/><path d="M8 9h8M8 12.5h5"/></svg>运营问答</a>
           <a class="nav-link" href="#catalog" data-view="catalog"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h15v14h-15zM8 5.5v14M8 10h11.5M8 15h11.5"/></svg>商品目录</a>
@@ -23,14 +23,14 @@
           <a class="nav-link" href="#feedback" data-view="feedback"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v10H9l-4 3v-13Z"/><path d="M9 9h6M9 12h4"/></svg>反馈</a>
         </nav>
         <div class="sidebar-footer">
-          <span class="status-dot"></span>服务运行正常
+          <span class="status-dot"></span>本机安全会话
         </div>
       </aside>
 
       <section class="main-area">
         <header class="topbar">
           <div>
-            <p class="eyebrow">当前工作区</p>
+            <p class="eyebrow">OPERATIONS INTELLIGENCE</p>
             <h1 id="page-title">运营问答</h1>
           </div>
           <button class="text-button" id="auth-action" type="button">管理员登录</button>
@@ -39,25 +39,31 @@
         <section class="view is-visible" id="question-view" data-view-panel="question">
           <section class="chat-workspace" aria-label="运营问答对话">
             <header class="chat-toolbar">
-              <div class="assistant-identity"><span class="assistant-avatar" aria-hidden="true">Q</span><div><h2>QA Core</h2><p><span class="status-dot"></span>运营问答服务已连接</p></div></div>
+              <div class="assistant-identity"><span class="assistant-avatar" aria-hidden="true">Q</span><div><h2>QA Core</h2><p><span class="status-dot"></span>受控运营会话</p></div></div>
+              <p class="chat-toolbar-note">只基于当前授权的数据与知识回答</p>
+            </header>
+
+            <aside class="chat-context" aria-label="当前会话边界">
+              <div class="context-heading"><span>会话状态</span><span class="context-live"><i></i>已连接</span></div>
               <div class="chat-status" aria-label="当前数据状态">
                 <div><span>数据模式</span><strong id="data-mode">正在检查</strong></div>
                 <div><span>数据日期</span><strong id="data-date">检查中</strong></div>
                 <div><span>数据批次</span><strong id="data-batch">检查中</strong></div>
                 <div><span>系统状态</span><strong id="degrade-status">检查中</strong></div>
               </div>
-              <p class="sr-only" id="degrade-reason">正在获取当前系统边界。</p>
-            </header>
+              <p class="context-boundary" id="degrade-reason">正在获取当前系统边界。</p>
+              <div class="context-note"><span aria-hidden="true">⌘</span><p>Enter 发送<br />Shift + Enter 换行</p></div>
+            </aside>
 
             <div class="chat-history" id="chat-history" aria-live="polite"></div>
 
             <footer class="chat-composer">
               <label class="sr-only" for="question-input">输入你的问题</label>
-              <textarea id="question-input" maxlength="1000" rows="2" placeholder="输入问题，Enter 发送，Shift + Enter 换行"></textarea>
+              <textarea id="question-input" maxlength="1000" rows="2" placeholder="向 QA Core 提问…"></textarea>
               <div class="composer-actions">
-                <button class="composer-clear" id="clear-memory" type="button">清除上下文</button>
+                <button class="composer-clear" id="clear-memory" type="button">新建会话</button>
                 <span class="helper-text"><span id="question-count">0</span>/1000</span>
-                <button class="primary-button send-button" id="ask-question" type="button">发送</button>
+                <button class="primary-button send-button" id="ask-question" type="button">发送 <span aria-hidden="true">↵</span></button>
               </div>
             </footer>
           </section>
@@ -175,6 +181,6 @@
         <button class="primary-button full-width" type="button" id="login-submit">登录</button><p class="form-result" id="login-result" role="status"></p>
       </form>
     </dialog>
-    <script src="/static/app.js?v=20260826-ui2" defer></script>
+    <script src="/static/app.js?v=20260909-ui3" defer></script>
   </body>
 </html>

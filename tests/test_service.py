@@ -468,6 +468,37 @@ class EcommerceAssistantTests(unittest.TestCase):
         self.assertIn("返回来源", result.answer)
         self.assertEqual(result.sources[0].source, "faq.txt")
 
+    def test_model_identity_uses_local_system_info_without_document_or_model(self) -> None:
+        empty_root = write_commerce_fixture(Path(self.directory.name) / "empty")
+        assistant = EcommerceAssistant(
+            DocumentStore(empty_root / "documents"),
+            CommerceStore(empty_root),
+            ConversationMemory(),
+        )
+
+        result = assistant.handle("s1", "你是什么大模型？")
+
+        self.assertEqual(result.decision.intent, Intent.SYSTEM_INFO)
+        self.assertEqual(result.answer_mode, "system_info")
+        self.assertEqual(result.retrieval_mode, "not_applicable")
+        self.assertEqual(result.model_runtime_mode, "NO_MODEL_POLICY")
+        self.assertIn("DeepSeek deepseek-v4-flash", result.answer)
+
+    def test_unknown_question_without_local_documents_gets_capability_guidance(self) -> None:
+        empty_root = write_commerce_fixture(Path(self.directory.name) / "empty-guidance")
+        assistant = EcommerceAssistant(
+            DocumentStore(empty_root / "documents"),
+            CommerceStore(empty_root),
+            ConversationMemory(),
+        )
+
+        result = assistant.handle("s1", "你好")
+
+        self.assertEqual(result.decision.intent, Intent.KNOWLEDGE_QA)
+        self.assertEqual(result.answer_mode, "capability_guidance")
+        self.assertEqual(result.degraded_reason, "MISSING_LOCAL_KNOWLEDGE_DOCUMENTS")
+        self.assertNotIn("POST /documents", result.answer)
+
     def test_two_sessions_do_not_share_order_context(self) -> None:
         self.assistant.handle("s1", "查询订单 ORD-10001")
         result = self.assistant.handle("s2", "这个订单到哪了？")

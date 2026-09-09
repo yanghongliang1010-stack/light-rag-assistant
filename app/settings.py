@@ -8,6 +8,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 REQUIRED_SETTINGS = ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")
+DEEPSEEK_PROVIDER = "deepseek"
+DEEPSEEK_CHAT_COMPLETIONS_URL = "https://api.deepseek.com/chat/completions"
+DEEPSEEK_FLASH_MODEL = "deepseek-v4-flash"
 
 
 @dataclass(frozen=True)
@@ -41,15 +44,8 @@ def load_dotenv(path: Path = Path(".env")) -> None:
 
 
 def get_llm_settings() -> dict[str, str | float | int]:
-    load_dotenv()
-    missing = [name for name in REQUIRED_SETTINGS if not os.getenv(name)]
-    if missing:
-        joined = "、".join(missing)
-        raise RuntimeError(f"尚未配置 {joined}。请复制 .env.example 为 .env 后填写。")
-    return {
-        **{name: os.environ[name] for name in REQUIRED_SETTINGS},
-        **_llm_transport_settings(),
-    }
+    """兼容旧文档问答入口，但复用同一外部模型安全门禁。"""
+    return get_mixed_model_settings()
 
 
 def get_mixed_model_settings() -> dict[str, str | float | int]:
@@ -76,6 +72,13 @@ def get_mixed_model_settings() -> dict[str, str | float | int]:
             raise RuntimeError("外部模型尚未启用：请显式设置 QA_CORE_EXTERNAL_AI_ENABLED=true。")
         if not api_key:
             raise RuntimeError("外部模型缺少 LLM_API_KEY。")
+        provider = os.getenv("QA_CORE_EXTERNAL_AI_PROVIDER", "").strip().lower()
+        if provider != DEEPSEEK_PROVIDER:
+            raise RuntimeError("外部模型仅允许已批准的 DeepSeek Provider。")
+        if base_url.rstrip("/") != DEEPSEEK_CHAT_COMPLETIONS_URL:
+            raise RuntimeError("DeepSeek 必须使用受控的 Chat Completions 地址。")
+        if model != DEEPSEEK_FLASH_MODEL:
+            raise RuntimeError("外部模型仅允许已批准的 deepseek-v4-flash。")
     return {
         "LLM_BASE_URL": base_url,
         "LLM_API_KEY": api_key,
@@ -92,6 +95,9 @@ def _llm_transport_settings() -> dict[str, float | int]:
             "LLM_TIMEOUT_SECONDS", default=30.0, minimum=1.0, maximum=120.0
         ),
         "LLM_MAX_RETRIES": _bounded_int("LLM_MAX_RETRIES", default=1, minimum=0, maximum=2),
+        "LLM_MAX_OUTPUT_TOKENS": _bounded_int(
+            "LLM_MAX_OUTPUT_TOKENS", default=512, minimum=64, maximum=2048
+        ),
     }
 
 

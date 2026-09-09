@@ -23,7 +23,7 @@
 
 ## 2. 配置与失败语义
 
-Provider 继续复用`get_mixed_model_settings()`：回环本地地址可无 Key；外部地址必须有 Key 并显式开启`QA_CORE_EXTERNAL_AI_ENABLED=true`。超时与重试使用既有上限：默认 30 秒、最多 1 次有限重试。
+Provider 继续复用`get_mixed_model_settings()`：回环本地地址可无 Key；当前批准的外部 Provider 仅为`deepseek / deepseek-v4-flash`，必须使用`https://api.deepseek.com/chat/completions`、`LLM_API_KEY`并显式开启`QA_CORE_EXTERNAL_AI_ENABLED=true`。DeepSeek 固定关闭思考模式、默认输出上限 512 Token；超时默认 30 秒、重试上限最多 1 次，首次受控调用配置为 0 次重试以避免重复计费。
 
 配置缺失统一映射为`MODEL_NOT_CONFIGURED`。传输、响应结构或空响应只映射为`MODEL_RESPONSE_UNAVAILABLE`或`MODEL_RESPONSE_EMPTY`，不向 API、日志或回答暴露上游错误详情。混合分析层再依运行模式映射为`LOCAL_MODEL_UNAVAILABLE`或`EXTERNAL_MODEL_UNAVAILABLE`，并保持已取得的结构化事实和授权文档证据不变。
 

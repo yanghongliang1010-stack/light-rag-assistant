@@ -25,8 +25,8 @@ class WebUiTests(unittest.TestCase):
         response = self.get_asgi("/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-cache")
-        self.assertIn("/static/styles.css?v=20260826-ui2", response.text)
-        self.assertIn("/static/app.js?v=20260826-ui2", response.text)
+        self.assertIn("/static/styles.css?v=20260909-ui3", response.text)
+        self.assertIn("/static/app.js?v=20260909-ui3", response.text)
         for label in (
             "运营问答",
             "数据导入",
@@ -37,8 +37,10 @@ class WebUiTests(unittest.TestCase):
             "RAG、降级、模型与缓存",
             "刷新 Dashboard",
             "管理员登录",
-            "清除上下文",
-            "运营问答服务已连接",
+            "新建会话",
+            "受控运营会话",
+            "只基于当前授权的数据与知识回答",
+            "当前会话边界",
             "chat-workspace",
             "商品主表",
             "订单明细",

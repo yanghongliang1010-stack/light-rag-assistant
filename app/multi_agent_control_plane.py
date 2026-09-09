@@ -1,0 +1,382 @@
+"""本地多 Agent 控制面：版本化注册表与不执行工具的计划预览。"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import Enum
+
+from app.routing import Intent, route_question
+
+REGISTRY_CONTRACT_VERSION = "multi-agent-registry-v1"
+LOCAL_DEPLOYMENT_MODE = "local_single_workspace"
+ALLOWED_READ_ONLY_TOOLS = frozenset(
+    {
+        "query_metric",
+        "search_authorized_knowledge",
+        "get_product",
+        "get_order_snapshot",
+    }
+)
+_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9-]{1,63}$")
+_VERSION_PATTERN = re.compile(r"^v[1-9][0-9]*$")
+
+
+class AgentRole(str, Enum):
+    COORDINATOR = "coordinator"
+    EVIDENCE_SPECIALIST = "evidence_specialist"
+    GUARD = "guard"
+    COMPOSER = "composer"
+
+
+class ModelPolicy(str, Enum):
+    DETERMINISTIC_ONLY = "deterministic_only"
+    APPROVED_PROVIDER_OPTIONAL = "approved_provider_optional"
+
+
+class DefinitionState(str, Enum):
+    REGISTERED = "registered"
+    DRAFT = "draft"
+
+
+@dataclass(frozen=True)
+class AgentDefinition:
+    agent_key: str
+    display_name: str
+    description: str
+    role: AgentRole
+    version: str
+    state: DefinitionState
+    tool_names: tuple[str, ...] = ()
+    model_policy: ModelPolicy = ModelPolicy.DETERMINISTIC_ONLY
+    can_delegate: bool = False
+    can_write: bool = False
+
+
+@dataclass(frozen=True)
+class WorkflowStepDefinition:
+    step_key: str
+    agent_key: str
+    depends_on: tuple[str, ...] = ()
+    required: bool = True
+    timeout_ms: int = 3_000
+
+
+@dataclass(frozen=True)
+class WorkflowDefinition:
+    workflow_key: str
+    display_name: str
+    description: str
+    version: str
+    state: DefinitionState
+    route_intents: tuple[Intent, ...]
+    steps: tuple[WorkflowStepDefinition, ...]
+    execution_mode: str = "fixed_graph"
+
+
+@dataclass(frozen=True)
+class ExecutionPlanPreview:
+    route_intent: Intent
+    reason_code: str
+    workflow: WorkflowDefinition | None
+    execution_mode: str
+    steps: tuple[WorkflowStepDefinition, ...]
+
+
+class LocalMultiAgentControlPlane:
+    """保存只读定义，并按既有路由返回固定图预览。"""
+
+    def __init__(
+        self,
+        *,
+        agents: tuple[AgentDefinition, ...],
+        workflows: tuple[WorkflowDefinition, ...],
+    ) -> None:
+        self._agents = self._validate_agents(agents)
+        self._workflows = self._validate_workflows(workflows)
+        self._workflow_by_intent = self._index_workflows_by_intent(self._workflows)
+
+    def list_agents(self) -> tuple[AgentDefinition, ...]:
+        return tuple(self._agents[key] for key in sorted(self._agents))
+
+    def list_workflows(self) -> tuple[WorkflowDefinition, ...]:
+        return tuple(self._workflows[key] for key in sorted(self._workflows))
+
+    def platform_status(self) -> dict[str, object]:
+        """明确区分已可用的控制面与尚未实现的执行引擎。"""
+        return {
+            "deployment_mode": LOCAL_DEPLOYMENT_MODE,
+            "registry_contract_version": REGISTRY_CONTRACT_VERSION,
+            "control_plane_state": "ready",
+            "workflow_execution_state": "not_implemented",
+            "registered_agent_count": len(self._agents),
+            "registered_workflow_count": len(self._workflows),
+        }
+
+    def preview(self, question: str) -> ExecutionPlanPreview:
+        """只生成执行图，不调用 Agent、工具、模型或数据源。"""
+        decision = route_question(question)
+        workflow = self._workflow_by_intent.get(decision.intent)
+        if workflow is None:
+            return ExecutionPlanPreview(
+                route_intent=decision.intent,
+                reason_code=decision.reason_code,
+                workflow=None,
+                execution_mode="existing_qa_core_handler",
+                steps=(),
+            )
+        return ExecutionPlanPreview(
+            route_intent=decision.intent,
+            reason_code=decision.reason_code,
+            workflow=workflow,
+            execution_mode="fixed_graph_preview",
+            steps=workflow.steps,
+        )
+
+    @staticmethod
+    def _validate_agents(
+        agents: tuple[AgentDefinition, ...],
+    ) -> dict[str, AgentDefinition]:
+        if not agents:
+            raise ValueError("AGENT_REGISTRY_EMPTY")
+        validated: dict[str, AgentDefinition] = {}
+        for agent in agents:
+            if not _KEY_PATTERN.fullmatch(agent.agent_key) or not _VERSION_PATTERN.fullmatch(
+                agent.version
+            ):
+                raise ValueError("AGENT_DEFINITION_INVALID")
+            if (
+                not agent.display_name.strip()
+                or not agent.description.strip()
+                or agent.state is not DefinitionState.REGISTERED
+                or not isinstance(agent.role, AgentRole)
+                or not isinstance(agent.model_policy, ModelPolicy)
+            ):
+                raise ValueError("AGENT_DEFINITION_INVALID")
+            if agent.agent_key in validated:
+                raise ValueError("AGENT_KEY_DUPLICATE")
+            if agent.can_write:
+                raise ValueError("AGENT_WRITE_PERMISSION_FORBIDDEN")
+            if agent.can_delegate and agent.role is not AgentRole.COORDINATOR:
+                raise ValueError("AGENT_DELEGATION_PERMISSION_FORBIDDEN")
+            if len(agent.tool_names) != len(set(agent.tool_names)) or not set(
+                agent.tool_names
+            ).issubset(ALLOWED_READ_ONLY_TOOLS):
+                raise ValueError("AGENT_TOOL_PERMISSION_INVALID")
+            if agent.role is AgentRole.COMPOSER and agent.tool_names:
+                raise ValueError("COMPOSER_TOOL_PERMISSION_FORBIDDEN")
+            validated[agent.agent_key] = agent
+        return validated
+
+    def _validate_workflows(
+        self, workflows: tuple[WorkflowDefinition, ...]
+    ) -> dict[str, WorkflowDefinition]:
+        if not workflows:
+            raise ValueError("WORKFLOW_REGISTRY_EMPTY")
+        validated: dict[str, WorkflowDefinition] = {}
+        for workflow in workflows:
+            if (
+                not _KEY_PATTERN.fullmatch(workflow.workflow_key)
+                or not _VERSION_PATTERN.fullmatch(workflow.version)
+                or workflow.execution_mode != "fixed_graph"
+                or not workflow.route_intents
+                or not workflow.steps
+                or workflow.state is not DefinitionState.DRAFT
+                or not workflow.display_name.strip()
+                or not workflow.description.strip()
+                or any(not isinstance(intent, Intent) for intent in workflow.route_intents)
+            ):
+                raise ValueError("WORKFLOW_DEFINITION_INVALID")
+            if workflow.workflow_key in validated:
+                raise ValueError("WORKFLOW_KEY_DUPLICATE")
+            step_by_key = self._validate_workflow_steps(workflow.steps)
+            self._validate_dependency_graph(step_by_key)
+            validated[workflow.workflow_key] = workflow
+        return validated
+
+    def _validate_workflow_steps(
+        self, steps: tuple[WorkflowStepDefinition, ...]
+    ) -> dict[str, WorkflowStepDefinition]:
+        step_by_key: dict[str, WorkflowStepDefinition] = {}
+        for step in steps:
+            if (
+                not _KEY_PATTERN.fullmatch(step.step_key)
+                or step.agent_key not in self._agents
+                or step.timeout_ms < 100
+                or step.timeout_ms > 20_000
+            ):
+                raise ValueError("WORKFLOW_STEP_INVALID")
+            if step.step_key in step_by_key:
+                raise ValueError("WORKFLOW_STEP_DUPLICATE")
+            if len(step.depends_on) != len(set(step.depends_on)):
+                raise ValueError("WORKFLOW_DEPENDENCY_DUPLICATE")
+            step_by_key[step.step_key] = step
+        for step in steps:
+            if any(dependency not in step_by_key for dependency in step.depends_on):
+                raise ValueError("WORKFLOW_DEPENDENCY_UNKNOWN")
+            if step.step_key in step.depends_on:
+                raise ValueError("WORKFLOW_DEPENDENCY_CYCLE")
+        return step_by_key
+
+    @staticmethod
+    def _validate_dependency_graph(
+        step_by_key: dict[str, WorkflowStepDefinition],
+    ) -> None:
+        remaining = set(step_by_key)
+        completed: set[str] = set()
+        while remaining:
+            ready = {
+                step_key
+                for step_key in remaining
+                if set(step_by_key[step_key].depends_on).issubset(completed)
+            }
+            if not ready:
+                raise ValueError("WORKFLOW_DEPENDENCY_CYCLE")
+            completed.update(ready)
+            remaining.difference_update(ready)
+
+    @staticmethod
+    def _index_workflows_by_intent(
+        workflows: dict[str, WorkflowDefinition],
+    ) -> dict[Intent, WorkflowDefinition]:
+        workflow_by_intent: dict[Intent, WorkflowDefinition] = {}
+        for workflow in workflows.values():
+            for intent in workflow.route_intents:
+                if intent in workflow_by_intent:
+                    raise ValueError("WORKFLOW_INTENT_DUPLICATE")
+                workflow_by_intent[intent] = workflow
+        return workflow_by_intent
+
+
+def _step(
+    step_key: str,
+    agent_key: str,
+    *,
+    depends_on: tuple[str, ...] = (),
+    required: bool = True,
+    timeout_ms: int = 3_000,
+) -> WorkflowStepDefinition:
+    return WorkflowStepDefinition(
+        step_key=step_key,
+        agent_key=agent_key,
+        depends_on=depends_on,
+        required=required,
+        timeout_ms=timeout_ms,
+    )
+
+
+def build_default_control_plane() -> LocalMultiAgentControlPlane:
+    """构建当前已批准的六角色、三固定图本地控制面。"""
+    agents = (
+        AgentDefinition(
+            "coordinator",
+            "协调器",
+            "使用既有确定性路由选择固定执行图。",
+            AgentRole.COORDINATOR,
+            "v1",
+            DefinitionState.REGISTERED,
+            can_delegate=True,
+        ),
+        AgentDefinition(
+            "metric-evidence",
+            "指标证据 Agent",
+            "通过白名单指标计划读取已发布结构化证据。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            tool_names=("query_metric",),
+        ),
+        AgentDefinition(
+            "knowledge-evidence",
+            "知识证据 Agent",
+            "仅检索已发布且已授权的知识库证据。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            tool_names=("search_authorized_knowledge",),
+        ),
+        AgentDefinition(
+            "evidence-guard",
+            "证据守卫",
+            "校验证据类型、版本和缺失原因，不补造事实。",
+            AgentRole.GUARD,
+            "v1",
+            DefinitionState.REGISTERED,
+        ),
+        AgentDefinition(
+            "explanation-composer",
+            "解释组织 Agent",
+            "可选地用已批准 Provider 组织已验证证据，不获得工具权限。",
+            AgentRole.COMPOSER,
+            "v1",
+            DefinitionState.REGISTERED,
+            model_policy=ModelPolicy.APPROVED_PROVIDER_OPTIONAL,
+        ),
+        AgentDefinition(
+            "output-guard",
+            "输出守卫",
+            "检查来源、版本和降级合同并映射统一响应。",
+            AgentRole.GUARD,
+            "v1",
+            DefinitionState.REGISTERED,
+        ),
+    )
+    workflows = (
+        WorkflowDefinition(
+            "structured-evidence",
+            "结构化指标证据流",
+            "协调器选择指标证据 Agent，并由输出守卫完成合同检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.STRUCTURED_METRIC,),
+            (
+                _step("coordinate", "coordinator"),
+                _step("fetch-metric", "metric-evidence", depends_on=("coordinate",)),
+                _step("verify-output", "output-guard", depends_on=("fetch-metric",)),
+            ),
+        ),
+        WorkflowDefinition(
+            "knowledge-evidence",
+            "授权知识证据流",
+            "协调器选择知识证据 Agent，并由输出守卫完成合同检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.RAG_DOCUMENT,),
+            (
+                _step("coordinate", "coordinator"),
+                _step("fetch-knowledge", "knowledge-evidence", depends_on=("coordinate",)),
+                _step("verify-output", "output-guard", depends_on=("fetch-knowledge",)),
+            ),
+        ),
+        WorkflowDefinition(
+            "mixed-evidence",
+            "混合证据分析流",
+            "并行取得指标和知识证据，经证据守卫后可选组织解释。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.MIXED_ANALYSIS,),
+            (
+                _step("coordinate", "coordinator"),
+                _step("fetch-metric", "metric-evidence", depends_on=("coordinate",)),
+                _step("fetch-knowledge", "knowledge-evidence", depends_on=("coordinate",)),
+                _step(
+                    "verify-evidence",
+                    "evidence-guard",
+                    depends_on=("fetch-metric", "fetch-knowledge"),
+                ),
+                _step(
+                    "compose-explanation",
+                    "explanation-composer",
+                    depends_on=("verify-evidence",),
+                    required=False,
+                    timeout_ms=12_000,
+                ),
+                _step(
+                    "verify-output",
+                    "output-guard",
+                    depends_on=("compose-explanation",),
+                ),
+            ),
+        ),
+    )
+    return LocalMultiAgentControlPlane(agents=agents, workflows=workflows)

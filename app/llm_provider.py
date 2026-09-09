@@ -58,11 +58,15 @@ class CompatibleAPIProvider:
         body: dict[str, object] = {
             "model": self._settings["LLM_MODEL"],
             "temperature": request.temperature,
+            "max_tokens": int(self._settings.get("LLM_MAX_OUTPUT_TOKENS", 512)),
             "messages": [
                 {"role": "system", "content": request.system_instruction},
                 {"role": "user", "content": request.user_message},
             ],
         }
+        if self._settings["MODEL_RUNTIME_MODE"] == "EXTERNAL_MODEL_APPROVED":
+            # 已批准的 DeepSeek 仅负责整理双证据；关闭思考模式以限制延迟与费用。
+            body["thinking"] = {"type": "disabled"}
         try:
             response = _post_json(
                 str(self._settings["LLM_BASE_URL"]),

@@ -22,6 +22,7 @@ class Intent(str, Enum):
     ORDER_QUERY = "order_query"
     DOCUMENT_MANAGEMENT = "document_management"
     HUMAN_CONFIRMATION = "human_confirmation"
+    SYSTEM_INFO = "system_info"
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,16 @@ DIRECT_HUMAN_ACTIONS = (
 ACTION_MARKERS = ("我要", "帮我", "申请", "办理", "执行", "需要", "给我", "给订单")
 POLICY_MARKERS = ("政策", "规则", "条件", "流程", "规定")
 DOCUMENT_WORDS = ("文档", "知识库", "上传", "资料列表", "文件列表")
+SYSTEM_INFO_PHRASES = (
+    "你是什么大模型",
+    "你是什么模型",
+    "你用的什么模型",
+    "你用什么模型",
+    "用的什么大模型",
+    "你是谁",
+    "你能做什么",
+    "你会做什么",
+)
 ORDER_WORDS = ("订单", "物流", "快递", "签收", "售后进度")
 PRODUCT_WORDS = (
     "商品",
@@ -120,6 +131,13 @@ def route_question(question: str) -> RouteDecision:
             0.99,
             "检测到会改变订单或资金状态的高风险动作",
             "HIGH_RISK_WRITE_ACTION",
+        )
+    if any(phrase in normalized for phrase in SYSTEM_INFO_PHRASES):
+        return RouteDecision(
+            Intent.SYSTEM_INFO,
+            0.99,
+            "命中系统身份或能力说明问题",
+            "SYSTEM_CAPABILITY_INFO",
         )
     if any(word in normalized for word in DOCUMENT_WORDS):
         return RouteDecision(

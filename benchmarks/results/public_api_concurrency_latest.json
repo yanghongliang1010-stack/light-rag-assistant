@@ -1,0 +1,37 @@
+{
+  "measured_at": "2026-09-09T13:14:10.547458+00:00",
+  "test_type": "bounded_concurrent_http_load",
+  "environment": {
+    "temporary_application": true,
+    "public_synthetic_data_only": true,
+    "external_ai_enabled": false,
+    "production_or_pilot_data_used": false
+  },
+  "configuration": {
+    "concurrency": 8,
+    "requests_per_worker": 15,
+    "request_mix": {
+      "GET /api/v1/health/live": 40,
+      "GET /api/v1/system/status": 40,
+      "POST /api/v1/chat (system_info)": 40
+    }
+  },
+  "results": {
+    "requests_total": 120,
+    "requests_succeeded": 120,
+    "elapsed_seconds": 1.166,
+    "throughput_requests_per_second": 102.91,
+    "latency_ms": {
+      "mean": 76.07,
+      "p50": 58.01,
+      "p95": 196.03,
+      "p99": 235.33,
+      "max": 236.6
+    }
+  },
+  "limitations": [
+    "This is a local synthetic regression check, not a production capacity claim.",
+    "It does not exercise Redis, Celery, PostgreSQL, document ingestion, retrieval, or external model APIs.",
+    "It does not establish browser rendering performance or multi-process deployment capacity."
+  ]
+}

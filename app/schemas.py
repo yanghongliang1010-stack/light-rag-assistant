@@ -198,6 +198,66 @@ class SystemStatusResponse(BaseModel):
     degradation_reason: str
 
 
+class AgentDefinitionResponse(BaseModel):
+    """公开的 Agent 版本与最小权限合同。"""
+
+    agent_key: str
+    display_name: str
+    description: str
+    role: str
+    version: str
+    state: str
+    tool_names: list[str]
+    model_policy: str
+    can_delegate: bool
+    can_write: bool
+
+
+class WorkflowStepResponse(BaseModel):
+    step_key: str
+    agent_key: str
+    depends_on: list[str]
+    required: bool
+    timeout_ms: int
+
+
+class WorkflowDefinitionResponse(BaseModel):
+    """公开的固定工作流版本，不包含 Prompt 或运行数据。"""
+
+    workflow_key: str
+    display_name: str
+    description: str
+    version: str
+    state: str
+    route_intents: list[str]
+    execution_mode: str
+    steps: list[WorkflowStepResponse]
+
+
+class MultiAgentPlatformStatusResponse(BaseModel):
+    deployment_mode: str
+    registry_contract_version: str
+    control_plane_state: str
+    workflow_execution_state: str
+    registered_agent_count: int
+    registered_workflow_count: int
+
+
+class AgentPlanPreviewRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1_000)
+
+
+class AgentPlanPreviewResponse(BaseModel):
+    """无输入正文的路由与执行图预览；不代表执行已经发生。"""
+
+    route_intent: str
+    reason_code: str
+    workflow_key: str | None = None
+    workflow_version: str | None = None
+    execution_mode: str
+    steps: list[WorkflowStepResponse]
+
+
 class LoginRequest(BaseModel):
     login_name: str = Field(min_length=3, max_length=64)
     password: str = Field(min_length=12, max_length=256)

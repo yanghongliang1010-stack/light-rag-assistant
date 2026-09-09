@@ -24,7 +24,7 @@
 | 知识库 | `none` | `MISSING_AUTHORIZED_DOCUMENTS` | 默认运行环境没有已授权售后规则/SOP 文档，没有真实`knowledge_base_version`或正式索引；公开合成测试会构造内存快照验证门禁 |
 | 检索合同 | `retrieval-local-v1` | `IMPLEMENTED_PUBLIC_SYNTHETIC_ONLY` | 已实现本地授权快照的切片、TF-IDF 检索与版本凭证；未建立真实文档持久化、索引发布或授权数据库 |
 | Prompt 合同 | `prompt-mixed-organizer-v1` | `IMPLEMENTED_PUBLIC_SYNTHETIC_ONLY` | 混合证据组织器已从业务模块内联文本移入`app.prompt_contracts`；目录、动态输入边界与回归见`PROMPT_CONTRACTS.md` |
-| 模型运行 | `no-model/dataco-local-only-v1` | `DISABLED_BY_POLICY` | 外部 LLM、Embedding、Rerank 禁用；当前无实际模型名称、提供商、模型版本、Token 或调用记录 |
+| 模型运行 | `deepseek-v4-flash/prompt-mixed-organizer-v1` | `EXTERNAL_MODEL_APPROVED`（仅受控混合问答） | 仅允许 DeepSeek Chat Completions 组织双证据；已记录公开合成连通性与混合组织器探针 Token 元数据，尚未完成登录后真实业务问答 Web 验收 |
 
 当前默认运行环境没有“已发布系统数据版本”“已发布知识库版本”或真实业务问答执行版本。公开合成测试会构造已发布内存快照，验证候选/未授权文档不能进入 RAG；这不能据此表述为已建立真实业务 RAG、已用`dataco_v1`在线问答或已调用模型分析。
 
@@ -61,7 +61,7 @@ Prompt 文件或模板变更必须新建`prompt_contract_version`，记录变更
 
 `model_runtime_mode`只能是：`NO_MODEL_POLICY`、`LOCAL_MODEL_APPROVED`、`EXTERNAL_MODEL_APPROVED`或`TEMPLATE_ONLY`。
 
-当前固定为`NO_MODEL_POLICY`（必要时以`TEMPLATE_ONLY`返回受控表达）。未来启用任何模型前，必须获得单独批准并记录：提供商/本地运行位置、模型精确 ID 或不可变快照、输入字段、是否含真实问题/文档、推理参数版本、费用/网络边界、降级方式和回归结果。未记录的模型调用视为不合规，不能成为问答答案的依据。
+默认固定为`NO_MODEL_POLICY`（必要时以`TEMPLATE_ONLY`返回受控表达）。当前唯一例外是负责人批准的`EXTERNAL_MODEL_APPROVED`：DeepSeek `deepseek-v4-flash`只可组织用户问题、确定性聚合指标和已授权知识库命中片段；原始订单、个人信息和完整私有文件不得出站。任何其他模型启用前，必须获得单独批准并记录：提供商/本地运行位置、模型精确 ID 或不可变快照、输入字段、是否含真实问题/文档、推理参数版本、费用/网络边界、降级方式和回归结果。未记录的模型调用视为不合规，不能成为问答答案的依据。
 
 模型适配器不参与结构化计算、数据/知识版本发布、缓存版本选择、导入任务状态推进或业务写操作。模型失败时遵循 [FAILURE_MATRIX.md](FAILURE_MATRIX.md) 返回模板/本地引用或已验证结构化部分。
 
