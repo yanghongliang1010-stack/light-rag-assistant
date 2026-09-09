@@ -59,7 +59,12 @@ from app.multi_agent_control_plane import (
 )
 from app.multi_agent_engine import FixedGraphExecutionEngine
 from app.multi_agent_recorder import recorder_from_environment as run_recorder_from_environment
-from app.multi_agent_store import control_plane_from_environment
+from app.multi_agent_store import (
+    MultiAgentDefinitionStore,
+    MultiAgentStoreError,
+    control_plane_from_environment,
+    store_from_environment,
+)
 from app.observability import (
     api_request_metrics,
     configure_private_file_logging_from_environment,
@@ -102,6 +107,7 @@ from app.schemas import (
     SourceResponse,
     SystemStatusResponse,
     WorkflowDefinitionResponse,
+    WorkflowPublishResponse,
     WorkflowStepResponse,
 )
 from app.service import EcommerceAssistant
@@ -144,26 +150,29 @@ pi_tool_registry = create_read_only_tool_registry(
     authorized_rag=authorized_rag,
 )
 pi_gateway = pi_gateway_from_environment(tool_registry=pi_tool_registry)
-multi_agent_control_plane = control_plane_from_environment()
-multi_agent_engine = (
-    FixedGraphExecutionEngine(
-        control_plane=multi_agent_control_plane,
-        structured_metrics=structured_metrics,
-        authorized_rag=authorized_rag,
-        memory=conversation_memory,
-    )
-    if os.getenv("QA_CORE_MULTI_AGENT_ENABLED", "false").strip().lower() == "true"
-    else None
+multi_agent_definition_store: MultiAgentDefinitionStore | None = store_from_environment()
+multi_agent_control_plane = (
+    multi_agent_definition_store.control_plane()
+    if multi_agent_definition_store is not None
+    else control_plane_from_environment()
 )
 multi_agent_run_recorder = run_recorder_from_environment()
-if multi_agent_engine is not None and multi_agent_run_recorder is not None:
-    multi_agent_engine = FixedGraphExecutionEngine(
-        control_plane=multi_agent_control_plane,
+
+
+def _build_multi_agent_engine(control_plane) -> FixedGraphExecutionEngine | None:
+    """显式开关开启时构建固定图引擎；未开启返回 None 保持默认运行时。"""
+    if os.getenv("QA_CORE_MULTI_AGENT_ENABLED", "false").strip().lower() != "true":
+        return None
+    return FixedGraphExecutionEngine(
+        control_plane=control_plane,
         structured_metrics=structured_metrics,
         authorized_rag=authorized_rag,
         memory=conversation_memory,
         run_recorder=multi_agent_run_recorder,
     )
+
+
+multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
 agent_runtime = runtime_from_environment(
     assistant, pi_gateway=pi_gateway, multi_agent_engine=multi_agent_engine
 )
@@ -704,6 +713,32 @@ def multi_agent_platform_status() -> MultiAgentPlatformStatusResponse:
 )
 def list_agent_definitions() -> list[AgentDefinitionResponse]:
     return [_agent_definition_response(agent) for agent in multi_agent_control_plane.list_agents()]
+
+
+@app.post(
+    "/api/v1/workflows/{workflow_key}/publish",
+    response_model=WorkflowPublishResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="发布工作流草稿为 registered",
+)
+def publish_workflow_definition(workflow_key: str, request: Request) -> WorkflowPublishResponse:
+    """发布后立即重载控制面注册表；未配置 PostgreSQL 时明确 503。"""
+    require_csrf(request)
+    global multi_agent_control_plane, multi_agent_engine
+    if multi_agent_definition_store is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="工作流定义存储尚未配置（需要 PostgreSQL）。",
+        )
+    try:
+        multi_agent_definition_store.publish_workflow(workflow_key=workflow_key)
+    except MultiAgentStoreError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="工作流发布规则未满足。"
+        ) from error
+    multi_agent_control_plane = multi_agent_definition_store.control_plane()
+    multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
+    return WorkflowPublishResponse(workflow_key=workflow_key, state="registered")
 
 
 @app.get(

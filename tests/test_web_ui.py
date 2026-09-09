@@ -25,8 +25,8 @@ class WebUiTests(unittest.TestCase):
         response = self.get_asgi("/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-cache")
-        self.assertIn("/static/styles.css?v=20260909-ui3", response.text)
-        self.assertIn("/static/app.js?v=20260909-ui3", response.text)
+        self.assertIn("/static/styles.css?v=20260909-ui4", response.text)
+        self.assertIn("/static/app.js?v=20260909-ui4", response.text)
         for label in (
             "运营问答",
             "数据导入",
@@ -45,6 +45,13 @@ class WebUiTests(unittest.TestCase):
             "商品主表",
             "订单明细",
             "授权登记编号",
+            "Agent Studio",
+            "本地多 Agent 控制台",
+            "注册 Agent 与权限",
+            "执行图与发布",
+            "执行轨迹",
+            "评测基线",
+            "平台设置",
         ):
             self.assertIn(label, response.text)
 
@@ -75,6 +82,18 @@ class WebUiTests(unittest.TestCase):
         self.assertIn('id="add-knowledge-document"', page.text)
         self.assertIn("MAX_KNOWLEDGE_FILE_BYTES", script.text)
         self.assertIn("loadKnowledgeFile", script.text)
+
+    def test_studio_page_renders_platform_agents_workflows_runs_and_publish(self) -> None:
+        page = self.get_asgi("/")
+        script = self.get_asgi("/static/app.js")
+
+        self.assertIn('data-view="studio"', page.text)
+        self.assertIn('id="studio-view"', page.text)
+        self.assertIn("/api/v1/agents/platform", script.text)
+        self.assertIn("/api/v1/agent-runs", script.text)
+        self.assertIn("publishWorkflow", script.text)
+        self.assertIn("renderStudioRuns", script.text)
+        self.assertIn("loadStudio", script.text)
 
 
 if __name__ == "__main__":

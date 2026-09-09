@@ -3,7 +3,7 @@ const navLinks = document.querySelectorAll("[data-view]");
 const panels = document.querySelectorAll("[data-view-panel]");
 const pageTitle = document.querySelector("#page-title");
 const authAction = document.querySelector("#auth-action");
-const titles = { question: "运营问答", catalog: "商品目录", knowledge: "知识库", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", feedback: "反馈" };
+const titles = { question: "运营问答", catalog: "商品目录", knowledge: "知识库", import: "数据导入", tasks: "任务状态", dashboard: "系统看板", studio: "Agent Studio", feedback: "反馈" };
 const answerModeLabels = { local_tool: "业务数据", authorized_rag: "授权知识库", evidence_unavailable: "数据待补充", clarify_required: "需要补充条件", mixed_local_evidence_fallback: "数据与知识", local_retrieval: "知识检索" };
 const dataModeLabels = { public_synthetic_demo: "公开演示", pilot_published_data: "已发布数据", pilot_no_published_data: "等待发布", pilot_status_unavailable: "状态待确认" };
 let signedInUserId = null;
@@ -16,6 +16,7 @@ function showView(view) {
   if (view === "knowledge") refreshKnowledgeVersions();
   if (view === "tasks") refreshTaskStatus();
   if (view === "dashboard") refreshDashboard();
+  if (view === "studio") loadStudio();
 }
 
 function routeFromHash() { showView(location.hash.replace("#", "") || "question"); }
@@ -566,3 +567,143 @@ document.querySelector("#chat-history").addEventListener("click", (event) => {
   location.hash = "feedback";
   document.querySelector("#feedback-result").textContent = `已选择“${button.dataset.vote === "helpful" ? "有帮助" : "需改进"}”；可补充具体原因。`;
 });
+
+
+// ---------- Agent Studio ----------
+function studioJson(path) {
+  return fetch(path).then(async (response) => {
+    if (response.status === 503) throw new Error("记录或定义服务未配置");
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.detail || "读取失败");
+    return body;
+  });
+}
+
+function studioTag(text) { return `<span class="tag">${text}</span>`; }
+
+async function loadStudio() {
+  const result = document.querySelector("#studio-result");
+  result.textContent = "正在刷新 Studio…";
+  try {
+    const [platform, agents, workflows, runs] = await Promise.all([
+      studioJson("/api/v1/agents/platform"),
+      studioJson("/api/v1/agents"),
+      studioJson("/api/v1/workflows"),
+      studioJson("/api/v1/agent-runs").catch(() => null),
+    ]);
+    document.querySelector("#platform-state").textContent = platform.control_plane_state || "—";
+    document.querySelector("#execution-state").textContent = platform.workflow_execution_state || "—";
+    document.querySelector("#agent-count").textContent = platform.registered_agent_count ?? "—";
+    document.querySelector("#workflow-count").textContent = platform.registered_workflow_count ?? "—";
+    document.querySelector("#runtime-mode").textContent = platform.deployment_mode || "—";
+    renderStudioAgents(agents);
+    renderStudioWorkflows(workflows);
+    renderStudioRuns(runs);
+    result.textContent = "Studio 已刷新";
+    result.classList.add("is-success");
+  } catch (error) {
+    result.textContent = error.message;
+    result.classList.remove("is-success");
+  }
+}
+
+function renderStudioAgents(agents) {
+  const container = document.querySelector("#studio-agent-list");
+  if (!agents || !agents.length) {
+    container.innerHTML = '<p class="helper-text">暂无已登记 Agent。</p>';
+    return;
+  }
+  container.innerHTML = agents.map((agent) => `
+    <article class="task-card">
+      <h3>${agent.display_name} <span class="helper-text">${agent.agent_key}@${agent.version}</span></h3>
+      <p class="task-meta">${agent.description}</p>
+      <p class="task-meta">${studioTag(agent.role)} ${studioTag(agent.state)} ${studioTag("只读")}
+         ${agent.tool_names && agent.tool_names.length ? agent.tool_names.map((name) => studioTag(name)).join(" ") : ""}
+         ${agent.can_delegate ? studioTag("可委派") : ""}</p>
+    </article>`).join("");
+}
+
+function renderStudioWorkflows(workflows) {
+  const container = document.querySelector("#studio-workflow-list");
+  if (!workflows || !workflows.length) {
+    container.innerHTML = '<p class="helper-text">暂无已登记工作流。</p>';
+    return;
+  }
+  container.innerHTML = workflows.map((workflow) => `
+    <article class="task-card">
+      <h3>${workflow.display_name} <span class="helper-text">${workflow.workflow_key}@${workflow.version}</span></h3>
+      <p class="task-meta">${workflow.description}</p>
+      <p class="task-meta">${studioTag(workflow.state)} ${studioTag(workflow.execution_mode)}
+         ${workflow.route_intents.map((intent) => studioTag(intent)).join(" ")}</p>
+      <p class="task-meta">步骤：${workflow.steps.map((step) => `${step.step_key}(${step.agent_key})`).join(" → ")}</p>
+      ${workflow.state === "draft"
+        ? `<div class="form-actions"><button class="secondary-button" type="button" data-publish-workflow="${workflow.workflow_key}">发布为 registered</button></div>`
+        : ""}
+    </article>`).join("");
+  container.querySelectorAll("[data-publish-workflow]").forEach((button) =>
+    button.addEventListener("click", () => publishWorkflow(button.dataset.publishWorkflow)),
+  );
+}
+
+async function publishWorkflow(workflowKey) {
+  const result = document.querySelector("#studio-result");
+  result.classList.remove("is-success");
+  result.textContent = `正在发布 ${workflowKey}…`;
+  try {
+    const response = await fetch(`/api/v1/workflows/${encodeURIComponent(workflowKey)}/publish`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrfToken() },
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.detail || "发布失败");
+    result.textContent = `${workflowKey} 已发布为 registered`;
+    result.classList.add("is-success");
+    await loadStudio();
+  } catch (error) {
+    result.textContent = error.message;
+  }
+}
+
+function renderStudioRuns(runs) {
+  const container = document.querySelector("#studio-run-list");
+  if (runs === null) {
+    container.innerHTML = '<p class="helper-text">运行记录服务未启用（QA_CORE_MULTI_AGENT_RECORDING_ENABLED + PostgreSQL）。</p>';
+    return;
+  }
+  if (!runs.length) {
+    container.innerHTML = '<p class="helper-text">暂无运行记录；发布工作流并启用多 Agent 运行时后产生。</p>';
+    return;
+  }
+  container.innerHTML = runs.map((run) => `
+    <article class="task-card" data-run-id="${run.run_id}">
+      <h3>${run.workflow_key}@${run.workflow_version} <span class="helper-text">${run.answer_mode}</span></h3>
+      <p class="task-meta">${studioTag(run.run_state)} 耗时 ${run.total_elapsed_ms} ms
+         ${run.reason_code ? studioTag(run.reason_code) : ""}
+         ${run.model_called ? studioTag("模型") : studioTag("无模型")}
+         <span class="helper-text">${run.created_at || ""}</span></p>
+      <p class="task-meta run-steps" style="display:none"></p>
+    </article>`).join("");
+  container.querySelectorAll("[data-run-id]").forEach((card) =>
+    card.querySelector("h3").addEventListener("click", () => toggleRunSteps(card)),
+  );
+}
+
+async function toggleRunSteps(card) {
+  const holder = card.querySelector(".run-steps");
+  if (holder.style.display !== "none") {
+    holder.style.display = "none";
+    return;
+  }
+  try {
+    const detail = await studioJson(`/api/v1/agent-runs/${card.dataset.runId}`);
+    holder.innerHTML = "步骤：" + detail.steps.map((step) =>
+      `${step.step_key}(${step.agent_key}: ${step.step_state} ${step.elapsed_ms}ms${step.reason_code ? " " + step.reason_code : ""})`
+    ).join(" → ");
+    holder.style.display = "block";
+  } catch (error) {
+    holder.textContent = error.message;
+    holder.style.display = "block";
+  }
+}
+
+document.querySelector("#refresh-studio").addEventListener("click", loadStudio);

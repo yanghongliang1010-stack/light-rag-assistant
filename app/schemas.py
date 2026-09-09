@@ -234,6 +234,11 @@ class WorkflowDefinitionResponse(BaseModel):
     steps: list[WorkflowStepResponse]
 
 
+class WorkflowPublishResponse(BaseModel):
+    workflow_key: str
+    state: str
+
+
 class AgentRunStepResponse(BaseModel):
     step_key: str
     agent_key: str

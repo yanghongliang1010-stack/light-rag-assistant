@@ -254,6 +254,19 @@ def _workflow_from_row(row: dict) -> WorkflowDefinition:
     )
 
 
+def store_from_environment() -> MultiAgentDefinitionStore | None:
+    """返回保留连接的定义存储（seed 后）；测试或无数据库时返回 None。"""
+    load_dotenv()
+    if os.getenv("QA_CORE_TESTING", "").strip().lower() == "true":
+        return None
+    database_url = os.getenv("QA_CORE_DATABASE_URL", "").strip()
+    if not database_url:
+        return None
+    store = MultiAgentDefinitionStore(create_runtime_engine(database_url))
+    store.ensure_seeded()
+    return store
+
+
 def control_plane_from_environment() -> LocalMultiAgentControlPlane:
     """配置了数据库时从持久化定义装载控制面；否则回退代码默认注册表。
 

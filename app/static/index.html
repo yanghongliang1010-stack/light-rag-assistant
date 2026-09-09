@@ -6,7 +6,7 @@
     <meta name="description" content="QA Core 零售运营智能问答系统" />
     <title>QA Core · 运营问答</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23cf5c2b'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Arial' font-size='34' font-weight='700' fill='white'%3EQ%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/static/styles.css?v=20260909-ui3" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260909-ui4" />
   </head>
   <body>
     <main class="shell">
@@ -19,6 +19,7 @@
           <a class="nav-link" href="#knowledge" data-view="knowledge"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5A3.5 3.5 0 0 1 19 8v11.5H8.5A3.5 3.5 0 0 1 5 16V4.5Z"/><path d="M8.5 19.5A3.5 3.5 0 0 1 12 16h7M9 8h6M9 11.5h6"/></svg>知识库</a>
           <a class="nav-link" href="#import" data-view="import"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M8 8l4-4 4 4M5 14v5.5h14V14"/></svg>数据导入</a>
           <a class="nav-link" href="#tasks" data-view="tasks"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5h11M8.5 12h11M8.5 19h11M4.5 5h.1M4.5 12h.1M4.5 19h.1"/></svg>任务状态</a>
+          <a class="nav-link" href="#studio" data-view="studio"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 4 7v10l8 3.5 8-3.5V7l-8-3.5Z"/><path d="M4.6 7.6 12 11l7.4-3.4M12 11v9.2"/><path d="M9.4 9.2l5.2 2.4"/></svg>Agent Studio</a>
           <a class="nav-link" href="#dashboard" data-view="dashboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 13.5h6v6h-6zM13.5 4.5h6v15h-6zM4.5 4.5h6v6h-6z"/></svg>系统看板</a>
           <a class="nav-link" href="#feedback" data-view="feedback"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v10H9l-4 3v-13Z"/><path d="M9 9h6M9 12h4"/></svg>反馈</a>
         </nav>
@@ -125,6 +126,34 @@
           <section class="card page-card"><p class="eyebrow">任务状态</p><h2>查看导入进度与处理结果</h2><p>登录后可查看本人导入任务的完成步骤、失败环节和完成时间。</p><div class="task-status" id="readiness-panel"><span class="status-dot"></span><span>正在检查服务状态…</span></div><div id="task-list" class="task-list" aria-live="polite"></div><button class="outline-button" id="refresh-readiness" type="button">刷新状态</button></section>
         </section>
 
+        <section class="view" id="studio-view" data-view-panel="studio">
+          <div class="dashboard-header">
+            <div><p class="eyebrow">Agent Studio</p><h2>本地多 Agent 控制台</h2><p>查看版本化 Agent、工作流与运行轨迹；发布工作流草稿；评测与运行设置在配置后可用。</p></div>
+            <div class="dashboard-actions"><button class="outline-button" id="refresh-studio" type="button">刷新 Studio</button><span class="helper-text" id="studio-result" role="status"></span></div>
+          </div>
+          <section class="dashboard-section" aria-labelledby="studio-platform-title">
+            <div class="section-heading"><div><p class="eyebrow">平台设置</p><h2 id="studio-platform-title">运行模式与状态</h2></div></div>
+            <div class="metric-grid metric-grid-wide" id="studio-platform-grid"><div class="metric-card"><p>平台状态</p><strong id="platform-state">—</strong><small>控制面 / 执行引擎</small></div><div class="metric-card"><p>执行引擎</p><strong id="execution-state">—</strong><small>固定图是否就绪</small></div><div class="metric-card"><p>已登记 Agent</p><strong id="agent-count">—</strong><small>版本化最小权限角色</small></div><div class="metric-card"><p>已登记工作流</p><strong id="workflow-count">—</strong><small>固定图定义</small></div><div class="metric-card"><p>默认运行时</p><strong id="runtime-mode">—</strong><small>未切换既有问答</small></div></div>
+          </section>
+          <section class="dashboard-section" aria-labelledby="studio-agents-title">
+            <div class="section-heading"><div><p class="eyebrow">Agent 目录</p><h2 id="studio-agents-title">注册 Agent 与权限</h2></div></div>
+            <div class="task-list" id="studio-agent-list" aria-live="polite"><p class="helper-text">正在读取 Agent 定义…</p></div>
+          </section>
+          <section class="dashboard-section" aria-labelledby="studio-workflows-title">
+            <div class="section-heading"><div><p class="eyebrow">固定工作流</p><h2 id="studio-workflows-title">执行图与发布</h2></div></div>
+            <div class="task-list" id="studio-workflow-list" aria-live="polite"><p class="helper-text">正在读取工作流定义…</p></div>
+          </section>
+          <section class="dashboard-section" aria-labelledby="studio-runs-title">
+            <div class="section-heading"><div><p class="eyebrow">运行记录</p><h2 id="studio-runs-title">执行轨迹</h2></div><span class="helper-text">记录服务未启用时显示 503</span></div>
+            <div class="task-list" id="studio-run-list" aria-live="polite"><p class="helper-text">正在读取运行记录…</p></div>
+          </section>
+          <section class="dashboard-section" aria-labelledby="studio-eval-title">
+            <div class="section-heading"><div><p class="eyebrow">评测基线</p><h2 id="studio-eval-title">合成评测与质量基线</h2></div></div>
+            <p class="helper-text">评测集与基线在评测任务启用后在此展示；当前无评测数据时不伪造指标。</p>
+            <div class="task-list" id="studio-eval-list"><p class="helper-text">暂无评测结果。</p></div>
+          </section>
+        </section>
+
         <section class="view" id="dashboard-view" data-view-panel="dashboard">
           <section class="dashboard-header">
             <div><p class="eyebrow">运行总览</p><h2>系统看板</h2><p>集中查看服务、数据导入与 AI 问答质量，快速定位运行状态和待处理事项。</p></div>
@@ -181,6 +210,6 @@
         <button class="primary-button full-width" type="button" id="login-submit">登录</button><p class="form-result" id="login-result" role="status"></p>
       </form>
     </dialog>
-    <script src="/static/app.js?v=20260909-ui3" defer></script>
+    <script src="/static/app.js?v=20260909-ui4" defer></script>
   </body>
 </html>
