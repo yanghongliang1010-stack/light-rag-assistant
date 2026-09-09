@@ -10,6 +10,10 @@ from typing import Callable
 
 ORDER_PATTERN = re.compile(r"\bORD[-_]?\d{4,}\b", re.IGNORECASE)
 PRODUCT_PATTERN = re.compile(r"\b(?:P\d{4,}|DUMMY-\d+)\b", re.IGNORECASE)
+# 阶段 14：多业务域受控单据编号（财务报销单 / 销售商机 / 客服退款单）
+EXPENSE_PATTERN = re.compile(r"\bEXP[-_]?\d{4,}\b", re.IGNORECASE)
+LEAD_PATTERN = re.compile(r"\bLEAD[-_]?\d{4,}\b", re.IGNORECASE)
+REFUND_PATTERN = re.compile(r"\bRFD[-_]?\d{4,}\b", re.IGNORECASE)
 DEFAULT_SESSION_TTL_SECONDS = 30 * 60
 MAX_RECENT_TURNS = 8
 MEMORY_FACT_KEYS = frozenset(
@@ -52,7 +56,13 @@ class ConversationMemory:
             state = self._active_state_locked(session_id)
             facts = _safe_memory_facts(state.facts) if state is not None else {}
 
-        if ORDER_PATTERN.search(normalized) or PRODUCT_PATTERN.search(normalized):
+        if (
+            ORDER_PATTERN.search(normalized)
+            or PRODUCT_PATTERN.search(normalized)
+            or EXPENSE_PATTERN.search(normalized)
+            or LEAD_PATTERN.search(normalized)
+            or REFUND_PATTERN.search(normalized)
+        ):
             return normalized
         if any(
             phrase in normalized

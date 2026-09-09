@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 
+from app.memory import EXPENSE_PATTERN, LEAD_PATTERN, REFUND_PATTERN
+
 
 class Intent(str, Enum):
     STRUCTURED_METRIC = "structured_metric"
@@ -23,6 +25,13 @@ class Intent(str, Enum):
     DOCUMENT_MANAGEMENT = "document_management"
     HUMAN_CONFIRMATION = "human_confirmation"
     SYSTEM_INFO = "system_info"
+    # 阶段 14：多业务域扩展
+    FINANCE_METRIC = "finance_metric"
+    EXPENSE_QUERY = "expense_query"
+    CRM_METRIC = "crm_metric"
+    LEAD_QUERY = "lead_query"
+    REFUND_QUERY = "refund_query"
+    TREND_METRIC = "trend_metric"
 
 
 @dataclass(frozen=True)
@@ -93,6 +102,19 @@ RAG_DOCUMENT_WORDS = (
     "运营复盘",
     "复盘流程",
     "直播结束后",
+    # 阶段 14：多业务域授权文档关键词（财务 / 销售 CRM）
+    "报销制度",
+    "报销标准",
+    "报销政策",
+    "报销规则",
+    "报销流程",
+    "商机跟进",
+    "商机阶段",
+    "阶段流转",
+    "跟进流程",
+    "跟进节奏",
+    "线索跟进",
+    "线索流转",
 )
 MIXED_WORDS = ("业绩", "改进", "复盘")
 MIXED_EVIDENCE_CONNECTORS = ("并参考", "结合", "依据", "同时参考")
@@ -107,6 +129,13 @@ STRUCTURED_WORDS = (
     "待处理订单",
     "待办订单",
 )
+# 阶段 14：各域指标关键词（与既有词表互斥，避免意图串域）
+FINANCE_METRIC_WORDS = ("报销金额", "报销额", "报销费用")
+CRM_METRIC_WORDS = ("商机金额", "商机额", "线索数", "商机数", "线索量", "线索数量", "商机数量")
+TREND_METRIC_WORDS = ("销售额", "销量", "记录利润", "利润率")
+TREND_RANGE_PATTERN = re.compile(r"近(\d{1,2})\s*(天|日)")
+# 受控单据编号模式（EXPENSE_PATTERN/LEAD_PATTERN/REFUND_PATTERN）从记忆层共享导入，
+# 避免路由与记忆/工具解析两处口径漂移。
 AMBIGUOUS_TIME_WORDS = ("今天", "本月", "这个月", "近一周", "近一个月", "往期")
 EXPLICIT_DATE_PATTERN = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
 
@@ -194,12 +223,46 @@ def route_question(question: str) -> RouteDecision:
             "当前只有历史批次，没有实时数据源",
             "MISSING_REALTIME_FEED",
         )
+    # 阶段 14：受控单据编号查询（报销单 / 商机 / 退款单），编号明确则无需追问范围。
+    if EXPENSE_PATTERN.search(normalized) is not None:
+        return RouteDecision(
+            Intent.EXPENSE_QUERY,
+            0.95,
+            "命中报销单编号查询特征",
+            "EXPENSE_ID_QUERY",
+        )
+    if LEAD_PATTERN.search(normalized) is not None:
+        return RouteDecision(
+            Intent.LEAD_QUERY,
+            0.95,
+            "命中商机编号查询特征",
+            "LEAD_ID_QUERY",
+        )
+    if REFUND_PATTERN.search(normalized) is not None:
+        return RouteDecision(
+            Intent.REFUND_QUERY,
+            0.95,
+            "命中退款单编号查询特征",
+            "REFUND_ID_QUERY",
+        )
+    if TREND_RANGE_PATTERN.search(normalized) is not None and any(
+        word in normalized for word in TREND_METRIC_WORDS
+    ):
+        return RouteDecision(
+            Intent.TREND_METRIC,
+            0.92,
+            "命中近 N 天零售指标趋势问题",
+            "TREND_DATA_REQUIRED",
+        )
     is_document_question = any(word in normalized for word in RAG_DOCUMENT_WORDS) or asks_policy
     has_structured_request = any(word in normalized for word in STRUCTURED_WORDS)
     is_operational_sop_question = any(
         phrase in normalized for phrase in ("运营复盘", "复盘流程", "直播结束后")
     )
-    has_analysis_request = any(word in normalized for word in (*MIXED_WORDS, *STRUCTURED_WORDS))
+    has_analysis_request = any(
+        word in normalized
+        for word in (*MIXED_WORDS, *STRUCTURED_WORDS, *FINANCE_METRIC_WORDS, *CRM_METRIC_WORDS)
+    )
     if (
         is_document_question
         and (is_operational_sop_question or not has_analysis_request)
@@ -217,6 +280,21 @@ def route_question(question: str) -> RouteDecision:
             0.92,
             "问题缺少可执行的时间范围、比较基准、排序指标或对象范围",
             "MISSING_QUERY_SCOPE",
+        )
+    # 阶段 14：财务 / CRM 指标域问题（自带明确业务日期，白名单指标可计算）。
+    if any(word in normalized for word in FINANCE_METRIC_WORDS):
+        return RouteDecision(
+            Intent.FINANCE_METRIC,
+            0.90,
+            "命中可由已发布财务数据白名单计算的指标问题",
+            "FINANCE_METRIC_DATA_REQUIRED",
+        )
+    if any(word in normalized for word in CRM_METRIC_WORDS):
+        return RouteDecision(
+            Intent.CRM_METRIC,
+            0.90,
+            "命中可由已发布 CRM 数据白名单计算的指标问题",
+            "CRM_METRIC_DATA_REQUIRED",
         )
     requires_both_evidence = (
         any(word in normalized for word in MIXED_EVIDENCE_CONNECTORS)
@@ -263,7 +341,10 @@ def route_question(question: str) -> RouteDecision:
 
 def _needs_clarification(question: str) -> bool:
     """只对已识别的业务分析请求追问，避免把未知问题误导为可计算。"""
-    is_business_analysis = any(word in question for word in (*MIXED_WORDS, *STRUCTURED_WORDS))
+    is_business_analysis = any(
+        word in question
+        for word in (*MIXED_WORDS, *STRUCTURED_WORDS, *FINANCE_METRIC_WORDS, *CRM_METRIC_WORDS)
+    )
     if not is_business_analysis:
         return False
     if "销售最好" in question or "热销" in question:

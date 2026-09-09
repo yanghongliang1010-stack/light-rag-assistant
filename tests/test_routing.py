@@ -131,6 +131,69 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(decision.intent, Intent.SYSTEM_INFO)
         self.assertEqual(decision.reason_code, "SYSTEM_CAPABILITY_INFO")
 
+    # ---- 阶段 14：多业务域路由 ----
+
+    def test_expense_id_routes_to_expense_query(self) -> None:
+        decision = route_question("报销单 EXP-10001 的审批进度")
+        self.assertEqual(decision.intent, Intent.EXPENSE_QUERY)
+        self.assertEqual(decision.reason_code, "EXPENSE_ID_QUERY")
+
+    def test_lead_id_routes_to_lead_query(self) -> None:
+        decision = route_question("商机 LEAD-10001 现在是什么状态")
+        self.assertEqual(decision.intent, Intent.LEAD_QUERY)
+        self.assertEqual(decision.reason_code, "LEAD_ID_QUERY")
+
+    def test_refund_id_routes_to_refund_query(self) -> None:
+        decision = route_question("退款单 RFD-10001 的进度")
+        self.assertEqual(decision.intent, Intent.REFUND_QUERY)
+        self.assertEqual(decision.reason_code, "REFUND_ID_QUERY")
+
+    def test_refund_write_action_still_needs_human_confirmation(self) -> None:
+        decision = route_question("帮我处理退款单 RFD-10001")
+        self.assertEqual(decision.intent, Intent.HUMAN_CONFIRMATION)
+
+    def test_refund_rate_question_still_refused_without_metric_pipeline(self) -> None:
+        decision = route_question("退款单 RFD-10001 的退款金额是多少")
+        self.assertEqual(decision.intent, Intent.UNAVAILABLE)
+        self.assertEqual(decision.reason_code, "MISSING_REFUND_FACTS")
+
+    def test_finance_metric_with_explicit_date_routes_to_finance_metric(self) -> None:
+        decision = route_question("2026-01-15 的报销金额")
+        self.assertEqual(decision.intent, Intent.FINANCE_METRIC)
+        self.assertEqual(decision.reason_code, "FINANCE_METRIC_DATA_REQUIRED")
+
+    def test_finance_metric_without_date_requires_clarification(self) -> None:
+        decision = route_question("本月报销金额是多少")
+        self.assertEqual(decision.intent, Intent.CLARIFY)
+        self.assertEqual(decision.reason_code, "MISSING_QUERY_SCOPE")
+
+    def test_crm_metric_with_explicit_date_routes_to_crm_metric(self) -> None:
+        decision = route_question("2026-01-15 的商机金额")
+        self.assertEqual(decision.intent, Intent.CRM_METRIC)
+        self.assertEqual(decision.reason_code, "CRM_METRIC_DATA_REQUIRED")
+
+    def test_crm_lead_count_with_explicit_date_routes_to_crm_metric(self) -> None:
+        decision = route_question("比较 2026-01-14 与 2026-01-15 的新增线索数")
+        self.assertEqual(decision.intent, Intent.CRM_METRIC)
+
+    def test_recent_range_metric_routes_to_trend_metric(self) -> None:
+        decision = route_question("截至 2026-01-16 近3天销售额趋势")
+        self.assertEqual(decision.intent, Intent.TREND_METRIC)
+        self.assertEqual(decision.reason_code, "TREND_DATA_REQUIRED")
+
+    def test_recent_week_without_explicit_dates_requires_clarification(self) -> None:
+        decision = route_question("近一周销售额怎么样")
+        self.assertEqual(decision.intent, Intent.CLARIFY)
+
+    def test_expense_policy_routes_to_authorized_document(self) -> None:
+        decision = route_question("报销制度是什么？")
+        self.assertEqual(decision.intent, Intent.RAG_DOCUMENT)
+        self.assertEqual(decision.reason_code, "AUTHORIZED_DOCUMENT_REQUIRED")
+
+    def test_crm_follow_up_sop_routes_to_authorized_document(self) -> None:
+        decision = route_question("商机跟进流程怎么执行？")
+        self.assertEqual(decision.intent, Intent.RAG_DOCUMENT)
+
 
 if __name__ == "__main__":
     unittest.main()
