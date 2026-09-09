@@ -86,6 +86,33 @@ class AgentRuntimeTests(unittest.TestCase):
             ):
                 runtime_from_environment(Mock())
 
+    def test_runtime_factory_refuses_multi_agent_without_engine(self) -> None:
+        with patch.dict(os.environ, {"QA_CORE_AGENT_RUNTIME": "multi_agent"}, clear=True):
+            with self.assertRaisesRegex(
+                AgentRuntimeConfigurationError, "MULTI_AGENT_ENGINE_NOT_CONFIGURED"
+            ):
+                runtime_from_environment(Mock())
+
+    def test_multi_agent_runtime_falls_back_to_qa_core_when_route_unregistered(self) -> None:
+        from app.multi_agent_engine import MultiAgentRouteNotRegistered
+
+        engine = Mock()
+        engine.runtime_name = "multi_agent_fixed_graph"
+        engine.runtime_ref = "multi-agent-fixed-graph-v1"
+        engine.run.side_effect = MultiAgentRouteNotRegistered(Intent.RAG_DOCUMENT, "X")
+        assistant = Mock()
+        assistant.handle.return_value = _assistant_result()
+
+        from app.agent_runtime import MultiAgentFixedGraphRuntimeAdapter
+
+        execution = MultiAgentFixedGraphRuntimeAdapter(assistant, engine).run(
+            AgentRuntimeRequest(session_id="session-1", question="售后规则是什么？")
+        )
+
+        self.assertEqual(execution.runtime_name, "qa_core")
+        assistant.handle.assert_called_once()
+        self.assertEqual(execution.result.answer_mode, "authorized_rag")
+
 
 if __name__ == "__main__":
     unittest.main()

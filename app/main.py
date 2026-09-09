@@ -1,5 +1,6 @@
 """NES-AI 前置问答能力独立演示版的 FastAPI 入口。"""
 
+import os
 from datetime import date
 from pathlib import Path
 from time import perf_counter
@@ -56,6 +57,7 @@ from app.multi_agent_control_plane import (
     WorkflowDefinition,
     WorkflowStepDefinition,
 )
+from app.multi_agent_engine import FixedGraphExecutionEngine
 from app.multi_agent_store import control_plane_from_environment
 from app.observability import (
     api_request_metrics,
@@ -139,8 +141,20 @@ pi_tool_registry = create_read_only_tool_registry(
     authorized_rag=authorized_rag,
 )
 pi_gateway = pi_gateway_from_environment(tool_registry=pi_tool_registry)
-agent_runtime = runtime_from_environment(assistant, pi_gateway=pi_gateway)
 multi_agent_control_plane = control_plane_from_environment()
+multi_agent_engine = (
+    FixedGraphExecutionEngine(
+        control_plane=multi_agent_control_plane,
+        structured_metrics=structured_metrics,
+        authorized_rag=authorized_rag,
+        memory=conversation_memory,
+    )
+    if os.getenv("QA_CORE_MULTI_AGENT_ENABLED", "false").strip().lower() == "true"
+    else None
+)
+agent_runtime = runtime_from_environment(
+    assistant, pi_gateway=pi_gateway, multi_agent_engine=multi_agent_engine
+)
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
 
@@ -661,8 +675,11 @@ def system_status() -> SystemStatusResponse:
     summary="查看本地多 Agent 平台状态",
 )
 def multi_agent_platform_status() -> MultiAgentPlatformStatusResponse:
-    """返回控制面真实状态，不把计划预览描述为工作流执行。"""
-    return MultiAgentPlatformStatusResponse(**multi_agent_control_plane.platform_status())
+    """返回控制面与执行引擎真实状态，不把计划预览描述为工作流执行。"""
+    status = multi_agent_control_plane.platform_status()
+    if multi_agent_engine is not None:
+        status["workflow_execution_state"] = "fixed_graph_ready"
+    return MultiAgentPlatformStatusResponse(**status)
 
 
 @app.get(
