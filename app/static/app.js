@@ -570,6 +570,18 @@ document.querySelector("#chat-history").addEventListener("click", (event) => {
 
 
 // ---------- Agent Studio ----------
+const DOMAIN_LABELS = {
+  retail_ops: "零售运营",
+  finance: "财务",
+  sales_crm: "销售 CRM",
+  customer_service: "智能客服",
+  data_analysis: "数据分析",
+};
+const DOMAIN_ORDER = ["retail_ops", "finance", "sales_crm", "customer_service", "data_analysis"];
+const DOMAIN_UNKNOWN = "未归类";
+
+function domainLabel(domain) { return DOMAIN_LABELS[domain] || domain || DOMAIN_UNKNOWN; }
+
 function studioJson(path) {
   return fetch(path).then(async (response) => {
     if (response.status === 503) throw new Error("记录或定义服务未配置");
@@ -580,6 +592,20 @@ function studioJson(path) {
 }
 
 function studioTag(text) { return `<span class="tag">${text}</span>`; }
+
+function studioGroupedByDomain(items) {
+  const grouped = new Map();
+  for (const item of items || []) {
+    const key = DOMAIN_ORDER.includes(item.domain) ? item.domain : DOMAIN_UNKNOWN;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(item);
+  }
+  return grouped;
+}
+
+function studioDomainSection(title, domain, cards) {
+  return `<section class="domain-section"><h4 class="domain-heading">${studioTag(domainLabel(domain))} ${title}</h4>${cards.join("")}</section>`;
+}
 
 async function loadStudio() {
   const result = document.querySelector("#studio-result");
@@ -596,6 +622,7 @@ async function loadStudio() {
     document.querySelector("#agent-count").textContent = platform.registered_agent_count ?? "—";
     document.querySelector("#workflow-count").textContent = platform.registered_workflow_count ?? "—";
     document.querySelector("#runtime-mode").textContent = platform.deployment_mode || "—";
+    renderStudioDomains(platform.domains);
     renderStudioAgents(agents);
     renderStudioWorkflows(workflows);
     renderStudioRuns(runs);
@@ -608,20 +635,34 @@ async function loadStudio() {
   }
 }
 
+function renderStudioDomains(domains) {
+  const target = document.querySelector("#studio-domain-list");
+  if (!domains || !domains.length) {
+    target.textContent = "—";
+    return;
+  }
+  target.innerHTML = domains.map((item) => studioTag(
+    `${domainLabel(item.domain)} ${item.registered_agent_count}/${item.workflow_count}`,
+  )).join(" ");
+}
+
 function renderStudioAgents(agents) {
   const container = document.querySelector("#studio-agent-list");
   if (!agents || !agents.length) {
     container.innerHTML = '<p class="helper-text">暂无已登记 Agent。</p>';
     return;
   }
-  container.innerHTML = agents.map((agent) => `
-    <article class="task-card">
-      <h3>${agent.display_name} <span class="helper-text">${agent.agent_key}@${agent.version}</span></h3>
-      <p class="task-meta">${agent.description}</p>
-      <p class="task-meta">${studioTag(agent.role)} ${studioTag(agent.state)} ${studioTag("只读")}
-         ${agent.tool_names && agent.tool_names.length ? agent.tool_names.map((name) => studioTag(name)).join(" ") : ""}
-         ${agent.can_delegate ? studioTag("可委派") : ""}</p>
-    </article>`).join("");
+  const grouped = studioGroupedByDomain(agents);
+  container.innerHTML = [...grouped.entries()].map(([domain, items]) =>
+    studioDomainSection("域内 Agent", domain, items.map((agent) => `
+      <article class="task-card">
+        <h3>${agent.display_name} <span class="helper-text">${agent.agent_key}@${agent.version}</span></h3>
+        <p class="task-meta">${agent.description}</p>
+        <p class="task-meta">${studioTag(agent.role)} ${studioTag(agent.state)} ${studioTag(domainLabel(agent.domain))} ${studioTag("只读")}
+           ${agent.tool_names && agent.tool_names.length ? agent.tool_names.map((name) => studioTag(name)).join(" ") : ""}
+           ${agent.can_delegate ? studioTag("可委派") : ""}</p>
+      </article>`).join(""),
+    )).join("");
 }
 
 function renderStudioWorkflows(workflows) {
@@ -630,17 +671,21 @@ function renderStudioWorkflows(workflows) {
     container.innerHTML = '<p class="helper-text">暂无已登记工作流。</p>';
     return;
   }
-  container.innerHTML = workflows.map((workflow) => `
-    <article class="task-card">
-      <h3>${workflow.display_name} <span class="helper-text">${workflow.workflow_key}@${workflow.version}</span></h3>
-      <p class="task-meta">${workflow.description}</p>
-      <p class="task-meta">${studioTag(workflow.state)} ${studioTag(workflow.execution_mode)}
-         ${workflow.route_intents.map((intent) => studioTag(intent)).join(" ")}</p>
-      <p class="task-meta">步骤：${workflow.steps.map((step) => `${step.step_key}(${step.agent_key})`).join(" → ")}</p>
-      ${workflow.state === "draft"
-        ? `<div class="form-actions"><button class="secondary-button" type="button" data-publish-workflow="${workflow.workflow_key}">发布为 registered</button></div>`
-        : ""}
-    </article>`).join("");
+  const grouped = studioGroupedByDomain(workflows);
+  container.innerHTML = [...grouped.entries()].map(([domain, items]) =>
+    studioDomainSection("域内工作流", domain, items.map((workflow) => `
+      <article class="task-card">
+        <h3>${workflow.display_name} <span class="helper-text">${workflow.workflow_key}@${workflow.version}</span></h3>
+        <p class="task-meta">${workflow.description}</p>
+        <p class="task-meta">${studioTag(workflow.state)} ${studioTag(workflow.execution_mode)}
+           ${studioTag(domainLabel(workflow.domain))}
+           ${workflow.route_intents.map((intent) => studioTag(intent)).join(" ")}</p>
+        <p class="task-meta">步骤：${workflow.steps.map((step) => `${step.step_key}(${step.agent_key})`).join(" → ")}</p>
+        ${workflow.state === "draft"
+          ? `<div class="form-actions"><button class="secondary-button" type="button" data-publish-workflow="${workflow.workflow_key}">发布为 registered</button></div>`
+          : ""}
+      </article>`).join(""),
+    )).join("");
   container.querySelectorAll("[data-publish-workflow]").forEach((button) =>
     button.addEventListener("click", () => publishWorkflow(button.dataset.publishWorkflow)),
   );

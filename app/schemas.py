@@ -207,6 +207,7 @@ class AgentDefinitionResponse(BaseModel):
     role: str
     version: str
     state: str
+    domain: str
     tool_names: list[str]
     model_policy: str
     can_delegate: bool
@@ -229,6 +230,7 @@ class WorkflowDefinitionResponse(BaseModel):
     description: str
     version: str
     state: str
+    domain: str
     route_intents: list[str]
     execution_mode: str
     steps: list[WorkflowStepResponse]
@@ -278,6 +280,13 @@ class AgentRunDetailResponse(AgentRunSummaryResponse):
     steps: list[AgentRunStepResponse]
 
 
+class DomainStatusResponse(BaseModel):
+    domain: str
+    label: str
+    registered_agent_count: int
+    workflow_count: int
+
+
 class MultiAgentPlatformStatusResponse(BaseModel):
     deployment_mode: str
     registry_contract_version: str
@@ -285,6 +294,7 @@ class MultiAgentPlatformStatusResponse(BaseModel):
     workflow_execution_state: str
     registered_agent_count: int
     registered_workflow_count: int
+    domains: list[DomainStatusResponse]
 
 
 class AgentPlanPreviewRequest(BaseModel):

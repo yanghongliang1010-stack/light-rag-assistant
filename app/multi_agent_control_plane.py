@@ -133,7 +133,13 @@ class LocalMultiAgentControlPlane:
         return tuple(self._workflows[key] for key in sorted(self._workflows))
 
     def platform_status(self) -> dict[str, object]:
-        """明确区分已可用的控制面与尚未实现的执行引擎。"""
+        """明确区分已可用的控制面与尚未实现的执行引擎，并按域统计。"""
+        agents_by_domain: dict[str, int] = {}
+        workflows_by_domain: dict[str, int] = {}
+        for agent in self._agents.values():
+            agents_by_domain[agent.domain] = agents_by_domain.get(agent.domain, 0) + 1
+        for workflow in self._workflows.values():
+            workflows_by_domain[workflow.domain] = workflows_by_domain.get(workflow.domain, 0) + 1
         return {
             "deployment_mode": LOCAL_DEPLOYMENT_MODE,
             "registry_contract_version": REGISTRY_CONTRACT_VERSION,
@@ -141,6 +147,15 @@ class LocalMultiAgentControlPlane:
             "workflow_execution_state": "not_implemented",
             "registered_agent_count": len(self._agents),
             "registered_workflow_count": len(self._workflows),
+            "domains": [
+                {
+                    "domain": domain,
+                    "label": DOMAIN_LABELS[domain],
+                    "registered_agent_count": agents_by_domain.get(domain, 0),
+                    "workflow_count": workflows_by_domain.get(domain, 0),
+                }
+                for domain in DOMAIN_KEYS
+            ],
         }
 
     def preview(self, question: str) -> ExecutionPlanPreview:

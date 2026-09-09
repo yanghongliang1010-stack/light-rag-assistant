@@ -25,8 +25,8 @@ class WebUiTests(unittest.TestCase):
         response = self.get_asgi("/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-cache")
-        self.assertIn("/static/styles.css?v=20260909-ui4", response.text)
-        self.assertIn("/static/app.js?v=20260909-ui4", response.text)
+        self.assertIn("/static/styles.css?v=20260910-ui5", response.text)
+        self.assertIn("/static/app.js?v=20260910-ui5", response.text)
         for label in (
             "运营问答",
             "数据导入",
@@ -94,6 +94,17 @@ class WebUiTests(unittest.TestCase):
         self.assertIn("publishWorkflow", script.text)
         self.assertIn("renderStudioRuns", script.text)
         self.assertIn("loadStudio", script.text)
+
+    def test_studio_ui_exposes_domain_grouping_and_labels(self) -> None:
+        page = self.get_asgi("/")
+        script = self.get_asgi("/static/app.js")
+
+        self.assertIn('id="studio-domain-list"', page.text)
+        self.assertIn("renderStudioDomains", script.text)
+        self.assertIn("studioGroupedByDomain", script.text)
+        self.assertIn("DOMAIN_LABELS", script.text)
+        self.assertIn("customer_service: \"智能客服\"", script.text)
+        self.assertIn("domainLabel", script.text)
 
 
 if __name__ == "__main__":
