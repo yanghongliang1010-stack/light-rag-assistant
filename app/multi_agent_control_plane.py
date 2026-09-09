@@ -302,7 +302,7 @@ def _step(
 
 
 def build_default_control_plane() -> LocalMultiAgentControlPlane:
-    """构建当前已批准的六角色、三固定图本地控制面。"""
+    """构建当前已批准的十二 Agent、九固定图多业务域控制面。"""
     agents = (
         AgentDefinition(
             "coordinator",
@@ -311,6 +311,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             AgentRole.COORDINATOR,
             "v1",
             DefinitionState.REGISTERED,
+            domain=DOMAIN_RETAIL_OPS,
             can_delegate=True,
         ),
         AgentDefinition(
@@ -320,6 +321,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             AgentRole.EVIDENCE_SPECIALIST,
             "v1",
             DefinitionState.REGISTERED,
+            domain=DOMAIN_RETAIL_OPS,
             tool_names=("query_metric",),
         ),
         AgentDefinition(
@@ -329,6 +331,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             AgentRole.EVIDENCE_SPECIALIST,
             "v1",
             DefinitionState.REGISTERED,
+            domain=DOMAIN_RETAIL_OPS,
             tool_names=("search_authorized_knowledge",),
         ),
         AgentDefinition(
@@ -338,6 +341,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             AgentRole.GUARD,
             "v1",
             DefinitionState.REGISTERED,
+            domain=DOMAIN_RETAIL_OPS,
         ),
         AgentDefinition(
             "explanation-composer",
@@ -346,6 +350,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             AgentRole.COMPOSER,
             "v1",
             DefinitionState.REGISTERED,
+            domain=DOMAIN_RETAIL_OPS,
             model_policy=ModelPolicy.APPROVED_PROVIDER_OPTIONAL,
         ),
         AgentDefinition(
@@ -355,6 +360,68 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             AgentRole.GUARD,
             "v1",
             DefinitionState.REGISTERED,
+            domain=DOMAIN_RETAIL_OPS,
+        ),
+        # 阶段 14：多业务域证据 Agent（财务/销售 CRM/智能客服/数据分析）
+        AgentDefinition(
+            "finance-metric-evidence",
+            "财务指标证据 Agent",
+            "通过财务白名单指标读取已发布财务版本的报销金额。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            domain=DOMAIN_FINANCE,
+            tool_names=("query_finance_metric",),
+        ),
+        AgentDefinition(
+            "finance-evidence",
+            "财务单据证据 Agent",
+            "按报销单编号读取已发布财务版本的受控快照。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            domain=DOMAIN_FINANCE,
+            tool_names=("get_expense_snapshot",),
+        ),
+        AgentDefinition(
+            "crm-metric-evidence",
+            "CRM 指标证据 Agent",
+            "通过 CRM 白名单指标读取已发布 CRM 版本的线索与商机金额。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            domain=DOMAIN_SALES_CRM,
+            tool_names=("query_crm_metric",),
+        ),
+        AgentDefinition(
+            "crm-evidence",
+            "CRM 商机证据 Agent",
+            "按商机编号读取已发布 CRM 版本的受控快照。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            domain=DOMAIN_SALES_CRM,
+            tool_names=("get_lead_snapshot",),
+        ),
+        AgentDefinition(
+            "refund-evidence",
+            "退款进度证据 Agent",
+            "按退款单编号读取已发布客服版本的受控快照。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            domain=DOMAIN_CUSTOMER_SERVICE,
+            tool_names=("get_refund_snapshot",),
+        ),
+        AgentDefinition(
+            "data-analysis-evidence",
+            "数据分析证据 Agent",
+            "通过零售白名单指标执行近 N 天趋势汇总。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            domain=DOMAIN_DATA_ANALYSIS,
+            tool_names=("query_metric",),
         ),
     )
     workflows = (
@@ -413,6 +480,111 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
                     depends_on=("compose-explanation",),
                 ),
             ),
+        ),
+        # 阶段 14：多业务域固定图（全部以 draft 进入注册表，发布门禁保留）
+        WorkflowDefinition(
+            "finance-metric",
+            "财务报销金额指标流",
+            "协调器选择财务指标证据 Agent，并由输出守卫完成合同检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.FINANCE_METRIC,),
+            (
+                _step("coordinate", "coordinator"),
+                _step(
+                    "fetch-metric",
+                    "finance-metric-evidence",
+                    depends_on=("coordinate",),
+                ),
+                _step("verify-output", "output-guard", depends_on=("fetch-metric",)),
+            ),
+            domain=DOMAIN_FINANCE,
+        ),
+        WorkflowDefinition(
+            "finance-expense-query",
+            "财务报销单快照流",
+            "按报销单编号读取受控快照，并由输出守卫完成合同检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.EXPENSE_QUERY,),
+            (
+                _step("coordinate", "coordinator"),
+                _step(
+                    "fetch-expense",
+                    "finance-evidence",
+                    depends_on=("coordinate",),
+                ),
+                _step("verify-output", "output-guard", depends_on=("fetch-expense",)),
+            ),
+            domain=DOMAIN_FINANCE,
+        ),
+        WorkflowDefinition(
+            "crm-metric",
+            "CRM 线索与商机指标流",
+            "协调器选择 CRM 指标证据 Agent，并由输出守卫完成合同检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.CRM_METRIC,),
+            (
+                _step("coordinate", "coordinator"),
+                _step(
+                    "fetch-metric",
+                    "crm-metric-evidence",
+                    depends_on=("coordinate",),
+                ),
+                _step("verify-output", "output-guard", depends_on=("fetch-metric",)),
+            ),
+            domain=DOMAIN_SALES_CRM,
+        ),
+        WorkflowDefinition(
+            "crm-lead-query",
+            "CRM 商机快照流",
+            "按商机编号读取受控快照，并由输出守卫完成合同检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.LEAD_QUERY,),
+            (
+                _step("coordinate", "coordinator"),
+                _step("fetch-lead", "crm-evidence", depends_on=("coordinate",)),
+                _step("verify-output", "output-guard", depends_on=("fetch-lead",)),
+            ),
+            domain=DOMAIN_SALES_CRM,
+        ),
+        WorkflowDefinition(
+            "refund-progress-query",
+            "退款进度快照流",
+            "按退款单编号读取受控快照，并由输出守卫完成合同检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.REFUND_QUERY,),
+            (
+                _step("coordinate", "coordinator"),
+                _step(
+                    "fetch-refund",
+                    "refund-evidence",
+                    depends_on=("coordinate",),
+                ),
+                _step("verify-output", "output-guard", depends_on=("fetch-refund",)),
+            ),
+            domain=DOMAIN_CUSTOMER_SERVICE,
+        ),
+        WorkflowDefinition(
+            "trend-evidence",
+            "近 N 天趋势证据流",
+            "按零售白名单指标输出逐日趋势与首末变化，由输出守卫检查。",
+            "v1",
+            DefinitionState.DRAFT,
+            (Intent.TREND_METRIC,),
+            (
+                _step("coordinate", "coordinator"),
+                _step(
+                    "fetch-trend",
+                    "data-analysis-evidence",
+                    depends_on=("coordinate",),
+                ),
+                _step("verify-output", "output-guard", depends_on=("fetch-trend",)),
+            ),
+            domain=DOMAIN_DATA_ANALYSIS,
         ),
     )
     return LocalMultiAgentControlPlane(agents=agents, workflows=workflows)

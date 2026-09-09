@@ -17,10 +17,10 @@ class MultiAgentControlPlaneTests(unittest.TestCase):
     def setUp(self) -> None:
         self.control_plane = build_default_control_plane()
 
-    def test_default_registry_has_six_least_privilege_agents(self) -> None:
+    def test_default_registry_has_twelve_least_privilege_agents(self) -> None:
         agents = {agent.agent_key: agent for agent in self.control_plane.list_agents()}
 
-        self.assertEqual(len(agents), 6)
+        self.assertEqual(len(agents), 12)
         self.assertEqual(agents["metric-evidence"].tool_names, ("query_metric",))
         self.assertEqual(
             agents["knowledge-evidence"].tool_names,
@@ -37,14 +37,29 @@ class MultiAgentControlPlaneTests(unittest.TestCase):
             {agent.agent_key for agent in agents.values() if agent.can_delegate},
             {"coordinator"},
         )
+        # 阶段 14：域证据 Agent 带各自域归属与唯一只读工具
+        self.assertEqual(agents["finance-evidence"].domain, "finance")
+        self.assertEqual(agents["finance-evidence"].tool_names, ("get_expense_snapshot",))
+        self.assertEqual(agents["crm-metric-evidence"].domain, "sales_crm")
+        self.assertEqual(agents["refund-evidence"].domain, "customer_service")
+        self.assertEqual(agents["data-analysis-evidence"].domain, "data_analysis")
+        self.assertEqual(agents["data-analysis-evidence"].tool_names, ("query_metric",))
+        self.assertTrue(
+            all(len(set(agent.tool_names)) == len(agent.tool_names) for agent in agents.values())
+        )
 
-    def test_default_registry_has_three_draft_fixed_workflows(self) -> None:
+    def test_default_registry_has_nine_draft_fixed_workflows(self) -> None:
         workflows = self.control_plane.list_workflows()
 
-        self.assertEqual(len(workflows), 3)
+        self.assertEqual(len(workflows), 9)
         self.assertTrue(all(workflow.version == "v1" for workflow in workflows))
         self.assertTrue(all(workflow.state is DefinitionState.DRAFT for workflow in workflows))
         self.assertTrue(all(workflow.execution_mode == "fixed_graph" for workflow in workflows))
+        by_domain = {workflow.domain for workflow in workflows}
+        self.assertEqual(
+            by_domain,
+            {"retail_ops", "finance", "sales_crm", "customer_service", "data_analysis"},
+        )
 
     def test_platform_status_does_not_claim_execution_engine_is_ready(self) -> None:
         status = self.control_plane.platform_status()
@@ -52,8 +67,8 @@ class MultiAgentControlPlaneTests(unittest.TestCase):
         self.assertEqual(status["deployment_mode"], "local_single_workspace")
         self.assertEqual(status["control_plane_state"], "ready")
         self.assertEqual(status["workflow_execution_state"], "not_implemented")
-        self.assertEqual(status["registered_agent_count"], 6)
-        self.assertEqual(status["registered_workflow_count"], 3)
+        self.assertEqual(status["registered_agent_count"], 12)
+        self.assertEqual(status["registered_workflow_count"], 9)
 
     def test_structured_plan_selects_only_metric_path(self) -> None:
         preview = self.control_plane.preview("查询 2026-09-01 的销售额")

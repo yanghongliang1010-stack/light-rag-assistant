@@ -69,8 +69,8 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(platform.control_plane_state, "ready")
         self.assertEqual(platform.workflow_execution_state, "not_implemented")
-        self.assertEqual(len(agents), 6)
-        self.assertEqual(len(workflows), 3)
+        self.assertEqual(len(agents), 12)
+        self.assertEqual(len(workflows), 9)
         serialized = "".join(item.model_dump_json() for item in (*agents, *workflows))
         self.assertNotIn("prompt", serialized.lower())
         self.assertNotIn("question", serialized.lower())

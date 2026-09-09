@@ -40,18 +40,43 @@ class MultiAgentDefinitionStore:
         self.engine = engine
 
     def ensure_seeded(self) -> None:
-        """控制面表为空时写入默认六 Agent 与三工作流（幂等）。"""
+        """增量补齐默认定义中缺失的 (key, version) 行（幂等，绝不覆盖）。"""
+        self.seed_missing_defaults()
+
+    def seed_missing_defaults(self) -> int:
+        """把默认控制面里缺失的 Agent/工作流行补进注册表，返回插入行数。
+
+        只按 (key, version) 判断缺失：已存在行（含旧版默认定义、已发布
+        registered 状态、自定义版本）一律不动，保证已 seed 的 Pilot 库
+        在新增域定义后只需补齐新键而不回退既有发布。
+        """
+        plane = build_default_control_plane()
+        inserted = 0
+        now = datetime.now(UTC)
         with self.engine.begin() as connection:
-            existing = connection.execute(select(agent_definition.c.definition_id).limit(1)).first()
-            if existing is not None:
-                return
-            now = datetime.now(UTC)
-            for agent in build_default_control_plane().list_agents():
+            existing_agents = set(
+                connection.execute(
+                    select(agent_definition.c.agent_key, agent_definition.c.version)
+                ).all()
+            )
+            for agent in plane.list_agents():
+                if (agent.agent_key, agent.version) in existing_agents:
+                    continue
                 connection.execute(agent_definition.insert().values(**_agent_to_row(agent, now)))
-            for workflow in build_default_control_plane().list_workflows():
+                inserted += 1
+            existing_workflows = set(
+                connection.execute(
+                    select(workflow_definition.c.workflow_key, workflow_definition.c.version)
+                ).all()
+            )
+            for workflow in plane.list_workflows():
+                if (workflow.workflow_key, workflow.version) in existing_workflows:
+                    continue
                 connection.execute(
                     workflow_definition.insert().values(**_workflow_to_row(workflow, now))
                 )
+                inserted += 1
+        return inserted
 
     def list_agents(self) -> tuple[AgentDefinition, ...]:
         rows = self._select_current(agent_definition)

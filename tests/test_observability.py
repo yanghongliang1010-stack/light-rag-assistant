@@ -143,8 +143,8 @@ class ObservabilityTests(unittest.TestCase):
 
         self.assertEqual(platform.status_code, 200)
         self.assertEqual(platform.json()["workflow_execution_state"], "not_implemented")
-        self.assertEqual(len(agents.json()), 6)
-        self.assertEqual(len(workflows.json()), 3)
+        self.assertEqual(len(agents.json()), 12)
+        self.assertEqual(len(workflows.json()), 9)
         self.assertEqual(preview.status_code, 200)
         self.assertEqual(preview.json()["execution_mode"], "fixed_graph_preview")
         self.assertNotIn(marker, preview.text)
