@@ -52,11 +52,11 @@
 
 | 项目 | 当前基线 |
 | --- | --- |
-| 应用版本 | `1.2.0` |
-| Pilot 发布标签 | `v1.2.0-pilot` |
-| 数据库迁移 head | `0013_authorized_knowledge_base` |
+| 应用版本 | `1.3.0` |
+| Pilot 发布标签 | `v1.3.0-pilot`（发布后回填） |
+| 数据库迁移 head | `0016_multi_domain_fusion` |
 | Prompt 合同 | `prompt-mixed-organizer-v1` |
-| 指标合同 | `metric-dataco-v0.3` 与当前结构化指标执行记录 |
+| 指标合同 | `metric-dataco-v0.3` 与多域指标白名单（零售/finance/crm 聚合映射） |
 | 外部商品目录格式 | `external_catalog_dummyjson_v1` |
 
 当前基线用于日后变更比较。下一次正式发布前，按本规则重新创建发布标签并完成版本一致性核对。

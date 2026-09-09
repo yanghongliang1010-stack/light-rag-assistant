@@ -18,7 +18,7 @@ from app.settings import get_mixed_model_settings
 from app.worker_heartbeat import heartbeat_max_age_seconds, worker_heartbeat_age_seconds
 
 SERVICE_NAME = "nes-ai-qa-core"
-SERVICE_VERSION = "1.2.0"
+SERVICE_VERSION = "1.3.0"
 SUPPORTED_ENVIRONMENTS = frozenset({"dev", "test", "pilot"})
 
 

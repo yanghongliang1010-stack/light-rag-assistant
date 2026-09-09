@@ -191,14 +191,23 @@
 ## 8.1 缺失事实的导入合同（未启用）
 
 > 2026-09-09 更新：库存快照与售后记录曾在 Web 上传页暴露为“可选”文件，但 Worker 校验只接受`PRODUCT_MASTER`+`ORDER_DETAIL` 组合，这类文件必然使整批失败并进入隔离。为消除“必然失败的入口”，接收层白名单已收口为`ORDER_DETAIL`、`PRODUCT_MASTER`两类，前端不再提供库存/售后上传控件；任何未启用事实类型的文件提交都会在接收阶段被明确拒绝（`UPLOAD_ENTITY_KIND_REJECTED`），不再进入 Worker。
+>
+> 2026-09-10 更新（阶段 14）：接收白名单扩为五类，其中退款事实以
+> `REFUND_DETAIL` 单实体域批次启用（受控快照查询，退款率/退款金额聚合仍拒答）；
+> 下表“退款事实”一行的接收行为与受控分析已按现状更新。
 
-以下五类事实当前均**未启用导入**，各自的最小字段合同、拒答口径与未来表设计见 [DATA_DICTIONARY.md](DATA_DICTIONARY.md) §7、[METRIC_DICTIONARY.md](METRIC_DICTIONARY.md) 与 [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §8。启用任一类型前，必须同时满足：数据源用途登记与授权、稳定业务键、迁移建表、校验器 `entity_kind` 与表头白名单、文件级 schema 版本、完整快照或变更集语义声明、受控分析指标白名单，以及负责人确认。
+以下四类事实当前仍**未启用导入**（退款事实已按 §10 域批次启用，但只做编号快照、
+不做金额聚合指标），各自的最小字段合同、拒答口径与未来表设计见
+[DATA_DICTIONARY.md](DATA_DICTIONARY.md) §7、[METRIC_DICTIONARY.md](METRIC_DICTIONARY.md)
+与 [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §8。启用任一类型前，必须同时满足：
+数据源用途登记与授权、稳定业务键、迁移建表、校验器 `entity_kind` 与表头白名单、
+文件级 schema 版本、完整快照或变更集语义声明、受控分析指标白名单，以及负责人确认。
 
 | 缺失事实 | 计划 `entity_kind` | 当前接收行为（2026-09-09 起） | 启用后的最小文件字段（详见数据字典 §7） | 启用后的受控分析 |
 |---|---|---|---|---|
 | 库存快照 | `INVENTORY_SNAPSHOT` | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `snapshot_at`、`product_id`、`available_stock`、`locked_stock`、`in_transit_stock` | 库存查询从拒答转为只读该快照；仍禁止用销量或商品状态推断 |
 | 售后工单/记录 | `AFTER_SALE` | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `after_sale_id`、`order_id`、`product_id`、`reason_code`、`reason_text`、`status`、`occurred_at` | 售后处理进度可查；`reason_text` 必须先通过个人信息检查 |
-| 退款事实 | `REFUND`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `refund_id`、`order_id`、`refund_status`、`refund_amount`、`refund_completed_at` | 净销售额/退款率/退款金额占比按已确认公式启用；跨期规则见 [BUSINESS_TIME_AND_EVENT_RULES.md](BUSINESS_TIME_AND_EVENT_RULES.md) §3；取消订单不等于退款 |
+| 退款事实（阶段 14 已启用为快照） | `REFUND_DETAIL`（2026-09-10 起启用，见 §10） | 单实体域批次：表头/状态/原因代码/金额校验后发布为 `public-synthetic-refund` 版本 | 已启用最小字段：`refund_id`、`order_id`、`refund_status`、`refund_reason_code`、`applied_at`、`refund_amount` | 仅按退款单编号返回受控快照（`controlled_fact`）；净销售额/退款率/退款金额聚合仍未启用（拒答码 `MISSING_REFUND_FACTS`）；取消订单不等于退款 |
 | 成本 | `COST`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `order_detail_id`、`product_id`、`cost_amount`、`cost_effective_at` | 正式毛利/毛利率按已确认公式启用；不向后倒写既有记录利润 |
 | 分润/佣金结算 | `SETTLEMENT`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `settlement_id`、`order_detail_id`、`share_amount`、`settlement_status`、`settled_at`、`rule_version` | 分润金额按结算事实聚合；比例规则仅用于核对，不代替结算记录 |
 
@@ -222,7 +231,36 @@
 4. 成功后核对页面上的数据截止时间和版本；失败时当前已发布版本继续可用。
 5. 发现迟到订单或来源修正时，按已选模式提交新变更集或受影响日期的完整修订快照。
 
-## 10. 后续实现责任
+## 10. 多业务域单实体批次（阶段 14）
+
+除零售 `PRODUCT_MASTER + ORDER_DETAIL` 双实体批次外，注册表新增三类
+**单实体域批次**，走同一受理 → 校验 → 候选版本 → 检查点 → 发布流水线：
+
+| entity_kind | 业务域 | 事实表 | 来源系统（公开合成） |
+| --- | --- | --- | --- |
+| `EXPENSE_DETAIL` | 财务 | `expense_detail_fact` | `public-synthetic-finance` |
+| `LEAD_DETAIL` | 销售 CRM | `lead_pipeline_fact` | `public-synthetic-crm` |
+| `REFUND_DETAIL` | 智能客服 | `refund_detail_fact` | `public-synthetic-refund` |
+
+合同要点：
+
+- 一个批次只允许一种域实体；混装（如 `EXPENSE_DETAIL + LEAD_DETAIL`）拒绝为
+  `REQUIRED_FILES_MISSING`。
+- 域批次只接受公开合成合同（`qa-core-public-example-v1`）与
+  `HISTORICAL_FULL`；每日分区快照对域批次拒绝（`BATCH_TYPE_NOT_ALLOWED`）。
+- 表头严格等于各实体模板（差一字段即 `CSV_SCHEMA_MISMATCH`）；
+  敏感字段（姓名/电话/地址/账号等）在任何批次都先于表头校验被拒绝。
+- 正式口径与零售一致：只有列入正式状态集合的行参与指标累计
+  （报销 `已报销/已入账`、商机 `跟进中/已确认`）；退款单表无正式标志，
+  退款金额不做聚合指标，仅按编号返回受控快照。
+- 金额列使用与零售一致的 `Numeric(18,4)` 解析；负数金额拒绝。
+- 每个域使用独立 `source_system`，发布时只退役同来源的旧版本；
+  部分唯一索引保证每个来源系统至多一个当前已发布版本。
+- 公开合成夹具：`data/examples/qa_core_*_public_synthetic.csv`（含自声明
+  manifest）；Pilot 用 `scripts/import_domain_fixtures.py` 导入并可选
+  `--publish-workflows` 发布六条新域工作流。
+
+## 11. 后续实现责任
 
 - 阶段 3：批次表、事实表、状态机、Checkpoint/幂等/失败恢复及缓存合同已经完成设计；其他运行职责仍按任务清单逐项设计。
 - 阶段 4：建立迁移、测试数据工厂和不读取私有数据的自动测试。

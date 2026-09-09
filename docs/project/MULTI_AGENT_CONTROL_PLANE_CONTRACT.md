@@ -1,37 +1,60 @@
 # 本地多 Agent 控制面合同
 
 > 合同版本：`multi-agent-registry-v1`  
-> 状态：D1 控制面可验证，工作流执行引擎尚未实现  
+> 状态：多业务域注册表 + 固定图执行引擎已上线（阶段 13/14）；Pilot 持久化注册表  
 > 部署边界：单机、单工作区、沿用 QA Core 登录
+
+## 0. 业务域目录（阶段 14）
+
+| 域键 | 中文标签 | 证据 Agent | 数据来源系统（公开合成） |
+| --- | --- | --- | --- |
+| `retail_ops` | 零售运营 | `metric-evidence` / `knowledge-evidence` | `public-synthetic` |
+| `finance` | 财务 | `finance-metric-evidence` / `finance-evidence` | `public-synthetic-finance` |
+| `sales_crm` | 销售 CRM | `crm-metric-evidence` / `crm-evidence` | `public-synthetic-crm` |
+| `customer_service` | 智能客服 | `refund-evidence` | `public-synthetic-refund` |
+| `data_analysis` | 数据分析 | `data-analysis-evidence` | 复用零售版本 |
 
 ## 1. 当前提供什么
 
-控制面把 Agent 和固定工作流从聊天实现中分离出来，提供版本、角色、模型策略、
-只读工具权限、委派权限、步骤依赖、可选步骤和超时的统一定义。当前只支持查询与
-计划预览，不创建运行记录，也不调用 Agent、工具、模型、数据库或知识库。
+控制面把 Agent 和固定工作流从聊天实现中分离出来，提供版本、角色、业务域、
+模型策略、只读工具权限、委派权限、步骤依赖、可选步骤和超时的统一定义。
+定义持久化到 PostgreSQL（草稿/发布 + 乐观并发，`0016_multi_domain_fusion`），
+启动时按 `(key, version)` 增量补齐缺失默认行，绝不覆盖既有注册定义。
 
-默认注册六个角色：
+默认注册十二个角色（六零售 + 六域证据），全部 `can_write=false`：
 
 - `coordinator`：确定性路由，可选择已登记工作流；唯一具有委派标记的角色。
-- `metric-evidence`：只允许 `query_metric`。
-- `knowledge-evidence`：只允许 `search_authorized_knowledge`。
-- `evidence-guard`：无工具、无模型，只负责证据合同校验。
-- `explanation-composer`：无工具；登记为可选已批准 Provider，当前不执行。
-- `output-guard`：无工具、无模型，只负责最终输出合同校验。
+- `metric-evidence` / `knowledge-evidence`：零售指标与授权知识证据。
+- `evidence-guard` / `output-guard`：无工具、无模型，只做证据与输出合同校验。
+- `explanation-composer`：无工具；可选已批准 Provider，当前不执行。
+- `finance-metric-evidence`（`query_finance_metric`）、`finance-evidence`
+  （`get_expense_snapshot`）：财务指标与报销单快照。
+- `crm-metric-evidence`（`query_crm_metric`）、`crm-evidence`
+  （`get_lead_snapshot`）：CRM 指标与商机快照。
+- `refund-evidence`（`get_refund_snapshot`）：退款单进度快照。
+- `data-analysis-evidence`（`query_metric`）：近 N 天趋势。
 
-所有 Agent 的 `can_write` 固定为 `false`。注册表拒绝未知工具、非协调器委派、
-重复键、未知步骤依赖、自依赖、循环依赖和越界超时。
+注册表拒绝未知工具、非协调器委派、重复键、未知步骤依赖、自依赖、循环依赖、
+越界超时和未知业务域。
 
 ## 2. 已登记工作流
 
-| 工作流 | 路由 | 固定步骤 | 当前状态 |
-| --- | --- | --- | --- |
-| `structured-evidence@v1` | `structured_metric` | Coordinator → Metric → OutputGuard | `draft` |
-| `knowledge-evidence@v1` | `rag_document` | Coordinator → Knowledge → OutputGuard | `draft` |
-| `mixed-evidence@v1` | `mixed_analysis` | Coordinator → Metric + Knowledge → EvidenceGuard → Composer? → OutputGuard | `draft` |
+| 工作流 | 域 | 路由 | 固定步骤 | 初始状态 |
+| --- | --- | --- | --- | --- |
+| `structured-evidence@v1` | retail_ops | `structured_metric` | Coordinator → Metric → OutputGuard | `draft` |
+| `knowledge-evidence@v1` | retail_ops | `rag_document` | Coordinator → Knowledge → OutputGuard | `draft` |
+| `mixed-evidence@v1` | retail_ops | `mixed_analysis` | Coordinator → Metric + Knowledge → EvidenceGuard → Composer? → OutputGuard | `draft` |
+| `finance-metric@v1` | finance | `finance_metric` | Coordinator → FinanceMetric → OutputGuard | `draft` |
+| `finance-expense-query@v1` | finance | `expense_query` | Coordinator → ExpenseSnapshot → OutputGuard | `draft` |
+| `crm-metric@v1` | sales_crm | `crm_metric` | Coordinator → CrmMetric → OutputGuard | `draft` |
+| `crm-lead-query@v1` | sales_crm | `lead_query` | Coordinator → LeadSnapshot → OutputGuard | `draft` |
+| `refund-progress-query@v1` | customer_service | `refund_query` | Coordinator → RefundSnapshot → OutputGuard | `draft` |
+| `trend-evidence@v1` | data_analysis | `trend_metric` | Coordinator → Trend → OutputGuard | `draft` |
 
-`draft` 表示定义已通过注册校验，但不能被当作执行引擎已上线。未匹配以上三类的
-既有路由会返回 `existing_qa_core_handler`，继续由当前 QA Core 逻辑处理。
+`draft` 表示定义已通过注册校验，但不能被当作执行引擎已上线。只有通过发布端点
+（Studio 或 `scripts/import_domain_fixtures.py --publish-workflows`）提升为
+`registered` 后，固定图引擎才执行该路由；未匹配任何已注册工作流的既有路由继续
+由 QA Core 处理（Supervisor 模式还会尝试受限只读委派）。
 
 ## 3. 本地 API
 

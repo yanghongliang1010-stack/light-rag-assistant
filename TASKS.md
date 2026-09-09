@@ -679,3 +679,37 @@
 - 真实 UCI 回合已验证 `query_metric` 工具路径，回答数字与独立复算一致；其余三个工具路径与知识库域回合未执行。
 - 默认`qa_core`运行时与既有问答保持不变；Pi 仍不接收 DataCo 域或知识库正文。
 - 下一段（多工具回合、知识库域回合、浏览器入口或运行时切换）需负责人按专项规范另行确认数据域、Prompt 范围与费用边界。详见`docs/project/PI_PHASE12_BUSINESS_TURN.md`。
+
+## 阶段 14：多业务域融合（财务 / 智能客服 / 数据分析 / 销售 CRM）
+
+### 目标
+
+把本地多 Agent 平台从零售运营单域扩展为五业务域注册表与执行面：每个域有独立
+事实表、导入合同、证据 Agent、固定图与受控拒答口径；全部数据仍为公开合成，
+不引入真实域数据，不扩大外部模型外发域。
+
+### 任务
+
+- [x] 路由与记忆：新增 FINANCE_METRIC/EXPENSE_QUERY/CRM_METRIC/LEAD_QUERY/REFUND_QUERY/TREND_METRIC 六意图；EXP-/LEAD-/RFD- 编号模式与记忆层同源。（2026-09-10，`c778248`）
+- [x] 表结构：迁移 `0016_multi_domain_fusion`（agent/workflow 定义 domain 列 + 财务报销单/线索商机/客服退款单三张事实表）；`AUTH_COMPATIBLE_REVISIONS` 与迁移头断言同步。（2026-09-10，`168af31`）
+- [x] 指标合同：MetricName 扩至 7 项；每服务实例按域聚合映射只算登记指标，跨域拒绝；近 N 天趋势（≤31 日）与固定趋势模板。（2026-09-10，`f46bade`）
+- [x] 导入链：单实体域批次受理/校验/落地/发布（仅公开合成 + HISTORICAL_FULL；按实体种类选择发布检查点）；公开合成夹具 CSV + manifest；Pilot 导入脚本 `scripts/import_domain_fixtures.py`（--publish-workflows 显式发布）。域链回归 7 项。（2026-09-10，`6347010`）
+- [x] 快照与工具：受控单据快照服务（报销单/商机/退款单，白名单字段 + 版本凭证）；ToolRegistry 新增 5 项只读工具；Supervisor 域映射纳入三张快照（域指标刻意不委派）；Pi 探针白名单与 .pi extension 4→9。（2026-09-10，`7ed225f`）
+- [x] 域目录：默认控制面 12 Agent/9 固定图（域归属入定义）；store 增量 seed（只补缺失 (key, version)，绝不动已注册行/自定义行）。（2026-09-10，`784db5d`）
+- [x] 执行引擎：分发表新增 6 类域步骤处理器；answer mode 新增 controlled_trend / controlled_fact；域快照不可用边界与文案。（2026-09-10，`167487c`）
+- [x] Studio 与 schemas：定义响应与平台状态携带 domain 域统计；Studio 按域分组展示；UI 版本戳 ui5。（2026-09-10，`449a45e`）
+- [x] 评测：EVAL_CASES 扩为 14 题覆盖五域（fact/trend 形态），基线 13/14=92.86%（唯一失败为短文本 TF-IDF 拒答噪声，如实记录）。（2026-09-10，`bb6d870`）
+- [ ] Pilot 升级与发布：alembic upgrade head（0016）→ 重启 1.3.0 → `scripts/import_domain_fixtures.py` 导入三域夹具 → 发布六条新域工作流 → 打标签 `v1.3.0-pilot` → 加密备份。
+- [ ] Agent Studio 域分组浏览器验收（负责人执行，清单见阶段 14 门禁）。
+
+### 阶段门禁
+
+- 域数据只来自 `data/examples/` 公开合成夹具；无真实域数据入库。
+- 全部工作流以 draft 进入注册表；只有显式发布（Studio/脚本）后才可执行。
+- 域指标/快照/趋势在任何运行时（qa_core/multi_agent/supervisor）下都保持受控
+  拒答或受控结果，绝不猜测；退款金额聚合仍拒答（无指标管线）。
+- 评测基线 14 题 13/14 通过；`benchmarks/results/agent_eval_baseline_latest.json`
+  保持聚合-only，无问题/答案/业务值。
+- 全量回归 446 项通过（1 跳过）；Ruff / 格式 / compileall / node --check / git diff --check 通过。
+- Pilot 升级证据：0016 head、12 Agent/9 工作流注册表、三域已发布版本、
+  `v1.3.0` 版本探针、加密备份完成并校验。
