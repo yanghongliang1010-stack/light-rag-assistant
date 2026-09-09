@@ -55,9 +55,6 @@ def pilot_backup_plan(
         raise BackupError("BACKUP_REQUIRES_PILOT_ENVIRONMENT")
     if environment.get("QA_CORE_TESTING", "false").strip().lower() == "true":
         raise BackupError("BACKUP_FORBIDDEN_IN_TEST")
-    if environment.get("QA_CORE_EXTERNAL_AI_ENABLED", "false").strip().lower() != "false":
-        raise BackupError("BACKUP_REQUIRES_EXTERNAL_AI_DISABLED")
-
     private_value = environment.get("QA_CORE_PRIVATE_ROOT", "").strip()
     database_url = environment.get("QA_CORE_DATABASE_URL", "").strip()
     if not private_value or not database_url:

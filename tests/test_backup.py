@@ -41,10 +41,16 @@ class BackupContractTests(unittest.TestCase):
         self.assertEqual(plan.backup_root, (self.private_root / "backups").resolve())
         self.assertIsNone(plan.knowledge_index_root)
 
-    def test_pilot_plan_rejects_external_ai_and_repository_storage(self) -> None:
+    def test_pilot_plan_allows_external_ai_configuration_but_rejects_repository_storage(
+        self,
+    ) -> None:
         external_ai = self._environment(QA_CORE_EXTERNAL_AI_ENABLED="true")
-        with self.assertRaisesRegex(BackupError, "EXTERNAL_AI"):
-            pilot_backup_plan(external_ai, repository_root=self.repository_root)
+        plan = pilot_backup_plan(
+            external_ai,
+            repository_root=self.repository_root,
+            find_program=lambda name: f"/tools/{name}",
+        )
+        self.assertEqual(plan.backup_root, (self.private_root / "backups").resolve())
 
         repository_storage = self._environment(QA_CORE_PRIVATE_ROOT=str(self.repository_root))
         with self.assertRaisesRegex(BackupError, "OUTSIDE_REPOSITORY"):

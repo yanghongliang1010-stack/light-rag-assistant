@@ -1,11 +1,11 @@
 {
   "benchmark_type": "small_scale_public_synthetic_import_capacity",
-  "measured_at": "2026-08-24T11:17:21.118619+00:00",
+  "measured_at": "2026-09-09T13:07:25.621085+00:00",
   "machine": {
     "os": "macOS-12.7.6-x86_64-i386-64bit",
-    "machine_model": "MacBookPro12,1",
-    "logical_cpu_count": 4,
-    "memory_gib": 8.0,
+    "machine_model": null,
+    "logical_cpu_count": null,
+    "memory_gib": null,
     "python_version": "3.12.0",
     "hostname_recorded": false,
     "serial_number_recorded": false
@@ -29,21 +29,21 @@
   },
   "runs": [
     {
-      "latency_ms": 1316.16,
+      "latency_ms": 686.59,
       "published_versions": 1,
       "product_snapshot_count": 250,
       "order_detail_fact_count": 5000,
       "input_bytes": 535032
     },
     {
-      "latency_ms": 440.21,
+      "latency_ms": 1023.68,
       "published_versions": 1,
       "product_snapshot_count": 250,
       "order_detail_fact_count": 5000,
       "input_bytes": 535032
     },
     {
-      "latency_ms": 717.5,
+      "latency_ms": 585.25,
       "published_versions": 1,
       "product_snapshot_count": 250,
       "order_detail_fact_count": 5000,
@@ -52,17 +52,17 @@
   ],
   "latency_ms": {
     "sample_count": 3,
-    "min": 440.21,
-    "mean": 824.62,
-    "p50": 717.5,
-    "p95": 1316.16,
-    "p99": 1316.16,
-    "max": 1316.16
+    "min": 585.25,
+    "mean": 765.17,
+    "p50": 686.59,
+    "p95": 1023.68,
+    "p99": 1023.68,
+    "max": 1023.68
   },
   "throughput": {
     "unit": "input_rows_per_second",
-    "mean": 6366.54,
-    "slowest_run": 3988.88
+    "mean": 6861.19,
+    "slowest_run": 5128.56
   },
   "disclaimer": "这是 3 次单进程、临时 SQLite、公开合成 CSV 的小规模导入测量；不包含 HTTP、Redis、Celery、PostgreSQL、知识索引、模型调用、浏览器或并发用户，不能表述为生产并发容量、端到端吞吐、SLA 或真实业务数据结论。"
 }

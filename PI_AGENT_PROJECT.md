@@ -1,9 +1,9 @@
 #   
 ## 企业级 Pi Agent 智能业务平台  
 ## Codex 全流程开发、测试、容错、部署与文档实施总指令  
-   
+  
 ⸻  
-   
+  
 ## 0. 你的身份与最终任务  
 你现在不是在帮助我写一个简单 Demo。  
 你要作为：  
@@ -55,9 +55,9 @@
 10. 必须为后续面试准备技术说明。  
 11. 不允许为了“看起来高级”而堆无意义组件。  
 12. 优先保证稳定、可解释、可测试、可维护。  
-   
+  
 ⸻  
-   
+  
 ## 1. 本机实际环境约束  
 必须首先考虑以下真实机器条件：  
 ```
@@ -109,9 +109,9 @@ Kubernetes
 大型 Milvus 集群
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 2. 第一原则：先检查环境，禁止直接安装  
 开始开发之前，必须创建：  
 ```
@@ -156,9 +156,9 @@ Pi 是否可运行
 3. 给出主解决方案。  
 4. 给出备用解决方案。  
 5. 等完成后再次运行 preflight。  
-   
+  
 ⸻  
-   
+  
 ## 3. Node / Pi 兼容性策略  
 优先使用当前 Pi 官方版本。  
 但是由于机器为老 Intel Mac：  
@@ -180,9 +180,9 @@ pi --version
 然后执行最小测试。  
 如果 Pi 可以正常运行：  
 继续。  
-   
+  
 ⸻  
-   
+  
 ## 4. Pi 安装失败时的处理方式  
 如果出现：  
 ```
@@ -210,9 +210,9 @@ which pi
 docs/troubleshooting/pi-install.md
 
 ```
-   
+  
 ⸻  
-   
+  
 ## Pi 备用方案 A  
 寻找支持：  
 ```
@@ -221,9 +221,9 @@ Intel Mac
 
 ```
 的 Pi 可执行版本。  
-   
+  
 ⸻  
-   
+  
 ## Pi 备用方案 B  
 如果最新版不能运行：  
 允许固定一个兼容版本。  
@@ -241,9 +241,9 @@ Node Version
 docs/environment.md
 
 ```
-   
+  
 ⸻  
-   
+  
 ## Pi 备用方案 C  
 如果 Pi CLI 无法稳定运行，但 SDK 可运行：  
 改成：  
@@ -256,9 +256,9 @@ AgentSession
 
 ```
 避免依赖 Pi TUI。  
-   
+  
 ⸻  
-   
+  
 ## Pi 备用方案 D  
 如果 Pi 在 Mac 上完全无法运行：  
 业务代码不能作废。  
@@ -293,9 +293,9 @@ Pi Runtime
 
 ```
 确保项目仍然可以继续开发。  
-   
+  
 ⸻  
-   
+  
 ## 5. Python 环境  
 优先：  
 ```
@@ -322,9 +322,9 @@ sudo pip install
 
 ```
 禁止污染系统 Python。  
-   
+  
 ⸻  
-   
+  
 ## 6. 项目目录结构  
 创建：  
 ```
@@ -416,9 +416,9 @@ enterprise-agent-platform/
 ```
 目录不能为了“漂亮”创建空文件。  
 只有实际需要时才创建模块。  
-   
+  
 ⸻  
-   
+  
 ## 7. Codex 的开发纪律  
 每完成一个阶段必须：  
 ```
@@ -447,9 +447,9 @@ docs(architecture): explain agent routing
 小步提交
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 8. 禁止危险行为  
 Codex 不允许自动执行：  
 ```
@@ -465,9 +465,9 @@ git reset --hard
 ```
 除非明确得到用户授权。  
 数据库 migration 必须有回滚策略。  
-   
+  
 ⸻  
-   
+  
 ## 9. Secrets 管理  
 禁止把 API Key 写进源码。  
 必须：  
@@ -505,9 +505,9 @@ credentials.json
 LLM_API_KEY is not configured
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 10. 第一阶段目标：最小可运行系统  
 第一版本不要直接实现 Multi-Agent。  
 只实现：  
@@ -545,9 +545,9 @@ POST /api/v1/chat
 }
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 11. FastAPI 基础设计  
 必须提供：  
 ```
@@ -581,9 +581,9 @@ critical dependency
 optional dependency
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 12. 全局 Request ID  
 每次请求：  
 生成：  
@@ -609,9 +609,9 @@ req_20260826_xxxxxx
 
 ```
 方便排错。  
-   
+  
 ⸻  
-   
+  
 ## 13. 统一错误模型  
 禁止不同接口随便返回不同错误。  
 统一：  
@@ -643,9 +643,9 @@ AGENT_ERROR
 INTERNAL_ERROR
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 14. Timeout  
 禁止任何外部调用无限等待。  
 所有调用必须设 Timeout：  
@@ -665,9 +665,9 @@ settings.py
 
 ```
 不要散落在代码里。  
-   
+  
 ⸻  
-   
+  
 ## 15. Retry  
 只允许对“适合重试”的错误重试。  
 允许：  
@@ -706,9 +706,9 @@ SQL 安全错误
 3 次
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 16. LLM Provider 抽象  
 禁止业务代码直接调用某一家模型 SDK。  
 创建：  
@@ -726,9 +726,9 @@ MockProvider
 
 ```
 这样将来模型更换不会影响整个系统。  
-   
+  
 ⸻  
-   
+  
 ## 17. LLM 出问题时  
 ## 主方案  
 Retry。  
@@ -745,9 +745,9 @@ MockProvider
 
 ```
 这样没有 API Key 也可以测试其它业务逻辑。  
-   
+  
 ⸻  
-   
+  
 ## 18. 第二阶段：Agent Router  
 实现：  
 ```
@@ -777,9 +777,9 @@ Mixed
 → Mixed
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 19. Router 第一版  
 优先：  
 ```
@@ -824,9 +824,9 @@ LLM：
 LLM Router
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 20. Router 输出必须结构化  
 例如：  
 ```
@@ -840,9 +840,9 @@ LLM Router
 }
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 21. Router 失败  
 如果 JSON 无法解析：  
 第一次：  
@@ -855,9 +855,9 @@ knowledge + direct
 ```
 或者使用明确安全默认路径。  
 禁止 Agent 崩溃。  
-   
+  
 ⸻  
-   
+  
 ## 22. 第三阶段：企业 Tool 系统  
 实现：  
 ```
@@ -879,9 +879,9 @@ class ToolResult:
     metadata: dict
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 23. Tool 必须做到  
 每个 Tool：  
 ```
@@ -894,9 +894,9 @@ Timeout
 测试
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 24. Tool 禁止直接返回数据库异常  
 不要：  
 ```
@@ -912,9 +912,9 @@ psycopg.errors.SyntaxError
 }
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 25. Tool Registry  
 实现：  
 ```
@@ -935,9 +935,9 @@ Agent 不能到处：
 if tool == "xxx":
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 26. Pi 二次开发接入  
 Pi 不应该污染业务层。  
 创建：  
@@ -955,9 +955,9 @@ PiRuntimeAdapter
 返回统一 AgentResult
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 27. Pi Extension  
 创建项目级：  
 ```
@@ -978,9 +978,9 @@ audit-logger
 session-state
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 28. Security Guard Extension  
 拦截高风险调用。  
 例如：  
@@ -1000,9 +1000,9 @@ cancel order
 Human-in-the-loop
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 29. 第四阶段：PostgreSQL  
 本机不用 Docker。  
 通过 Homebrew 安装。  
@@ -1013,9 +1013,9 @@ brew info postgresql
 ```
 选择适配 Monterey 的稳定版本。  
 不要无脑安装最新。  
-   
+  
 ⸻  
-   
+  
 ## 30. PostgreSQL 安装失败  
 常见问题：  
 ```
@@ -1041,9 +1041,9 @@ SQLiteRepository
 
 ```
 最后 Linux 环境切 PostgreSQL。  
-   
+  
 ⸻  
-   
+  
 ## 31. 数据层 Repository  
 禁止业务代码写：  
 ```
@@ -1064,9 +1064,9 @@ SalesRepository
 KnowledgeRepository
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 32. 数据库连接池  
 必须配置：  
 ```
@@ -1077,9 +1077,9 @@ pool recycle
 
 ```
 防止并发时连接耗尽。  
-   
+  
 ⸻  
-   
+  
 ## 33. 数据库异常  
 捕获：  
 ```
@@ -1095,9 +1095,9 @@ IntegrityError
 不可重试
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 34. 第五阶段：Text-to-SQL  
 Text-to-SQL 只能：  
 ```
@@ -1115,9 +1115,9 @@ TRUNCATE
 CREATE
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 35. SQL 安全检查  
 LLM 生成 SQL 后：  
 必须经过：  
@@ -1137,9 +1137,9 @@ LIMIT
 
 ```
 禁止直接执行模型 SQL。  
-   
+  
 ⸻  
-   
+  
 ## 36. SQL 默认 LIMIT  
 所有查询：  
 ```
@@ -1152,9 +1152,9 @@ LIMIT 100
 SELECT * FROM 1000万行表
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 37. SQL Schema Context  
 不要把整个数据库 Schema 全扔给模型。  
 按问题先做：  
@@ -1170,9 +1170,9 @@ Token
 错误表
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 38. 第六阶段：RAG  
 完整链路：  
 ```
@@ -1207,9 +1207,9 @@ Prompt
 LLM
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 39. 文档切分  
 禁止一种 chunk size 打天下。  
 实现：  
@@ -1226,9 +1226,9 @@ product
 long_article
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 40. 默认 Chunk 参数  
 从：  
 ```
@@ -1243,9 +1243,9 @@ Overlap：
 ```
 但这些不是固定真理。  
 必须通过 evaluation 调整。  
-   
+  
 ⸻  
-   
+  
 ## 41. Metadata  
 每个 chunk 保存：  
 ```
@@ -1261,9 +1261,9 @@ source
 content_hash
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 42. 文档更新  
 必须支持：  
 ```
@@ -1274,9 +1274,9 @@ content_hash
 
 ```
 不能只有“插入”。  
-   
+  
 ⸻  
-   
+  
 ## 43. 文档变更  
 使用：  
 ```
@@ -1288,9 +1288,9 @@ content_hash
 不重新 embedding。  
 发生变化：  
 只更新相关 chunk。  
-   
+  
 ⸻  
-   
+  
 ## 44. Chunk 切错问题  
 如果发现：  
 ```
@@ -1320,9 +1320,9 @@ chunk 太大？
 docs/decisions/chunking.md
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 45. Vector Store  
 第一选择：  
 ```
@@ -1341,9 +1341,9 @@ PostgreSQL 一体化
 ```
 缺点：  
 极大规模向量检索能力不如专门向量数据库。  
-   
+  
 ⸻  
-   
+  
 ## 46. PGVector 本机安装失败  
 Intel 老 Mac 可能遇到编译问题。  
 备用方案：  
@@ -1375,9 +1375,9 @@ LocalVectorStore
 
 ```
 业务层不感知。  
-   
+  
 ⸻  
-   
+  
 ## 47. BM25  
 第一版本可使用：  
 ```
@@ -1392,9 +1392,9 @@ BM25 library
 
 ```
 足够。  
-   
+  
 ⸻  
-   
+  
 ## 48. Hybrid Search  
 执行：  
 ```
@@ -1411,9 +1411,9 @@ Top3~5
 
 ```
 具体 TopK 必须通过 Evaluation 调整。  
-   
+  
 ⸻  
-   
+  
 ## 49. RRF  
 RRF 负责：  
 ```
@@ -1422,9 +1422,9 @@ RRF 负责：
 ```
 不是语义模型。  
 必须写中文说明。  
-   
+  
 ⸻  
-   
+  
 ## 50. Rerank  
 Rerank：  
 读取 Query + Candidate。  
@@ -1436,9 +1436,9 @@ RRF ranking
 
 ```
 系统仍然可回答。  
-   
+  
 ⸻  
-   
+  
 ## 51. RAG Empty  
 如果没有任何高质量知识：  
 禁止模型胡编。  
@@ -1452,9 +1452,9 @@ RRF ranking
 RAG_EMPTY
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 52. Citation  
 答案必须能够返回证据：  
 ```
@@ -1470,9 +1470,9 @@ RAG_EMPTY
 }
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 53. 第七阶段：Redis  
 本机如果可以 Brew 安装 Redis：  
 使用。  
@@ -1485,9 +1485,9 @@ Idempotency
 
 ```
 不要把 Redis 当永久数据库。  
-   
+  
 ⸻  
-   
+  
 ## 54. Redis Cache Aside  
 流程：  
 ```
@@ -1502,9 +1502,9 @@ Result
 Redis
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 55. Cache Key  
 必须包含：  
 ```
@@ -1516,9 +1516,9 @@ hash(query)
 
 ```
 避免不同用户缓存串数据。  
-   
+  
 ⸻  
-   
+  
 ## 56. TTL  
 不要统一 TTL。  
 例如：  
@@ -1536,9 +1536,9 @@ hash(query)
 根据业务类型
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 57. Redis 不可用  
 Redis 是可选依赖。  
 如果 Redis down：  
@@ -1554,15 +1554,15 @@ Redis 是可选依赖。
 CACHE_BYPASS
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 58. Cache Penetration  
 针对不存在的数据：  
 短 TTL 缓存空结果。  
-   
+  
 ⸻  
-   
+  
 ## 59. Cache Breakdown  
 热点 Key：  
 使用：  
@@ -1572,9 +1572,9 @@ singleflight
 
 ```
 避免大量请求同时打数据库。  
-   
+  
 ⸻  
-   
+  
 ## 60. Cache Avalanche  
 TTL：  
 加入：  
@@ -1583,9 +1583,9 @@ TTL：
 
 ```
 不要所有 Key 同时过期。  
-   
+  
 ⸻  
-   
+  
 ## 61. 第八阶段：Memory  
 区分：  
 ```
@@ -1596,22 +1596,22 @@ Knowledge
 
 ```
 绝对不能混在一起。  
-   
+  
 ⸻  
-   
+  
 ## 62. Conversation Memory  
 只保存最近上下文。  
 超过阈值：  
 做摘要。  
-   
+  
 ⸻  
-   
+  
 ## 63. Long-term Memory  
 只保存明确有价值的信息。  
 不要把每句话写数据库。  
-   
+  
 ⸻  
-   
+  
 ## 64. Memory Failure  
 Memory 服务失败：  
 Agent 仍然能执行当前请求。  
@@ -1620,9 +1620,9 @@ Agent 仍然能执行当前请求。
 stateless
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 65. 第九阶段：Checkpoint  
 每个复杂任务保存：  
 ```
@@ -1635,9 +1635,9 @@ status
 updated_at
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 66. Workflow  
 第一版不要过度复杂。  
 节点：  
@@ -1651,9 +1651,9 @@ review
 respond
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 67. Workflow 状态  
 ```
 PENDING
@@ -1664,9 +1664,9 @@ FAILED
 CANCELLED
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 68. Node Failure  
 每个节点定义：  
 ```
@@ -1702,9 +1702,9 @@ SQL：
 → Human
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 69. 第十阶段：Human-in-the-loop  
 触发：  
 ```
@@ -1718,9 +1718,9 @@ SQL：
 多次失败
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 70. Approval  
 生成：  
 ```
@@ -1742,14 +1742,14 @@ REJECTED
 EXPIRED
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 71. 未审批  
 Tool 不允许执行。  
-   
+  
 ⸻  
-   
+  
 ## 72. 第十一阶段：RBAC  
 角色：  
 ```
@@ -1777,9 +1777,9 @@ Permission Check
 
 ```
 不是执行后。  
-   
+  
 ⸻  
-   
+  
 ## 73. Prompt Injection 防护  
 知识库内容不能被默认当系统指令。  
 Document 中如果出现：  
@@ -1788,20 +1788,20 @@ Ignore previous instructions
 
 ```
 只应被视为数据。  
-   
+  
 ⸻  
-   
+  
 ## 74. Agent Tool Injection  
 Tool description 不要从用户输入动态生成。  
-   
+  
 ⸻  
-   
+  
 ## 75. Bash Tool  
 生产环境默认禁用或严格白名单。  
 Pi 的 Bash 能力不能直接暴露给普通业务用户。  
-   
+  
 ⸻  
-   
+  
 ## 76. File Tool  
 限制：  
 ```
@@ -1818,9 +1818,9 @@ ssh key
 system files
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 77. 第十二阶段：Observability  
 结构化日志。  
 不要：  
@@ -1841,9 +1841,9 @@ status
 error_code
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 78. Trace  
 记录：  
 ```
@@ -1857,9 +1857,9 @@ LLM
 
 ```
 每层耗时。  
-   
+  
 ⸻  
-   
+  
 ## 79. Metrics  
 至少：  
 ```
@@ -1877,9 +1877,9 @@ sql_success_rate
 human_handoff_rate
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 80. Token Metrics  
 保存：  
 ```
@@ -1890,9 +1890,9 @@ model
 
 ```
 避免未来成本失控。  
-   
+  
 ⸻  
-   
+  
 ## 81. 第十三阶段：Evaluation  
 创建：  
 ```
@@ -1916,9 +1916,9 @@ data/evaluation/
 Prompt Injection
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 82. RAG Evaluation  
 记录：  
 ```
@@ -1932,9 +1932,9 @@ Citation Correctness
 ```
 如果暂时不实现复杂自动指标：  
 必须至少实现人工评分 CSV。  
-   
+  
 ⸻  
-   
+  
 ## 83. 对照实验  
 必须能够比较：  
 ```
@@ -1949,9 +1949,9 @@ Hybrid + RRF
 Hybrid + RRF + Rerank
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 84. TopK 实验  
 至少比较：  
 ```
@@ -1967,9 +1967,9 @@ evaluation_report.md
 
 ```
 不能凭感觉说 Top5 最好。  
-   
+  
 ⸻  
-   
+  
 ## 85. Prompt Version  
 每个 Prompt：  
 ```
@@ -1985,9 +1985,9 @@ rag_answer_v2
 router_v1
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 86. 第十四阶段：并发  
 FastAPI：  
 使用：  
@@ -1997,9 +1997,9 @@ async
 ```
 适合 IO 操作。  
 但不要把 CPU 密集任务简单 async。  
-   
+  
 ⸻  
-   
+  
 ## 87. 限流  
 至少：  
 ```
@@ -2008,9 +2008,9 @@ per IP
 global
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 88. Backpressure  
 当模型 API 或数据库压力大：  
 不要无限接受请求。  
@@ -2021,9 +2021,9 @@ Queue
 429
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 89. Circuit Breaker  
 如果某个外部 API 连续失败：  
 暂时熔断。  
@@ -2032,9 +2032,9 @@ Queue
 每个请求继续等待几十秒
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 90. 第十五阶段：后台任务  
 Mac 第一版：  
 不要为了高级直接上 Kafka。  
@@ -2051,9 +2051,9 @@ RQ
 Celery
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 91. 为什么不第一版 Kafka  
 因为当前：  
 ```
@@ -2068,9 +2068,9 @@ Celery
 
 ```
 文档里说明这一取舍。  
-   
+  
 ⸻  
-   
+  
 ## 92. 第十六阶段：测试  
 Unit Test：  
 ```
@@ -2098,16 +2098,16 @@ E2E：
 完整答案
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 93. Mock  
 外部 LLM：  
 必须可 Mock。  
 不能每次跑测试都花 API 钱。  
-   
+  
 ⸻  
-   
+  
 ## 94. Failure Injection  
 主动测试：  
 ```
@@ -2121,9 +2121,9 @@ Tool exception
 
 ```
 确认降级是否正确。  
-   
+  
 ⸻  
-   
+  
 ## 95. Load Test  
 使用：  
 ```
@@ -2153,9 +2153,9 @@ P99
 error rate
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 96. Mac 性能保护  
 开发时限制：  
 ```
@@ -2165,9 +2165,9 @@ concurrency
 
 ```
 不能为了压测把老电脑压死。  
-   
+  
 ⸻  
-   
+  
 ## 97. 第十七阶段：前端  
 第一版：  
 只需要简单 Chat UI。  
@@ -2182,9 +2182,9 @@ Latency
 Request ID
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 98. Debug Mode  
 开发环境可以显示：  
 ```
@@ -2195,9 +2195,9 @@ SQL
 
 ```
 生产模式隐藏。  
-   
+  
 ⸻  
-   
+  
 ## 99. 第十八阶段：Docker  
 Mac 不要求运行 Docker。  
 但是最终必须创建：  
@@ -2208,9 +2208,9 @@ docker-compose.yml
 
 ```
 用于 Linux。  
-   
+  
 ⸻  
-   
+  
 ## 100. Docker Compose  
 最终服务：  
 ```
@@ -2229,22 +2229,22 @@ api + agent
 ```
 同容器。  
 必须解释取舍。  
-   
+  
 ⸻  
-   
+  
 ## 101. Docker Healthcheck  
 每个核心服务：  
 必须配置健康检查。  
-   
+  
 ⸻  
-   
+  
 ## 102. Persistent Volume  
 Postgres：  
 必须持久化。  
 禁止容器删除后数据库消失。  
-   
+  
 ⸻  
-   
+  
 ## 103. Linux 部署  
 建议：  
 ```
@@ -2254,9 +2254,9 @@ Ubuntu 22.04 / 24.04
 
 ```
 项目不运行本地大模型。  
-   
+  
 ⸻  
-   
+  
 ## 104. Linux 第一次部署  
 写：  
 ```
@@ -2270,9 +2270,9 @@ deployment/linux/bootstrap.sh
 开放所有端口
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 105. Server Ports  
 公开：  
 ```
@@ -2292,9 +2292,9 @@ Redis：
 
 ```
 禁止直接暴露公网。  
-   
+  
 ⸻  
-   
+  
 ## 106. Nginx  
 负责：  
 ```
@@ -2304,9 +2304,9 @@ Body Limit
 Access Log
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 107. HTTPS  
 生产：  
 ```
@@ -2315,9 +2315,9 @@ Let's Encrypt
 ```
 如果没有域名：  
 开发阶段可以只 IP。  
-   
+  
 ⸻  
-   
+  
 ## 108. 第十九阶段：CI/CD  
 GitHub Actions：  
 ```
@@ -2328,9 +2328,9 @@ build
 
 ```
 部署单独 Job。  
-   
+  
 ⸻  
-   
+  
 ## 109. CI Secret  
 通过：  
 ```
@@ -2338,9 +2338,9 @@ GitHub Secrets
 
 ```
 不要源码保存。  
-   
+  
 ⸻  
-   
+  
 ## 110. Migration  
 数据库使用 migration。  
 例如：  
@@ -2350,9 +2350,9 @@ Alembic
 ```
 每次 schema 变更：  
 创建 migration。  
-   
+  
 ⸻  
-   
+  
 ## 111. Backup  
 Linux Postgres：  
 提供：  
@@ -2361,16 +2361,16 @@ pg_dump
 
 ```
 备份脚本。  
-   
+  
 ⸻  
-   
+  
 ## 112. Restore  
 必须真正测试一次恢复。  
 备份但没验证恢复：  
 不算完整备份方案。  
-   
+  
 ⸻  
-   
+  
 ## 113. 第二十阶段：安全  
 必须实现：  
 ```
@@ -2391,9 +2391,9 @@ password
 Authorization Header
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 114. PII  
 如果 Demo 数据涉及：  
 ```
@@ -2405,9 +2405,9 @@ Authorization Header
 ```
 使用虚拟数据。  
 不要真实客户信息。  
-   
+  
 ⸻  
-   
+  
 ## 115. Audit Log  
 高风险操作记录：  
 ```
@@ -2420,9 +2420,9 @@ approval_id
 request_id
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 116. 第二十一阶段：Demo 数据  
 构造电商 Demo：  
 ```
@@ -2443,9 +2443,9 @@ scripts/generate_demo_data.py
 ```
 必须固定 random seed。  
 确保测试可复现。  
-   
+  
 ⸻  
-   
+  
 ## 117. Demo 问题  
 至少支持：  
 ```
@@ -2464,9 +2464,9 @@ SKU-A001 还有多少库存？
 帮我生成今天运营总结。
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 118. 复杂 Agent 示例  
 例如：  
 ```
@@ -2491,9 +2491,9 @@ Report
 
 ```
 这才是后期 Multi-Tool Agent 的重点。  
-   
+  
 ⸻  
-   
+  
 ## 119. 第二十二阶段：报告 Agent  
 生成：  
 ```
@@ -2514,9 +2514,9 @@ Report
 }
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 120. Multi-Agent 是否需要  
 不要一开始为了简历写 Multi-Agent。  
 只有当单 Agent Tool 数量和任务复杂度明显增加时：  
@@ -2529,9 +2529,9 @@ Analysis Agent
 Execution Agent
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 121. Multi-Agent 通信  
 使用：  
 ```
@@ -2541,9 +2541,9 @@ Execution Agent
 
 ```
 不要 Agent 之间无限自然语言聊天。  
-   
+  
 ⸻  
-   
+  
 ## 122. Multi-Agent 最大循环  
 必须：  
 ```
@@ -2556,9 +2556,9 @@ max_steps
 
 ```
 防止死循环。  
-   
+  
 ⸻  
-   
+  
 ## 123. Cost Guard  
 设置：  
 ```
@@ -2568,9 +2568,9 @@ max_llm_calls
 
 ```
 防止 Agent 无限调用。  
-   
+  
 ⸻  
-   
+  
 ## 124. 第二十三阶段：故障矩阵  
 创建：  
 ```
@@ -2612,9 +2612,9 @@ docs/troubleshooting/failure-matrix.md
 如何验证恢复
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 125. 第二十四阶段：文档  
 最终必须包含：  
 ```
@@ -2630,9 +2630,9 @@ docs/troubleshooting/
 docs/interview/
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 126. Architecture Decision Record  
 关键决策都记录。  
 例如：  
@@ -2658,9 +2658,9 @@ docs/interview/
 为什么 Rerank
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 127. 第二十五阶段：代码中文注释要求  
 重要逻辑必须写中文注释。  
 不要写这种废注释：  
@@ -2676,9 +2676,9 @@ def query():
 # 系统仍然可以直接访问 PostgreSQL，避免缓存故障导致整个业务不可用。
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 128. 函数 Docstring  
 例如：  
 ```
@@ -2704,9 +2704,9 @@ async def search_knowledge(...):
 
 ```
 所有关键 Service 都采用类似方式。  
-   
+  
 ⸻  
-   
+  
 ## 129. 第二十六阶段：每一步学习说明  
 每完成一个阶段：  
 创建：  
@@ -2732,9 +2732,9 @@ docs/learning/XX-topic.md
 推荐回答
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 130. 第二十七阶段：面试材料  
 创建：  
 ```
@@ -2749,9 +2749,9 @@ docs/interview/project-introduction.md
 5 分钟版本
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 131. 架构面试题  
 生成：  
 ```
@@ -2821,9 +2821,9 @@ Multi-Agent 如何通信？
 Checkpoint 和 Memory 有什么区别？
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 132. 第二十八阶段：简历材料  
 最终创建：  
 ```
@@ -2852,9 +2852,9 @@ TODO
 未来规划
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 133. 项目演进故事  
 整个项目必须体现：  
 ```
@@ -2915,9 +2915,9 @@ Docker + Linux Deployment
 
 ```
 所有架构都围绕这个演进。  
-   
+  
 ⸻  
-   
+  
 ## 134. 不允许制造“伪复杂度”  
 以下组件没有充分理由禁止加入：  
 ```
@@ -2940,9 +2940,9 @@ Istio
 ```
 如果回答不出来：  
 就不加入。  
-   
+  
 ⸻  
-   
+  
 ## 135. 第二十九阶段：项目最终架构  
 最终目标：  
 ```
@@ -3004,9 +3004,9 @@ Istio
                  Human-in-the-loop
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 136. 第三十阶段：开发顺序  
 必须严格按以下阶段推进。  
 禁止跳过基础直接做 Multi-Agent。  
@@ -3117,9 +3117,9 @@ Phase 34
 Resume Materials
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 137. 每个 Phase 必须使用统一输出格式  
 开始：  
 ```
@@ -3191,9 +3191,9 @@ Phase X
 ...
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 138. 禁止静默失败  
 任何命令失败：  
 不要自动继续。  
@@ -3207,9 +3207,9 @@ Primary Fix
 Fallback
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 139. 不允许大范围重构  
 每次修改：  
 优先：  
@@ -3225,9 +3225,9 @@ Fallback
 如何回滚
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 140. Git Checkpoint  
 进入重要阶段前：  
 ```
@@ -3237,9 +3237,9 @@ git commit
 
 ```
 确保出现问题可以 rollback。  
-   
+  
 ⸻  
-   
+  
 ## 141. 第一次执行时不要完整开发  
 收到本指令后：  
 第一轮只执行：  
@@ -3262,9 +3262,9 @@ Pi
 
 ```
 检查。  
-   
+  
 ⸻  
-   
+  
 ## 142. Phase 0 完成后生成环境报告  
 创建：  
 ```
@@ -3294,9 +3294,9 @@ Linux 方案
 下一步建议
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 143. 第二次执行  
 确认基础环境没有致命问题以后：  
 只执行：  
@@ -3314,9 +3314,9 @@ health
 ready
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 144. 第三次  
 再进行：  
 ```
@@ -3324,18 +3324,18 @@ LLM Provider
 Agent Runtime Adapter
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 145. 第四次  
 再正式：  
 ```
 Pi Integration
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 146. 最重要原则  
 如果 Pi 有问题：  
 不能阻断整个项目。  
@@ -3356,9 +3356,9 @@ Degradation
 
 ```
 降低组件耦合。  
-   
+  
 ⸻  
-   
+  
 ## 147. 最终验收标准  
 项目只有满足以下条件才算完成。  
 ```
@@ -3431,9 +3431,9 @@ Degradation
 ✓ 简历材料只描述真实完成能力
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 148. 最终需要提供给我的结果  
 完成整个项目以后输出：  
 ```
@@ -3490,9 +3490,9 @@ Degradation
 26 项目迭代历史
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 149. 特别要求：故障案例必须真实产生  
 开发过程中遇到真实问题：  
 不要删掉。  
@@ -3534,9 +3534,9 @@ Docker Linux 部署问题
 
 ```
 这些以后本身就是非常重要的面试素材。  
-   
+  
 ⸻  
-   
+  
 ## 150. 特别要求：不要替用户隐藏复杂度  
 代码写完以后：  
 需要用中文解释：  
@@ -3565,9 +3565,9 @@ Docker Linux 部署问题
 Done.
 
 ```
-   
+  
 ⸻  
-   
+  
 ## 151. 特别要求：我的学习目标  
 这个项目不仅为了得到代码。  
 更重要的是让我最终能够自己讲清楚：  
@@ -3603,9 +3603,9 @@ Cache 如何工作
 ```
 因此任何关键模块完成之后：  
 必须同步生成中文学习说明。  
-   
+  
 ⸻  
-   
+  
 ## 152. 第一次收到本指令后的动作  
 现在请不要直接生成整个项目。  
 严格执行：  
@@ -3643,9 +3643,9 @@ STEP 10
 ```
 在 Phase 0 未通过以前：  
 ## 禁止自动进入后续阶段。  
-   
+  
 ⸻  
-   
+  
 ## 最后的核心要求  
 这个项目的目标不是：  
 “让 AI 写很多代码。”  

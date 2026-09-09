@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 启动仅本机的 QA Core Pilot Web/API；不导入数据、不启动 Worker、不调用外部模型。
+# 启动仅本机的 QA Core Pilot Web/API；不导入数据、不启动 Worker。
 
 set -euo pipefail
 
@@ -23,8 +23,12 @@ from app.settings import load_dotenv
 load_dotenv()
 if os.getenv("QA_CORE_ENV", "").strip().lower() != "pilot":
     raise SystemExit("PILOT_ENVIRONMENT_REQUIRED")
-if os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "").strip().lower() != "false":
-    raise SystemExit("PILOT_EXTERNAL_AI_MUST_BE_DISABLED")
+if os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "false").strip().lower() == "true":
+    from app.settings import get_mixed_model_settings
+
+    settings = get_mixed_model_settings()
+    if settings["MODEL_RUNTIME_MODE"] != "EXTERNAL_MODEL_APPROVED":
+        raise SystemExit("PILOT_EXTERNAL_AI_CONFIGURATION_INVALID")
 root = Path(os.getenv("QA_CORE_PRIVATE_ROOT", "")).expanduser().resolve()
 if not root.is_dir() or root.stat().st_mode & 0o077:
     raise SystemExit("PILOT_PRIVATE_ROOT_PERMISSION_INVALID")
@@ -57,7 +61,6 @@ fi
 cd "$PROJECT_ROOT"
 nohup env \
   QA_CORE_ENV=pilot \
-  QA_CORE_EXTERNAL_AI_ENABLED=false \
   QA_CORE_TESTING=false \
   RAG_PROVIDER=local \
   QA_CORE_LOGGING_ENABLED=true \
@@ -68,7 +71,7 @@ server_pid=$!
 print -r -- "$server_pid" >"$PID_FILE"
 chmod 600 "$PID_FILE" "$LOG_FILE"
 
-for _ in {1..12}; do
+for _ in {1..30}; do
   if kill -0 "$server_pid" 2>/dev/null && \
     curl --fail --silent --show-error --connect-timeout 2 --max-time 2 \
     "http://127.0.0.1:$PORT/api/v1/health/live" >/dev/null; then
