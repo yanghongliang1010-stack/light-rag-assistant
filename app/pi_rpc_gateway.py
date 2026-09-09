@@ -24,7 +24,18 @@ _DEEPSEEK_MODEL_ID = "deepseek-v4-flash"
 _ALLOWED_OUTBOUND_DOMAINS = frozenset({"public_synthetic", "uci"})
 _MAX_BUSINESS_QUESTION_CHARS = 1000
 _MODEL_PROBE_ALLOWED_TOOLS = frozenset(
-    {"query_metric", "search_authorized_knowledge", "get_product", "get_order_snapshot"}
+    {
+        "query_metric",
+        "search_authorized_knowledge",
+        "get_product",
+        "get_order_snapshot",
+        # 阶段 14：域指标与受控单据快照工具
+        "query_finance_metric",
+        "query_crm_metric",
+        "get_expense_snapshot",
+        "get_lead_snapshot",
+        "get_refund_snapshot",
+    }
 )
 
 

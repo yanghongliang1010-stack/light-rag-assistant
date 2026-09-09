@@ -43,11 +43,21 @@ class ToolRegistryTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_registry_exposes_exactly_four_read_only_contracts(self) -> None:
+    def test_registry_exposes_exactly_nine_read_only_contracts(self) -> None:
         contracts = self.registry.list_contracts()
         self.assertEqual(
             [item["name"] for item in contracts],
-            ["get_order_snapshot", "get_product", "query_metric", "search_authorized_knowledge"],
+            [
+                "get_expense_snapshot",
+                "get_lead_snapshot",
+                "get_order_snapshot",
+                "get_product",
+                "get_refund_snapshot",
+                "query_crm_metric",
+                "query_finance_metric",
+                "query_metric",
+                "search_authorized_knowledge",
+            ],
         )
         self.assertTrue(all(item["read_only"] for item in contracts))
         self.assertTrue(

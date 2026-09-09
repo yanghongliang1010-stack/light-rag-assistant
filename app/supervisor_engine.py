@@ -13,7 +13,14 @@ from datetime import UTC, datetime
 from time import perf_counter
 
 from app.ai_metrics import ai_runtime_metrics
-from app.memory import ORDER_PATTERN, PRODUCT_PATTERN, ConversationMemory
+from app.memory import (
+    EXPENSE_PATTERN,
+    LEAD_PATTERN,
+    ORDER_PATTERN,
+    PRODUCT_PATTERN,
+    REFUND_PATTERN,
+    ConversationMemory,
+)
 from app.multi_agent_control_plane import (
     ALLOWED_READ_ONLY_TOOLS,
     AgentDefinition,
@@ -40,11 +47,16 @@ MAX_TOTAL_MS = 15_000
 ALLOWED_DELEGATION_ROLES = frozenset({AgentRole.EVIDENCE_SPECIALIST, AgentRole.GUARD})
 
 # 路由域 → 注册表工具：只读、固定，不允许任意 Agent 选择。
+# 阶段 14：域单据快照查询纳入委派；域指标/趋势刻意不映射（指标由各自的
+# registered 固定图执行，未注册时回退 QA Core，避免零售指标工具被误用）。
 _DOMAIN_TOOLS: dict[Intent, str] = {
     Intent.PRODUCT_QUERY: "get_product",
     Intent.ORDER_QUERY: "get_order_snapshot",
     Intent.STRUCTURED_METRIC: "query_metric",
     Intent.RAG_DOCUMENT: "search_authorized_knowledge",
+    Intent.EXPENSE_QUERY: "get_expense_snapshot",
+    Intent.LEAD_QUERY: "get_lead_snapshot",
+    Intent.REFUND_QUERY: "get_refund_snapshot",
 }
 
 
@@ -188,6 +200,22 @@ class SupervisorExecutionEngine:
             if match is None:
                 return None
             return {"order_id": match.group(0).upper()}
+        # 阶段 14：域单据编号 → 快照工具参数（EXP/LEAD/RFD 模式与路由层同源）
+        if intent is Intent.EXPENSE_QUERY:
+            match = EXPENSE_PATTERN.search(normalized)
+            if match is None:
+                return None
+            return {"expense_id": match.group(0).upper()}
+        if intent is Intent.LEAD_QUERY:
+            match = LEAD_PATTERN.search(normalized)
+            if match is None:
+                return None
+            return {"lead_id": match.group(0).upper()}
+        if intent is Intent.REFUND_QUERY:
+            match = REFUND_PATTERN.search(normalized)
+            if match is None:
+                return None
+            return {"refund_id": match.group(0).upper()}
         return None
 
 
@@ -207,4 +235,7 @@ def _safe_tool_summary(result, tool_name: str) -> str | None:
         )
     if tool_name == "get_order_snapshot" and isinstance(data, dict):
         return "订单处理快照已返回受控字段；详情以来源展示为准。"
+    if tool_name in {"get_expense_snapshot", "get_lead_snapshot", "get_refund_snapshot"}:
+        kind_label = str(data.get("kind_label") or "单据")
+        return f"{kind_label}快照已返回受控字段；详情以来源系统展示为准。"
     return "已返回受控结果；字段范围以工具合同为准。"

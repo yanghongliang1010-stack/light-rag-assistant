@@ -16,6 +16,12 @@ ALLOWED_READ_ONLY_TOOLS = frozenset(
         "search_authorized_knowledge",
         "get_product",
         "get_order_snapshot",
+        # 阶段 14：财务 / CRM 指标与域单据快照只读工具
+        "query_finance_metric",
+        "query_crm_metric",
+        "get_expense_snapshot",
+        "get_lead_snapshot",
+        "get_refund_snapshot",
     }
 )
 # 阶段 14：业务域目录。定义与运行记录都归属一个域；域决定证据 Agent 与数据来源。

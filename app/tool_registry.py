@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.authorized_rag import AuthorizedRagError, AuthorizedRagResult
 from app.commerce import CommerceStore
 from app.observability import log_event
+
+if TYPE_CHECKING:
+    from app.domain_snapshots import DomainSnapshotService
 from app.structured_metrics import (
     ControlledMetricQueryService,
     MetricName,
@@ -30,7 +33,8 @@ class ToolInput(BaseModel):
 
 class MetricToolInput(ToolInput):
     metric: MetricName
-    business_dates: tuple[date, ...] = Field(min_length=1, max_length=2)
+    # 阶段 14：指标日期范围放宽到 31 天，支持近 N 天趋势工具调用。
+    business_dates: tuple[date, ...] = Field(min_length=1, max_length=31)
 
 
 class AuthorizedKnowledgeToolInput(ToolInput):
@@ -43,6 +47,19 @@ class ProductToolInput(ToolInput):
 
 class OrderSnapshotToolInput(ToolInput):
     order_id: str = Field(pattern=_ID_PATTERN)
+
+
+# 阶段 14：多业务域受控单据快照输入（编号模式与记忆层一致）。
+class ExpenseSnapshotToolInput(ToolInput):
+    expense_id: str = Field(pattern=_ID_PATTERN)
+
+
+class LeadSnapshotToolInput(ToolInput):
+    lead_id: str = Field(pattern=_ID_PATTERN)
+
+
+class RefundSnapshotToolInput(ToolInput):
+    refund_id: str = Field(pattern=_ID_PATTERN)
 
 
 @dataclass(frozen=True)
@@ -147,17 +164,37 @@ def create_read_only_tool_registry(
     commerce: CommerceStore,
     structured_metrics: ControlledMetricQueryService | None,
     authorized_rag: Any | None,
+    finance_metrics: ControlledMetricQueryService | None = None,
+    crm_metrics: ControlledMetricQueryService | None = None,
+    snapshot_services: Mapping[str, "DomainSnapshotService"] | None = None,
 ) -> ToolRegistry:
-    """注册当前四项受控只读能力；依赖缺失时返回稳定工具错误。"""
+    """注册受控只读能力（零售四项 + 阶段 14 多域五项）；依赖缺失返回稳定工具错误。"""
     registry = ToolRegistry()
     registry.register(
         ToolDefinition(
             name="query_metric",
-            description="按白名单指标和一至两个明确业务日期查询已发布版本的聚合结果。",
+            description="按白名单指标和明确的业务日期范围（最多 31 天）查询已发布版本的聚合结果。",
             input_model=MetricToolInput,
             handler=_metric_handler(structured_metrics),
         )
     )
+    registry.register(
+        ToolDefinition(
+            name="query_finance_metric",
+            description="按财务白名单指标（报销金额）查询已发布财务版本的聚合结果。",
+            input_model=MetricToolInput,
+            handler=_metric_handler(finance_metrics, tool_name="query_finance_metric"),
+        )
+    )
+    registry.register(
+        ToolDefinition(
+            name="query_crm_metric",
+            description="按 CRM 白名单指标（线索数/商机金额）查询已发布 CRM 版本的聚合结果。",
+            input_model=MetricToolInput,
+            handler=_metric_handler(crm_metrics, tool_name="query_crm_metric"),
+        )
+    )
+    snapshot_services = snapshot_services or {}
     registry.register(
         ToolDefinition(
             name="search_authorized_knowledge",
@@ -182,15 +219,56 @@ def create_read_only_tool_registry(
             handler=_order_handler(commerce),
         )
     )
+    registry.register(
+        ToolDefinition(
+            name="get_expense_snapshot",
+            description="按报销单编号读取已发布财务版本中的受控报销单快照。",
+            input_model=ExpenseSnapshotToolInput,
+            handler=_snapshot_handler(
+                snapshot_services.get("expense"),
+                tool_name="get_expense_snapshot",
+                id_attribute="expense_id",
+                not_found_code="EXPENSE_NOT_FOUND",
+            ),
+        )
+    )
+    registry.register(
+        ToolDefinition(
+            name="get_lead_snapshot",
+            description="按商机编号读取已发布 CRM 版本中的受控商机快照。",
+            input_model=LeadSnapshotToolInput,
+            handler=_snapshot_handler(
+                snapshot_services.get("lead"),
+                tool_name="get_lead_snapshot",
+                id_attribute="lead_id",
+                not_found_code="LEAD_NOT_FOUND",
+            ),
+        )
+    )
+    registry.register(
+        ToolDefinition(
+            name="get_refund_snapshot",
+            description="按退款单编号读取已发布客服版本中的受控退款单快照。",
+            input_model=RefundSnapshotToolInput,
+            handler=_snapshot_handler(
+                snapshot_services.get("refund"),
+                tool_name="get_refund_snapshot",
+                id_attribute="refund_id",
+                not_found_code="REFUND_NOT_FOUND",
+            ),
+        )
+    )
     return registry
 
 
 def _metric_handler(
     service: ControlledMetricQueryService | None,
+    *,
+    tool_name: str = "query_metric",
 ) -> ToolHandler:
     def handler(input_value: ToolInput) -> ToolResult:
         if service is None:
-            return ToolResult(False, "query_metric", error_code="TOOL_NOT_AVAILABLE")
+            return ToolResult(False, tool_name, error_code="TOOL_NOT_AVAILABLE")
         assert isinstance(input_value, MetricToolInput)
         try:
             result = service.execute(
@@ -201,17 +279,52 @@ def _metric_handler(
                 )
             )
         except StructuredMetricError:
-            return ToolResult(False, "query_metric", error_code="METRIC_QUERY_UNAVAILABLE")
+            return ToolResult(False, tool_name, error_code="METRIC_QUERY_UNAVAILABLE")
         evidence = result.evidence
         return ToolResult(
             True,
-            "query_metric",
+            tool_name,
             data={
                 "answer": render_metric_query_result(result),
                 "metric": evidence.metric,
                 "business_dates": [value.isoformat() for value in evidence.business_dates],
                 "data_version_key": evidence.data_version_key,
                 "source_system": evidence.source_system,
+            },
+        )
+
+    return handler
+
+
+def _snapshot_handler(
+    service: "DomainSnapshotService | None",
+    *,
+    tool_name: str,
+    id_attribute: str,
+    not_found_code: str,
+) -> ToolHandler:
+    """域单据快照工具：服务缺失/编号未命中/受控错误都返回稳定错误码。"""
+
+    def handler(input_value: ToolInput) -> ToolResult:
+        if service is None:
+            return ToolResult(False, tool_name, error_code="TOOL_NOT_AVAILABLE")
+        source_id = str(getattr(input_value, id_attribute))
+        try:
+            result = service.lookup(source_id)
+        except StructuredMetricError:
+            return ToolResult(False, tool_name, error_code="SNAPSHOT_QUERY_UNAVAILABLE")
+        if result is None:
+            return ToolResult(False, tool_name, error_code=not_found_code)
+        return ToolResult(
+            True,
+            tool_name,
+            data={
+                "kind_label": result.kind_label,
+                "fields": [
+                    {"label": label, "value": value} for label, value in result.labeled_values
+                ],
+                "data_version_key": result.data_version_key,
+                "source_system": result.source_system,
             },
         )
 

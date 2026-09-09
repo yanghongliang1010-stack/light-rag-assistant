@@ -16,12 +16,17 @@ class PiExtensionContractTests(unittest.TestCase):
         content = self.extension.read_text(encoding="utf-8")
         for tool_name in (
             "query_metric",
+            "query_finance_metric",
+            "query_crm_metric",
             "search_authorized_knowledge",
             "get_product",
             "get_order_snapshot",
+            "get_expense_snapshot",
+            "get_lead_snapshot",
+            "get_refund_snapshot",
         ):
             self.assertIn(f'"{tool_name}"', content)
-        self.assertEqual(content.count("pi.registerTool("), 4)
+        self.assertEqual(content.count("pi.registerTool("), 9)
         self.assertIn('pi.registerCommand("qa-core-tools"', content)
         self.assertIn('pi.registerCommand("qa-core-tool-probe"', content)
 

@@ -23,6 +23,7 @@ from app.supervisor_engine import (
     SupervisorNotDelegable,
 )
 from app.tool_registry import (
+    ExpenseSnapshotToolInput,
     ProductToolInput,
     ToolDefinition,
     ToolRegistry,
@@ -191,6 +192,69 @@ class SupervisorExecutionEngineTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(SupervisorNotDelegable, "TOOL_RESULT_UNSUCCESSFUL"):
             engine.run(session_id="s1", question="P1001 多少钱？")
+
+    # ---- 阶段 14：域单据快照委派与域指标非委派边界 ----
+
+    def test_unregistered_expense_domain_delegates_to_registered_agent(self) -> None:
+        plane, engine = self._snapshot_supervisor("get_expense_snapshot")
+        outcome = engine.run(session_id="s1", question="报销单 EXP-10001 的进度")
+
+        self.assertEqual(outcome.result.answer_mode, "supervised_tool")
+        self.assertIn("expense-evidence", outcome.result.answer)
+        self.assertIn("报销单快照", outcome.result.answer)
+        self.assertEqual(outcome.trace.steps[0].agent_key, "expense-evidence")
+
+    def test_domain_snapshot_without_matching_number_is_not_delegable(self) -> None:
+        # 无单据编号的问题不会命中域查询意图（回退知识问答域），委派不可达。
+        _, engine = self._snapshot_supervisor("get_refund_snapshot")
+        with self.assertRaisesRegex(SupervisorNotDelegable, "UNMAPPED_DOMAIN"):
+            engine.run(session_id="s1", question="退款单 的进度")
+
+    def test_finance_metric_without_registered_workflow_is_not_delegable(self) -> None:
+        with self.assertRaisesRegex(SupervisorNotDelegable, "UNMAPPED_DOMAIN"):
+            self._supervisor().run(session_id="s1", question="2026-01-15 的报销金额")
+
+    def _snapshot_supervisor(
+        self, tool_name: str
+    ) -> tuple[LocalMultiAgentControlPlane, SupervisorExecutionEngine]:
+        agent = AgentDefinition(
+            "expense-evidence",
+            "报销单证据 Agent",
+            "按编号读取受控报销单快照字段。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            tool_names=(tool_name,),
+            model_policy=ModelPolicy.DETERMINISTIC_ONLY,
+        )
+        plane = LocalMultiAgentControlPlane(
+            agents=build_default_control_plane().list_agents() + (agent,),
+            workflows=build_default_control_plane().list_workflows(),
+        )
+        fixed_engine = FixedGraphExecutionEngine(
+            control_plane=plane,
+            structured_metrics=_MetricsStub(),
+            authorized_rag=None,
+            memory=self.memory,
+        )
+        registry = ToolRegistry()
+        registry.register(
+            ToolDefinition(
+                name=tool_name,
+                description="按单据编号读取受控快照。",
+                input_model=ExpenseSnapshotToolInput,
+                handler=lambda input_value: ToolResult(
+                    True, tool_name, data={"kind_label": "报销单"}
+                ),
+            )
+        )
+        supervisor = SupervisorExecutionEngine(
+            control_plane=plane,
+            fixed_engine=fixed_engine,
+            tool_registry=registry,
+            memory=self.memory,
+        )
+        return plane, supervisor
 
 
 if __name__ == "__main__":
