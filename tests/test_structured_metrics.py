@@ -10,7 +10,7 @@ from uuid import uuid4
 from sqlalchemy import create_engine
 
 from app.auth_bootstrap import metadata
-from app.import_models import data_version, order_detail_fact, product
+from app.import_models import data_version, import_batch, order_detail_fact, product
 from app.structured_metrics import (
     ControlledMetricQueryService,
     MetricName,
@@ -62,7 +62,7 @@ class ControlledMetricQueryServiceTests(unittest.TestCase):
         result = self.service.execute_question("比较 2026-01-14 与 2026-01-15 的销售额")
         answer = render_metric_query_result(result)
 
-        self.assertIn("差值为 -55.00 元", answer)
+        self.assertIn("差值为 -55.00，变化率", answer)
         self.assertIn("变化率为 -28.95%", answer)
         self.assertIn("SUM(recorded_sales_amount) WHERE is_formal_sales_status=true", answer)
         self.assertIn("业务日期：2026-01-14、2026-01-15", answer)
@@ -89,8 +89,32 @@ class ControlledMetricQueryServiceTests(unittest.TestCase):
         result = self.service.execute_question("比较 2026-01-16 与 2026-01-15 的销售额")
         answer = render_metric_query_result(result)
 
-        self.assertIn("差值为 135.00 元", answer)
+        self.assertIn("差值为 135.00，变化率", answer)
         self.assertIn("变化率为 不可计算（对比日为 0）", answer)
+
+    def test_published_source_currency_declaration_flows_into_evidence_and_render(self) -> None:
+        with self.engine.begin() as connection:
+            connection.execute(
+                import_batch.update()
+                .where(import_batch.c.batch_id == self.published_batch_id)
+                .values(currency="GBP")
+            )
+        result = self.service.execute_question("比较 2026-01-14 与 2026-01-15 的销售额")
+        answer = render_metric_query_result(result)
+
+        self.assertEqual(result.currency, "GBP")
+        self.assertEqual(result.evidence.currency, "GBP")
+        self.assertIn("190.00 GBP", answer)
+        self.assertIn("差值为 -55.00 GBP，变化率", answer)
+
+    def test_undocumented_source_has_no_currency_and_no_hardcoded_unit(self) -> None:
+        result = self.service.execute_question("比较 2026-01-14 与 2026-01-15 的销售额")
+        answer = render_metric_query_result(result)
+
+        self.assertIsNone(result.currency)
+        self.assertIsNone(result.evidence.currency)
+        self.assertNotIn("元", answer)
+        self.assertIn("差值为 -55.00，变化率", answer)
 
     def test_date_outside_the_published_coverage_is_rejected_not_treated_as_zero(self) -> None:
         with self.assertRaisesRegex(StructuredMetricError, "MISSING_PUBLISHED_DATA_FOR_DATE"):
@@ -131,6 +155,7 @@ class ControlledMetricQueryServiceTests(unittest.TestCase):
         now = datetime(2026, 8, 24, tzinfo=UTC)
         published_batch_id = str(uuid4())
         candidate_batch_id = str(uuid4())
+        self.published_batch_id = published_batch_id
         product_key = str(uuid4())
         with self.engine.begin() as connection:
             connection.execute(
@@ -141,6 +166,49 @@ class ControlledMetricQueryServiceTests(unittest.TestCase):
                     created_at=now,
                     retired_at=None,
                 )
+            )
+            connection.execute(
+                import_batch.insert(),
+                [
+                    {
+                        "batch_id": published_batch_id,
+                        "submitted_by_user_id": "00000000-0000-4000-8000-000000000099",
+                        "batch_type": "HISTORICAL_FULL",
+                        "source_system": self.source_system,
+                        "source_export_id": "synthetic-export-v1",
+                        "schema_version": "qa-core-public-example-v1",
+                        "idempotency_key": "synthetic-key-v1",
+                        "received_at": now,
+                        "time_basis": "business_date",
+                        "currency": None,
+                        "session_mode": "NO_SESSION",
+                        "business_date_start": date(2026, 1, 14),
+                        "business_date_end": date(2026, 1, 16),
+                        "complete_snapshot": True,
+                        "authorization_scope_ref": "public-synthetic-v1",
+                        "created_at": now,
+                        "updated_at": now,
+                    },
+                    {
+                        "batch_id": candidate_batch_id,
+                        "submitted_by_user_id": "00000000-0000-4000-8000-000000000099",
+                        "batch_type": "HISTORICAL_FULL",
+                        "source_system": self.source_system,
+                        "source_export_id": "synthetic-export-v1",
+                        "schema_version": "qa-core-public-example-v1",
+                        "idempotency_key": "synthetic-key-v2",
+                        "received_at": now,
+                        "time_basis": "business_date",
+                        "currency": None,
+                        "session_mode": "NO_SESSION",
+                        "business_date_start": date(2026, 1, 14),
+                        "business_date_end": date(2026, 1, 16),
+                        "complete_snapshot": True,
+                        "authorization_scope_ref": "public-synthetic-v1",
+                        "created_at": now,
+                        "updated_at": now,
+                    },
+                ],
             )
             connection.execute(
                 data_version.insert(),

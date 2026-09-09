@@ -16,7 +16,7 @@ from enum import Enum
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
-from app.import_models import order_detail_fact
+from app.import_models import data_version, import_batch, order_detail_fact
 from app.query_versions import resolve_current_published_data_version
 from app.runtime_reliability import create_runtime_engine
 
@@ -59,6 +59,7 @@ class MetricQueryResult:
     data_version_id: str
     data_version_key: str
     values_by_date: tuple[tuple[date, Decimal | None], ...]
+    currency: str | None = None
 
     @property
     def evidence(self) -> "MetricEvidence":
@@ -70,6 +71,7 @@ class MetricQueryResult:
             data_version_key=self.data_version_key,
             source_system=self.plan.source_system,
             status_filter="is_formal_sales_status=true",
+            currency=self.currency,
         )
 
 
@@ -84,6 +86,7 @@ class MetricEvidence:
     data_version_key: str
     source_system: str
     status_filter: str
+    currency: str | None = None
 
 
 DATE_PATTERN = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
@@ -212,7 +215,26 @@ class ControlledMetricQueryService:
             data_version_id=str(current["data_version_id"]),
             data_version_key=str(current["version_key"]),
             values_by_date=values_by_date,
+            currency=_published_source_currency(self.engine, str(current["data_version_id"])),
         )
+
+
+def _published_source_currency(engine: Engine, data_version_id: str) -> str | None:
+    """只读当前版本来源批次的币种声明；未声明时返回 None，不猜测。"""
+    with engine.connect() as connection:
+        currency = connection.execute(
+            select(import_batch.c.currency)
+            .select_from(
+                data_version.join(
+                    import_batch, data_version.c.origin_batch_id == import_batch.c.batch_id
+                )
+            )
+            .where(data_version.c.data_version_id == data_version_id)
+        ).scalar_one_or_none()
+    if not isinstance(currency, str):
+        return None
+    normalized = currency.strip()
+    return normalized or None
 
 
 def _metric_value_from_row(row: object, metric: MetricName) -> Decimal | None:
@@ -231,11 +253,12 @@ def render_metric_query_result(result: MetricQueryResult) -> str:
     """用固定模板输出数值、对比、公式、日期和版本，不调用模型。"""
     metric = result.plan.metric
     values = result.values_by_date
+    currency = result.currency
     entries = "；".join(
-        f"{business_date.isoformat()} {_format_metric_value(metric, value)}"
+        f"{business_date.isoformat()} {_format_metric_value(metric, value, currency)}"
         for business_date, value in values
     )
-    comparison = _render_comparison(metric, values)
+    comparison = _render_comparison(metric, values, currency)
     date_scope = "、".join(
         business_date.isoformat() for business_date in result.plan.business_dates
     )
@@ -250,7 +273,11 @@ def render_metric_query_result(result: MetricQueryResult) -> str:
     return "".join(part for part in parts if part)
 
 
-def _render_comparison(metric: MetricName, values: tuple[tuple[date, Decimal | None], ...]) -> str:
+def _render_comparison(
+    metric: MetricName,
+    values: tuple[tuple[date, Decimal | None], ...],
+    currency: str | None = None,
+) -> str:
     if len(values) != 2:
         return ""
     baseline_date, baseline = values[0]
@@ -270,18 +297,22 @@ def _render_comparison(metric: MetricName, values: tuple[tuple[date, Decimal | N
     change_text = "不可计算（对比日为 0）" if change_rate is None else _format_percent(change_rate)
     return (
         f"对比：以 {baseline_date.isoformat()} 为基准，{current_date.isoformat()} 的差值为"
-        f" {_format_metric_value(metric, difference)}，变化率为 {change_text}。"
+        f" {_format_metric_value(metric, difference, currency)}，变化率为 {change_text}。"
     )
 
 
-def _format_metric_value(metric: MetricName, value: Decimal | None) -> str:
+def _format_metric_value(
+    metric: MetricName, value: Decimal | None, currency: str | None = None
+) -> str:
     if value is None:
         return "不可计算（销售额为 0）"
     if metric == MetricName.RECORDED_PROFIT_RATE:
         return _format_percent(value)
     if metric == MetricName.SALES_QUANTITY:
         return f"{_round(value)} 件"
-    return f"{_round(value)} 元"
+    if not currency:
+        return _round(value)
+    return f"{_round(value)} {currency}"
 
 
 def _format_percent(value: Decimal) -> str:

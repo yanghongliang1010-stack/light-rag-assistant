@@ -704,6 +704,7 @@ def chat(request: ChatRequest) -> ChatResponse:
                 data_version_key=result.metric_evidence.data_version_key,
                 source_system=result.metric_evidence.source_system,
                 status_filter=result.metric_evidence.status_filter,
+                currency=result.metric_evidence.currency,
             )
             if result.metric_evidence is not None
             else None

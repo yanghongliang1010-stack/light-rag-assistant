@@ -34,6 +34,7 @@ class MetricEvidenceResponse(BaseModel):
     data_version_key: str
     source_system: str
     status_filter: str
+    currency: str | None = None
 
 
 class RagEvidenceResponse(BaseModel):
