@@ -255,6 +255,81 @@ order_detail_fact = Table(
     ),
 )
 
+# 阶段 14：多业务域事实表（财务报销单 / 销售线索商机 / 客服退款单）。
+# 与 order_detail_fact 同约定：data_version_id 归属版本、source_*_id 来源自然键、
+# 金额 Numeric(18,4)、业务日期列、唯一键 (data_version_id, source_*_id)。
+expense_detail_fact = Table(
+    "expense_detail_fact",
+    metadata,
+    Column("expense_detail_fact_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "data_version_id",
+        Uuid(as_uuid=False),
+        ForeignKey("data_version.data_version_id"),
+        nullable=False,
+    ),
+    Column("source_expense_id", String(128), nullable=False),
+    Column("expense_category", String(64), nullable=False),
+    Column("department_name", String(128), nullable=False),
+    Column("expense_status", String(64), nullable=False),
+    Column("is_formal_expense_status", Boolean(), nullable=False),
+    Column("applied_at_local", DateTime(timezone=False), nullable=False),
+    Column("business_date", Date(), nullable=False),
+    Column("recorded_expense_amount", Numeric(18, 4), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint(
+        "data_version_id", "source_expense_id", name="uq_expense_fact_version_source_id"
+    ),
+)
+
+lead_pipeline_fact = Table(
+    "lead_pipeline_fact",
+    metadata,
+    Column("lead_pipeline_fact_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "data_version_id",
+        Uuid(as_uuid=False),
+        ForeignKey("data_version.data_version_id"),
+        nullable=False,
+    ),
+    Column("source_lead_id", String(128), nullable=False),
+    Column("lead_stage", String(64), nullable=False),
+    Column("source_channel", String(64), nullable=False),
+    Column("owner_region", String(64), nullable=False),
+    Column("lead_status", String(64), nullable=False),
+    Column("is_formal_lead_status", Boolean(), nullable=False),
+    Column("created_at_local", DateTime(timezone=False), nullable=False),
+    Column("business_date", Date(), nullable=False),
+    Column("pipeline_amount", Numeric(18, 4), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint(
+        "data_version_id", "source_lead_id", name="uq_lead_fact_version_source_id"
+    ),
+)
+
+refund_detail_fact = Table(
+    "refund_detail_fact",
+    metadata,
+    Column("refund_detail_fact_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "data_version_id",
+        Uuid(as_uuid=False),
+        ForeignKey("data_version.data_version_id"),
+        nullable=False,
+    ),
+    Column("source_refund_id", String(128), nullable=False),
+    Column("source_order_id", String(128), nullable=False),
+    Column("refund_status", String(64), nullable=False),
+    Column("refund_reason_code", String(64), nullable=False),
+    Column("applied_at_local", DateTime(timezone=False), nullable=False),
+    Column("business_date", Date(), nullable=False),
+    Column("refund_amount", Numeric(18, 4), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint(
+        "data_version_id", "source_refund_id", name="uq_refund_fact_version_source_id"
+    ),
+)
+
 # 授权知识与结构化事实分开版本化：文档内容只保存于受控数据库，不进入日志或 Git。
 knowledge_document = Table(
     "knowledge_document",
@@ -357,6 +432,7 @@ agent_definition = Table(
     "agent_definition",
     metadata,
     Column("definition_id", Uuid(as_uuid=False), primary_key=True),
+    Column("domain", String(32), nullable=False),
     Column("agent_key", String(64), nullable=False),
     Column("display_name", String(128), nullable=False),
     Column("description", String(512), nullable=False),
@@ -377,6 +453,7 @@ workflow_definition = Table(
     "workflow_definition",
     metadata,
     Column("definition_id", Uuid(as_uuid=False), primary_key=True),
+    Column("domain", String(32), nullable=False),
     Column("workflow_key", String(64), nullable=False),
     Column("display_name", String(128), nullable=False),
     Column("description", String(512), nullable=False),

@@ -338,7 +338,7 @@ class ImportAdmissionTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0015_agent_run_records",
+                    "0016_multi_domain_fusion",
                 )
                 names = {
                     row[0]
@@ -357,6 +357,12 @@ class ImportAdmissionTests(unittest.TestCase):
                 "knowledge_document_version",
                 "knowledge_base_version",
                 "knowledge_base_member",
+                # 阶段 14：多业务域事实表
+                "expense_detail_fact",
+                "lead_pipeline_fact",
+                "refund_detail_fact",
+                "agent_definition",
+                "workflow_definition",
             }
             <= names
         )

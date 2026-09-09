@@ -18,6 +18,26 @@ ALLOWED_READ_ONLY_TOOLS = frozenset(
         "get_order_snapshot",
     }
 )
+# 阶段 14：业务域目录。定义与运行记录都归属一个域；域决定证据 Agent 与数据来源。
+DOMAIN_RETAIL_OPS = "retail_ops"
+DOMAIN_FINANCE = "finance"
+DOMAIN_SALES_CRM = "sales_crm"
+DOMAIN_CUSTOMER_SERVICE = "customer_service"
+DOMAIN_DATA_ANALYSIS = "data_analysis"
+DOMAIN_KEYS = (
+    DOMAIN_RETAIL_OPS,
+    DOMAIN_FINANCE,
+    DOMAIN_SALES_CRM,
+    DOMAIN_CUSTOMER_SERVICE,
+    DOMAIN_DATA_ANALYSIS,
+)
+DOMAIN_LABELS = {
+    DOMAIN_RETAIL_OPS: "零售运营",
+    DOMAIN_FINANCE: "财务",
+    DOMAIN_SALES_CRM: "销售 CRM",
+    DOMAIN_CUSTOMER_SERVICE: "智能客服",
+    DOMAIN_DATA_ANALYSIS: "数据分析",
+}
 _KEY_PATTERN = re.compile(r"^[a-z][a-z0-9-]{1,63}$")
 _VERSION_PATTERN = re.compile(r"^v[1-9][0-9]*$")
 
@@ -49,6 +69,7 @@ class AgentDefinition:
     role: AgentRole
     version: str
     state: DefinitionState
+    domain: str = DOMAIN_RETAIL_OPS
     tool_names: tuple[str, ...] = ()
     model_policy: ModelPolicy = ModelPolicy.DETERMINISTIC_ONLY
     can_delegate: bool = False
@@ -74,6 +95,7 @@ class WorkflowDefinition:
     route_intents: tuple[Intent, ...]
     steps: tuple[WorkflowStepDefinition, ...]
     execution_mode: str = "fixed_graph"
+    domain: str = DOMAIN_RETAIL_OPS
 
 
 @dataclass(frozen=True)
@@ -153,6 +175,7 @@ class LocalMultiAgentControlPlane:
                 or agent.state is not DefinitionState.REGISTERED
                 or not isinstance(agent.role, AgentRole)
                 or not isinstance(agent.model_policy, ModelPolicy)
+                or agent.domain not in DOMAIN_KEYS
             ):
                 raise ValueError("AGENT_DEFINITION_INVALID")
             if agent.agent_key in validated:
@@ -191,6 +214,7 @@ class LocalMultiAgentControlPlane:
                 or not workflow.display_name.strip()
                 or not workflow.description.strip()
                 or any(not isinstance(intent, Intent) for intent in workflow.route_intents)
+                or workflow.domain not in DOMAIN_KEYS
             ):
                 raise ValueError("WORKFLOW_DEFINITION_INVALID")
             if workflow.workflow_key in validated:

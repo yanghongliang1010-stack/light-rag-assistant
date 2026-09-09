@@ -12,6 +12,7 @@ from sqlalchemy.engine import Engine
 from app import import_models  # noqa: F401
 from app.import_models import agent_definition, workflow_definition
 from app.multi_agent_control_plane import (
+    DOMAIN_RETAIL_OPS,
     AgentDefinition,
     AgentRole,
     DefinitionState,
@@ -175,6 +176,7 @@ class MultiAgentDefinitionStore:
 def _agent_to_row(agent: AgentDefinition, now: datetime) -> dict:
     return {
         "definition_id": str(uuid4()),
+        "domain": agent.domain,
         "agent_key": agent.agent_key,
         "display_name": agent.display_name,
         "description": agent.description,
@@ -194,6 +196,7 @@ def _agent_to_row(agent: AgentDefinition, now: datetime) -> dict:
 def _workflow_to_row(workflow: WorkflowDefinition, now: datetime) -> dict:
     return {
         "definition_id": str(uuid4()),
+        "domain": workflow.domain,
         "workflow_key": workflow.workflow_key,
         "display_name": workflow.display_name,
         "description": workflow.description,
@@ -225,6 +228,7 @@ def _agent_from_row(row: dict) -> AgentDefinition:
         role=AgentRole(str(row["role"])),
         version=str(row["version"]),
         state=DefinitionState(str(row["state"])),
+        domain=str(row.get("domain") or DOMAIN_RETAIL_OPS),
         tool_names=tuple(str(name) for name in (row["tool_names"] or [])),
         model_policy=ModelPolicy(str(row["model_policy"])),
         can_delegate=bool(row["can_delegate"]),
@@ -240,6 +244,7 @@ def _workflow_from_row(row: dict) -> WorkflowDefinition:
         version=str(row["version"]),
         state=DefinitionState(str(row["state"])),
         route_intents=tuple(Intent(intent) for intent in (row["route_intents"] or [])),
+        domain=str(row.get("domain") or DOMAIN_RETAIL_OPS),
         steps=tuple(
             WorkflowStepDefinition(
                 step_key=str(step["step_key"]),
