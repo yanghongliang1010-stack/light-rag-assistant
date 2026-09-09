@@ -234,6 +234,32 @@ class WorkflowDefinitionResponse(BaseModel):
     steps: list[WorkflowStepResponse]
 
 
+class AgentRunStepResponse(BaseModel):
+    step_key: str
+    agent_key: str
+    step_state: str
+    elapsed_ms: int
+    reason_code: str | None = None
+
+
+class AgentRunSummaryResponse(BaseModel):
+    run_id: str
+    workflow_key: str
+    workflow_version: str
+    route_intent: str
+    execution_mode: str
+    answer_mode: str
+    reason_code: str | None = None
+    run_state: str
+    total_elapsed_ms: int
+    model_called: bool
+    created_at: datetime
+
+
+class AgentRunDetailResponse(AgentRunSummaryResponse):
+    steps: list[AgentRunStepResponse]
+
+
 class MultiAgentPlatformStatusResponse(BaseModel):
     deployment_mode: str
     registry_contract_version: str

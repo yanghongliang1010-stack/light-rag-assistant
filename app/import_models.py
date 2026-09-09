@@ -390,3 +390,38 @@ workflow_definition = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("workflow_key", "version", name="uq_workflow_definition_key_version"),
 )
+
+
+agent_run = Table(
+    "agent_run",
+    metadata,
+    Column("run_id", Uuid(as_uuid=False), primary_key=True),
+    Column("correlation_id", String(64), nullable=False),
+    Column("workflow_key", String(64), nullable=False),
+    Column("workflow_version", String(16), nullable=False),
+    Column("route_intent", String(48), nullable=False),
+    Column("execution_mode", String(32), nullable=False),
+    Column("answer_mode", String(48), nullable=False),
+    Column("reason_code", String(96), nullable=True),
+    Column("run_state", String(16), nullable=False),
+    Column("total_elapsed_ms", Integer, nullable=False),
+    Column("model_called", Boolean, nullable=False),
+    Column("prompt_tokens", Integer, nullable=True),
+    Column("completion_tokens", Integer, nullable=True),
+    Column("runtime_ref", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+agent_run_step = Table(
+    "agent_run_step",
+    metadata,
+    Column("step_run_id", Uuid(as_uuid=False), primary_key=True),
+    Column("run_id", Uuid(as_uuid=False), ForeignKey("agent_run.run_id"), nullable=False),
+    Column("step_key", String(64), nullable=False),
+    Column("agent_key", String(64), nullable=False),
+    Column("step_state", String(16), nullable=False),
+    Column("elapsed_ms", Integer, nullable=False),
+    Column("reason_code", String(96), nullable=True),
+    Column("position_no", Integer, nullable=False),
+    UniqueConstraint("run_id", "position_no", name="uq_agent_run_step_position"),
+)

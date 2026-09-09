@@ -58,6 +58,7 @@ from app.multi_agent_control_plane import (
     WorkflowStepDefinition,
 )
 from app.multi_agent_engine import FixedGraphExecutionEngine
+from app.multi_agent_recorder import recorder_from_environment as run_recorder_from_environment
 from app.multi_agent_store import control_plane_from_environment
 from app.observability import (
     api_request_metrics,
@@ -73,6 +74,8 @@ from app.schemas import (
     AgentDefinitionResponse,
     AgentPlanPreviewRequest,
     AgentPlanPreviewResponse,
+    AgentRunDetailResponse,
+    AgentRunSummaryResponse,
     AiMetricsSnapshotResponse,
     ApiMetricsSnapshotResponse,
     AuthSessionResponse,
@@ -152,6 +155,15 @@ multi_agent_engine = (
     if os.getenv("QA_CORE_MULTI_AGENT_ENABLED", "false").strip().lower() == "true"
     else None
 )
+multi_agent_run_recorder = run_recorder_from_environment()
+if multi_agent_engine is not None and multi_agent_run_recorder is not None:
+    multi_agent_engine = FixedGraphExecutionEngine(
+        control_plane=multi_agent_control_plane,
+        structured_metrics=structured_metrics,
+        authorized_rag=authorized_rag,
+        memory=conversation_memory,
+        run_recorder=multi_agent_run_recorder,
+    )
 agent_runtime = runtime_from_environment(
     assistant, pi_gateway=pi_gateway, multi_agent_engine=multi_agent_engine
 )
@@ -228,7 +240,9 @@ def _api_endpoint_group(route_template: str) -> str:
         return "imports"
     if route_template.startswith("/api/v1/knowledge-bases"):
         return "knowledge"
-    if route_template.startswith(("/api/v1/agents", "/api/v1/workflows", "/api/v1/agent-plans")):
+    if route_template.startswith(
+        ("/api/v1/agents", "/api/v1/agent-runs", "/api/v1/workflows", "/api/v1/agent-plans")
+    ):
         return "agents"
     if route_template.startswith(("/api/v1/products", "/api/v1/orders")):
         return "commerce"
@@ -260,6 +274,7 @@ def _requires_authenticated_user(request: Request) -> bool:
             "/api/v1/orders",
             "/api/v1/imports",
             "/api/v1/agents",
+            "/api/v1/agent-runs",
             "/api/v1/workflows",
             "/api/v1/agent-plans",
         )
@@ -689,6 +704,76 @@ def multi_agent_platform_status() -> MultiAgentPlatformStatusResponse:
 )
 def list_agent_definitions() -> list[AgentDefinitionResponse]:
     return [_agent_definition_response(agent) for agent in multi_agent_control_plane.list_agents()]
+
+
+@app.get(
+    "/api/v1/agent-runs",
+    response_model=list[AgentRunSummaryResponse],
+    summary="查看最近的多 Agent 运行记录摘要",
+)
+def list_agent_runs(limit: int = Query(default=20, ge=1, le=50)) -> list[AgentRunSummaryResponse]:
+    """只返回白名单运行元数据；运行记录服务未启用时明确 503。"""
+    if multi_agent_run_recorder is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="多 Agent 运行记录服务尚未配置。",
+        )
+    runs = multi_agent_run_recorder.list_runs(limit=limit)
+    return [
+        AgentRunSummaryResponse(
+            run_id=run.run_id,
+            workflow_key=run.workflow_key,
+            workflow_version=run.workflow_version,
+            route_intent=run.route_intent,
+            execution_mode=run.execution_mode,
+            answer_mode=run.answer_mode,
+            reason_code=run.reason_code,
+            run_state=run.run_state,
+            total_elapsed_ms=run.total_elapsed_ms,
+            model_called=run.model_called,
+            created_at=run.created_at,
+        )
+        for run in runs
+    ]
+
+
+@app.get(
+    "/api/v1/agent-runs/{run_id}",
+    response_model=AgentRunDetailResponse,
+    summary="查看单次运行及步骤轨迹",
+)
+def get_agent_run(run_id: str) -> AgentRunDetailResponse:
+    if multi_agent_run_recorder is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="多 Agent 运行记录服务尚未配置。",
+        )
+    run = multi_agent_run_recorder.load_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="运行记录不存在。")
+    return AgentRunDetailResponse(
+        run_id=run.run_id,
+        workflow_key=run.workflow_key,
+        workflow_version=run.workflow_version,
+        route_intent=run.route_intent,
+        execution_mode=run.execution_mode,
+        answer_mode=run.answer_mode,
+        reason_code=run.reason_code,
+        run_state=run.run_state,
+        total_elapsed_ms=run.total_elapsed_ms,
+        model_called=run.model_called,
+        created_at=run.created_at,
+        steps=[
+            {
+                "step_key": step["step_key"],
+                "agent_key": step["agent_key"],
+                "step_state": step["step_state"],
+                "elapsed_ms": step["elapsed_ms"],
+                "reason_code": step["reason_code"],
+            }
+            for step in run.steps
+        ],
+    )
 
 
 @app.get(

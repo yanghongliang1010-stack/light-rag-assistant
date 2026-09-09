@@ -98,6 +98,12 @@ class ExplanationComposer(Protocol):
     ) -> object: ...
 
 
+class RunRecorder(Protocol):
+    """运行轨迹持久化的最小契约；实现方负责白名单与原子写入。"""
+
+    def save(self, outcome: ExecutionOutcome) -> str: ...
+
+
 class MultiAgentRouteNotRegistered(RuntimeError):
     """请求路由没有已注册工作流；运行时回退既有 QA Core 处理。"""
 
@@ -121,12 +127,14 @@ class FixedGraphExecutionEngine:
         authorized_rag: object | None,
         memory: ConversationMemory,
         composer: ExplanationComposer | None = None,
+        run_recorder: RunRecorder | None = None,
     ) -> None:
         self._control_plane = control_plane
         self._structured_metrics = structured_metrics
         self._authorized_rag = authorized_rag
         self._memory = memory
         self._composer = composer
+        self._run_recorder = run_recorder
 
     def registered_workflow_for(self, intent: Intent) -> WorkflowDefinition | None:
         """只返回该路由已发布（registered）的工作流；草稿不可执行。"""
@@ -155,14 +163,7 @@ class FixedGraphExecutionEngine:
             workflow=workflow,
             artifacts=artifacts,
         )
-        log_event(
-            "agent.turn_completed",
-            component="multi_agent",
-            workflow_key=workflow.workflow_key,
-            answer_mode=result.answer_mode,
-            outcome="failed" if result.degraded_reason else "success",
-        )
-        return ExecutionOutcome(
+        outcome = ExecutionOutcome(
             result=result,
             trace=ExecutionTrace(
                 workflow_key=workflow.workflow_key,
@@ -176,6 +177,16 @@ class FixedGraphExecutionEngine:
                 completed_at=completed_at,
             ),
         )
+        log_event(
+            "agent.turn_completed",
+            component="multi_agent",
+            workflow_key=workflow.workflow_key,
+            answer_mode=result.answer_mode,
+            outcome="failed" if result.degraded_reason else "success",
+        )
+        if self._run_recorder is not None:
+            self._run_recorder.save(outcome)
+        return outcome
 
     def _run_steps(self, workflow: WorkflowDefinition, resolved: str) -> dict[str, StepArtifact]:
         completed: dict[str, StepArtifact] = {}
