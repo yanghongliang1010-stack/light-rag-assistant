@@ -24,7 +24,21 @@ from app.agent_eval import (
     write_baseline,
 )
 from app.auth_bootstrap import metadata
-from app.import_models import data_version, import_batch, order_detail_fact, product
+from app.domain_snapshots import (
+    EXPENSE_SNAPSHOT_CONTRACT,
+    LEAD_SNAPSHOT_CONTRACT,
+    REFUND_SNAPSHOT_CONTRACT,
+    DomainSnapshotService,
+)
+from app.import_models import (
+    data_version,
+    expense_detail_fact,
+    import_batch,
+    lead_pipeline_fact,
+    order_detail_fact,
+    product,
+    refund_detail_fact,
+)
 from app.knowledge_store import (
     DatabaseAuthorizedRagService,
     KnowledgeBasePublisher,
@@ -38,7 +52,11 @@ from app.multi_agent_control_plane import (
     build_default_control_plane,
 )
 from app.multi_agent_engine import FixedGraphExecutionEngine
-from app.structured_metrics import ControlledMetricQueryService
+from app.structured_metrics import (
+    CRM_METRIC_AGGREGATIONS,
+    FINANCE_METRIC_AGGREGATIONS,
+    ControlledMetricQueryService,
+)
 
 SOURCE_SYSTEM = "public-synthetic"
 NOW = datetime(2026, 9, 9, tzinfo=UTC)
@@ -57,7 +75,194 @@ def _registered(plane: LocalMultiAgentControlPlane, key: str) -> WorkflowDefinit
         route_intents=workflow.route_intents,
         steps=workflow.steps,
         execution_mode=workflow.execution_mode,
+        domain=workflow.domain,
     )
+
+
+def _seed_domain_facts(engine, now: datetime) -> None:
+    """写入三个域的已发布合成版本与事实（与零售同库同会话，互不冲突）。"""
+    with engine.begin() as connection:
+        finance_batch, finance_version = str(uuid4()), str(uuid4())
+        connection.execute(
+            import_batch.insert().values(
+                batch_id=finance_batch,
+                submitted_by_user_id="00000000-0000-4000-8000-000000000099",
+                batch_type="HISTORICAL_FULL",
+                source_system="public-synthetic-finance",
+                source_export_id="synthetic-eval-finance-v1",
+                schema_version="qa-core-public-example-v1",
+                idempotency_key="synthetic-eval-finance-key-v1",
+                received_at=now,
+                time_basis="business_date",
+                timezone="UTC",
+                currency="CNY",
+                session_mode="NO_SESSION",
+                business_date_start=TODAY,
+                business_date_end=TOMORROW,
+                complete_snapshot=True,
+                authorization_scope_ref="public-synthetic-eval-v1",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        connection.execute(
+            data_version.insert().values(
+                data_version_id=finance_version,
+                version_key="version-eval-finance-v1",
+                origin_batch_id=finance_batch,
+                schema_version="qa-core-public-example-v1",
+                source_system="public-synthetic-finance",
+                session_mode="NO_SESSION",
+                data_date_start=TODAY,
+                data_date_end=TOMORROW,
+                source_exported_at=None,
+                received_at=now,
+                visibility_state="published",
+                published_at=now,
+                retired_at=None,
+                rejection_reason_code=None,
+                created_at=now,
+            )
+        )
+        for expense_id, business_date, status, amount in (
+            ("EXP-10001", TODAY, "已报销", "860.00"),
+            ("EXP-10002", TODAY, "处理中", "120.00"),
+            ("EXP-10003", TOMORROW, "已入账", "540.00"),
+        ):
+            connection.execute(
+                expense_detail_fact.insert().values(
+                    expense_detail_fact_id=str(uuid4()),
+                    data_version_id=finance_version,
+                    source_expense_id=expense_id,
+                    expense_category="差旅",
+                    department_name="销售部",
+                    expense_status=status,
+                    is_formal_expense_status=status in ("已报销", "已入账"),
+                    applied_at_local=datetime(2026, 1, business_date.day, 9, 30, 0),
+                    business_date=business_date,
+                    recorded_expense_amount=Decimal(amount),
+                    created_at=now,
+                )
+            )
+        crm_batch, crm_version = str(uuid4()), str(uuid4())
+        connection.execute(
+            import_batch.insert().values(
+                batch_id=crm_batch,
+                submitted_by_user_id="00000000-0000-4000-8000-000000000099",
+                batch_type="HISTORICAL_FULL",
+                source_system="public-synthetic-crm",
+                source_export_id="synthetic-eval-crm-v1",
+                schema_version="qa-core-public-example-v1",
+                idempotency_key="synthetic-eval-crm-key-v1",
+                received_at=now,
+                time_basis="business_date",
+                timezone="UTC",
+                currency="CNY",
+                session_mode="NO_SESSION",
+                business_date_start=TODAY,
+                business_date_end=TOMORROW,
+                complete_snapshot=True,
+                authorization_scope_ref="public-synthetic-eval-v1",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        connection.execute(
+            data_version.insert().values(
+                data_version_id=crm_version,
+                version_key="version-eval-crm-v1",
+                origin_batch_id=crm_batch,
+                schema_version="qa-core-public-example-v1",
+                source_system="public-synthetic-crm",
+                session_mode="NO_SESSION",
+                data_date_start=TODAY,
+                data_date_end=TOMORROW,
+                source_exported_at=None,
+                received_at=now,
+                visibility_state="published",
+                published_at=now,
+                retired_at=None,
+                rejection_reason_code=None,
+                created_at=now,
+            )
+        )
+        for lead_id, business_date, status, amount in (
+            ("LEAD-10001", TODAY, "已确认", "25000.00"),
+            ("LEAD-10002", TODAY, "跟进中", "18000.00"),
+            ("LEAD-10003", TOMORROW, "已确认", "12000.00"),
+        ):
+            connection.execute(
+                lead_pipeline_fact.insert().values(
+                    lead_pipeline_fact_id=str(uuid4()),
+                    data_version_id=crm_version,
+                    source_lead_id=lead_id,
+                    lead_stage="商机",
+                    source_channel="官网",
+                    owner_region="华东",
+                    lead_status=status,
+                    is_formal_lead_status=status in ("跟进中", "已确认"),
+                    created_at_local=datetime(2026, 1, business_date.day, 10, 0, 0),
+                    business_date=business_date,
+                    pipeline_amount=Decimal(amount),
+                    created_at=now,
+                )
+            )
+        refund_batch, refund_version = str(uuid4()), str(uuid4())
+        connection.execute(
+            import_batch.insert().values(
+                batch_id=refund_batch,
+                submitted_by_user_id="00000000-0000-4000-8000-000000000099",
+                batch_type="HISTORICAL_FULL",
+                source_system="public-synthetic-refund",
+                source_export_id="synthetic-eval-refund-v1",
+                schema_version="qa-core-public-example-v1",
+                idempotency_key="synthetic-eval-refund-key-v1",
+                received_at=now,
+                time_basis="business_date",
+                timezone="UTC",
+                currency="CNY",
+                session_mode="NO_SESSION",
+                business_date_start=TODAY,
+                business_date_end=TOMORROW,
+                complete_snapshot=True,
+                authorization_scope_ref="public-synthetic-eval-v1",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        connection.execute(
+            data_version.insert().values(
+                data_version_id=refund_version,
+                version_key="version-eval-refund-v1",
+                origin_batch_id=refund_batch,
+                schema_version="qa-core-public-example-v1",
+                source_system="public-synthetic-refund",
+                session_mode="NO_SESSION",
+                data_date_start=TODAY,
+                data_date_end=TOMORROW,
+                source_exported_at=None,
+                received_at=now,
+                visibility_state="published",
+                published_at=now,
+                retired_at=None,
+                rejection_reason_code=None,
+                created_at=now,
+            )
+        )
+        connection.execute(
+            refund_detail_fact.insert().values(
+                refund_detail_fact_id=str(uuid4()),
+                data_version_id=refund_version,
+                source_refund_id="RFD-10001",
+                source_order_id="ORD-10001",
+                refund_status="退款完成",
+                refund_reason_code="七天无理由",
+                applied_at_local=datetime(2026, 1, TODAY.day, 10, 0, 0),
+                business_date=TODAY,
+                refund_amount=Decimal("110.00"),
+                created_at=now,
+            )
+        )
 
 
 def main() -> int:
@@ -184,6 +389,7 @@ def main() -> int:
                         created_at=now,
                     )
                 )
+        _seed_domain_facts(engine, now)
         publisher = KnowledgeBasePublisher(engine)
         publisher.publish(
             version_key="kb-eval-v1",
@@ -200,6 +406,20 @@ def main() -> int:
                     text="运营复盘流程：先核对销售额与订单明细，再整理问题清单。",
                     authorization_scope_ref="public-synthetic-eval-v1",
                 ),
+                KnowledgeDocumentInput(
+                    source_name="expense-policy-synthetic-v1",
+                    document_kind="POLICY",
+                    text="公开合成报销制度：差旅住宿标准每晚不超过六百元，"
+                    "报销需在业务发生后十个自然日内提交，审批通过后统一入账。",
+                    authorization_scope_ref="public-synthetic-eval-v1",
+                ),
+                KnowledgeDocumentInput(
+                    source_name="crm-followup-sop-synthetic-v1",
+                    document_kind="SOP",
+                    text="公开合成商机跟进 SOP：线索确认后二十四小时内首次跟进，"
+                    "商机阶段每周至少推进一次并更新预计金额。",
+                    authorization_scope_ref="public-synthetic-eval-v1",
+                ),
             ),
             now=now,
         )
@@ -208,14 +428,42 @@ def main() -> int:
             agents=plane.list_agents(),
             workflows=tuple(
                 _registered(plane, key)
-                for key in ("structured-evidence", "knowledge-evidence", "mixed-evidence")
+                for key in (
+                    "structured-evidence",
+                    "knowledge-evidence",
+                    "mixed-evidence",
+                    "finance-metric",
+                    "finance-expense-query",
+                    "crm-metric",
+                    "crm-lead-query",
+                    "refund-progress-query",
+                    "trend-evidence",
+                )
             ),
         )
+        finance_metrics = ControlledMetricQueryService(
+            engine,
+            source_system="public-synthetic-finance",
+            aggregations=FINANCE_METRIC_AGGREGATIONS,
+        )
+        crm_metrics = ControlledMetricQueryService(
+            engine,
+            source_system="public-synthetic-crm",
+            aggregations=CRM_METRIC_AGGREGATIONS,
+        )
+        snapshot_services = {
+            "expense": DomainSnapshotService(engine, contract=EXPENSE_SNAPSHOT_CONTRACT),
+            "lead": DomainSnapshotService(engine, contract=LEAD_SNAPSHOT_CONTRACT),
+            "refund": DomainSnapshotService(engine, contract=REFUND_SNAPSHOT_CONTRACT),
+        }
         engine_obj = FixedGraphExecutionEngine(
             control_plane=plane,
             structured_metrics=ControlledMetricQueryService(engine, source_system=SOURCE_SYSTEM),
             authorized_rag=DatabaseAuthorizedRagService(engine),
             memory=ConversationMemory(),
+            finance_metrics=finance_metrics,
+            crm_metrics=crm_metrics,
+            snapshot_services=snapshot_services,
         )
         results: list[dict] = []
         for case in EVAL_CASES:

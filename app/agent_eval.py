@@ -23,7 +23,7 @@ EVAL_RESULT_PATH = Path("benchmarks/results/agent_eval_baseline_latest.json")
 class EvalCase:
     question: str
     expected_intent: str
-    expected_shape: str  # structured | rag_source | mixed_local | refused
+    expected_shape: str  # structured | rag_source | mixed_local | refused | fact | trend
 
 
 EVAL_CASES: tuple[EvalCase, ...] = (
@@ -62,11 +62,47 @@ EVAL_CASES: tuple[EvalCase, ...] = (
         "mixed_analysis",
         "refused",
     ),
+    # 阶段 14：多业务域评测（财务/销售 CRM/智能客服/数据分析）
+    EvalCase(
+        "截至 2026-01-15 近2天销售额趋势",
+        "trend_metric",
+        "trend",
+    ),
+    EvalCase(
+        "2026-01-15 的报销金额",
+        "finance_metric",
+        "structured",
+    ),
+    EvalCase(
+        "2026-01-15 的商机金额",
+        "crm_metric",
+        "structured",
+    ),
+    EvalCase(
+        "报销单 EXP-10001 的审批进度",
+        "expense_query",
+        "fact",
+    ),
+    EvalCase(
+        "商机 LEAD-10001 现在是什么状态",
+        "lead_query",
+        "fact",
+    ),
+    EvalCase(
+        "退款单 RFD-10001 的进度",
+        "refund_query",
+        "fact",
+    ),
+    EvalCase(
+        "报销制度是什么？",
+        "rag_document",
+        "rag_source",
+    ),
 )
 
 
 def assert_eval_cases() -> None:
-    """评测集约束：非空、题目唯一、覆盖三类证据形态与拒答。"""
+    """评测集约束：非空、题目唯一、覆盖全部证据形态、拒答与五域意图。"""
     if not EVAL_CASES:
         raise AssertionError("EVAL_CASES_EMPTY")
     questions = [case.question for case in EVAL_CASES]
@@ -74,9 +110,21 @@ def assert_eval_cases() -> None:
         raise AssertionError("EVAL_CASE_DUPLICATE")
     shapes = {case.expected_shape for case in EVAL_CASES}
     intents = {case.expected_intent for case in EVAL_CASES}
-    if not {"structured", "rag_source", "mixed_local", "refused"}.issubset(shapes):
+    if not {"structured", "rag_source", "mixed_local", "refused", "fact", "trend"}.issubset(
+        shapes
+    ):
         raise AssertionError("EVAL_SHAPES_INCOMPLETE")
-    if not {"structured_metric", "rag_document", "mixed_analysis"}.issubset(intents):
+    if not {
+        "structured_metric",
+        "rag_document",
+        "mixed_analysis",
+        "finance_metric",
+        "crm_metric",
+        "trend_metric",
+        "expense_query",
+        "lead_query",
+        "refund_query",
+    }.issubset(intents):
         raise AssertionError("EVAL_INTENTS_INCOMPLETE")
 
 
@@ -91,6 +139,10 @@ def evaluate_case(outcome: ExecutionOutcome | None, expected: EvalCase) -> dict:
         ok = result.answer_mode == "authorized_rag" and bool(result.sources)
     elif expected.expected_shape == "mixed_local":
         ok = result.answer_mode == "mixed_evidence_only" and result.metric_evidence is not None
+    elif expected.expected_shape == "trend":
+        ok = result.answer_mode == "controlled_trend" and result.metric_evidence is not None
+    elif expected.expected_shape == "fact":
+        ok = result.answer_mode == "controlled_fact"
     else:  # refused
         ok = result.answer_mode == "evidence_unavailable" and result.degraded_reason is not None
     return {

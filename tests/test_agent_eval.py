@@ -13,10 +13,24 @@ BASELINE_PATH = ROOT / "benchmarks/results/agent_eval_baseline_latest.json"
 
 
 class AgentEvalContractTests(unittest.TestCase):
-    def test_eval_case_set_covers_three_evidence_shapes_and_refusal(self) -> None:
+    def test_eval_case_set_covers_five_domains_and_all_evidence_shapes(self) -> None:
         assert_eval_cases()
         intents = {case.expected_intent for case in EVAL_CASES}
-        self.assertTrue({"structured_metric", "rag_document", "mixed_analysis"}.issubset(intents))
+        self.assertTrue(
+            {
+                "structured_metric",
+                "rag_document",
+                "mixed_analysis",
+                "finance_metric",
+                "crm_metric",
+                "trend_metric",
+                "expense_query",
+                "lead_query",
+                "refund_query",
+            }.issubset(intents)
+        )
+        shapes = {case.expected_shape for case in EVAL_CASES}
+        self.assertTrue({"fact", "trend"}.issubset(shapes))
 
     def test_latest_baseline_artifact_exists_and_is_safe(self) -> None:
         self.assertTrue(BASELINE_PATH.is_file(), "请先运行 scripts/run_agent_eval.py")
@@ -26,7 +40,7 @@ class AgentEvalContractTests(unittest.TestCase):
         self.assertFalse(baseline["model_called"])
         self.assertEqual(baseline["estimated_cost_usd"], 0.0)
         body = BASELINE_PATH.read_text(encoding="utf-8")
-        for forbidden in ("销售额", "退货", "售后政策", "发货规则"):
+        for forbidden in ("销售额", "退货", "售后政策", "发货规则", "报销", "商机", "退款"):
             self.assertNotIn(forbidden, body)
 
 
