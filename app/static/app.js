@@ -599,6 +599,7 @@ async function loadStudio() {
     renderStudioAgents(agents);
     renderStudioWorkflows(workflows);
     renderStudioRuns(runs);
+    await renderStudioEval();
     result.textContent = "Studio 已刷新";
     result.classList.add("is-success");
   } catch (error) {
@@ -707,3 +708,26 @@ async function toggleRunSteps(card) {
 }
 
 document.querySelector("#refresh-studio").addEventListener("click", loadStudio);
+
+
+async function renderStudioEval() {
+  const container = document.querySelector("#studio-eval-list");
+  try {
+    const baseline = await studioJson("/api/v1/agents/eval-baseline");
+    const pct = (value) => `${Math.round((value || 0) * 100)}%`;
+    container.innerHTML = `
+      <article class="task-card">
+        <h3>合成评测基线 <span class="helper-text">${baseline.contract_version}</span></h3>
+        <p class="task-meta">${studioTag("路由准确 " + pct(baseline.route_accuracy))}
+           ${studioTag("工具成功 " + pct(baseline.tool_success_rate))}
+           ${studioTag("证据完整 " + pct(baseline.evidence_completeness))}
+           ${studioTag(baseline.model_called ? "调用模型" : "无模型")}
+           <span class="helper-text">共 ${baseline.case_count} 题，总耗时 ${baseline.total_elapsed_ms} ms</span></p>
+        ${baseline.failed_shapes && baseline.failed_shapes.length
+          ? `<p class="task-meta">未达标形态：${baseline.failed_shapes.map((item) => studioTag(item)).join(" ")}</p>`
+          : ""}
+      </article>`;
+  } catch (error) {
+    container.innerHTML = `<p class="helper-text">${error.message}</p>`;
+  }
+}

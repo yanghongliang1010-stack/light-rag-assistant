@@ -1,0 +1,14 @@
+{
+  "contract_version": "multi-agent-eval-synthetic-v1",
+  "generated_at": "2026-09-09T15:44:02.006715+00:00",
+  "case_count": 7,
+  "route_accuracy": 0.8571428571428571,
+  "tool_success_rate": 1.0,
+  "evidence_completeness": 0.8571428571428571,
+  "model_called": false,
+  "estimated_cost_usd": 0.0,
+  "total_elapsed_ms": 111,
+  "failed_shapes": [
+    "refused:mixed_evidence_only"
+  ]
+}

@@ -77,6 +77,7 @@ from app.query_versions import resolve_current_published_data_version
 from app.readiness import liveness, readiness
 from app.schemas import (
     AgentDefinitionResponse,
+    AgentEvalBaselineResponse,
     AgentPlanPreviewRequest,
     AgentPlanPreviewResponse,
     AgentRunDetailResponse,
@@ -773,6 +774,24 @@ def publish_workflow_definition(workflow_key: str, request: Request) -> Workflow
     multi_agent_control_plane = multi_agent_definition_store.control_plane()
     _reload_engines()
     return WorkflowPublishResponse(workflow_key=workflow_key, state="registered")
+
+
+@app.get(
+    "/api/v1/agents/eval-baseline",
+    response_model=AgentEvalBaselineResponse,
+    summary="查看最近一次合成评测基线",
+)
+def agent_eval_baseline() -> AgentEvalBaselineResponse:
+    """只返回聚合基线；评测结果文件不存在时明确 404，不伪造指标。"""
+    from app.agent_eval import load_baseline
+
+    baseline = load_baseline()
+    if baseline is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="评测基线尚未生成；请先运行 scripts/run_agent_eval.py。",
+        )
+    return AgentEvalBaselineResponse(**baseline)
 
 
 @app.get(

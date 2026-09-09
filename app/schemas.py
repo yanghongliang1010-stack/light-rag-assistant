@@ -234,6 +234,19 @@ class WorkflowDefinitionResponse(BaseModel):
     steps: list[WorkflowStepResponse]
 
 
+class AgentEvalBaselineResponse(BaseModel):
+    contract_version: str
+    generated_at: str
+    case_count: int
+    route_accuracy: float
+    tool_success_rate: float
+    evidence_completeness: float
+    model_called: bool
+    estimated_cost_usd: float
+    total_elapsed_ms: int
+    failed_shapes: list[str]
+
+
 class WorkflowPublishResponse(BaseModel):
     workflow_key: str
     state: str
