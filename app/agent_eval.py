@@ -110,9 +110,7 @@ def assert_eval_cases() -> None:
         raise AssertionError("EVAL_CASE_DUPLICATE")
     shapes = {case.expected_shape for case in EVAL_CASES}
     intents = {case.expected_intent for case in EVAL_CASES}
-    if not {"structured", "rag_source", "mixed_local", "refused", "fact", "trend"}.issubset(
-        shapes
-    ):
+    if not {"structured", "rag_source", "mixed_local", "refused", "fact", "trend"}.issubset(shapes):
         raise AssertionError("EVAL_SHAPES_INCOMPLETE")
     if not {
         "structured_metric",
