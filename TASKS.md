@@ -699,8 +699,9 @@
 - [x] 执行引擎：分发表新增 6 类域步骤处理器；answer mode 新增 controlled_trend / controlled_fact；域快照不可用边界与文案。（2026-09-10，`167487c`）
 - [x] Studio 与 schemas：定义响应与平台状态携带 domain 域统计；Studio 按域分组展示；UI 版本戳 ui5。（2026-09-10，`449a45e`）
 - [x] 评测：EVAL_CASES 扩为 14 题覆盖五域（fact/trend 形态），基线 13/14=92.86%（唯一失败为短文本 TF-IDF 拒答噪声，如实记录）。（2026-09-10，`bb6d870`）
-- [ ] Pilot 升级与发布：alembic upgrade head（0016）→ 重启 1.3.0 → `scripts/import_domain_fixtures.py` 导入三域夹具 → 发布六条新域工作流 → 打标签 `v1.3.0-pilot` → 加密备份。
-- [ ] Agent Studio 域分组浏览器验收（负责人执行，清单见阶段 14 门禁）。
+- [x] Pilot 升级与发布：alembic upgrade head（0016）→ 重启 1.3.0 → `scripts/import_domain_fixtures.py` 导入三域夹具（EXPENSE/LEAD/REFUND 三批次 completed）→ 发布六条新域工作流 registered → 打标签 `v1.3.0-pilot` → 升级前后各一次加密备份均完成并校验（`backup-20260909T173722Z-084725ca3fdf` / `backup-20260909T174346Z-d0445ea4edc6`）。（2026-09-10）
+- Pilot 只读引擎冒烟（未启用外部模型）：报销金额 2026-01-15=1610.00 CNY（860+420+330 与夹具核对一致）、报销单/商机/退款单快照受控命中、商机金额 43000.00（25000+18000）；趋势在真实零售源正确拒答（Pilot 无 2026 零售覆盖，有数据才答）。
+- [ ] Agent Studio 域分组浏览器验收（负责人执行，清单见阶段 14 门禁；API 证据已由上面注册表/引擎冒烟覆盖）。
 
 ### 阶段门禁
 
