@@ -52,8 +52,8 @@
 
 | 项目 | 当前基线 |
 | --- | --- |
-| 应用版本 | `1.1.1` |
-| Pilot 发布标签 | `v1.1.1-pilot` |
+| 应用版本 | `1.2.0` |
+| Pilot 发布标签 | `v1.2.0-pilot` |
 | 数据库迁移 head | `0013_authorized_knowledge_base` |
 | Prompt 合同 | `prompt-mixed-organizer-v1` |
 | 指标合同 | `metric-dataco-v0.3` 与当前结构化指标执行记录 |
