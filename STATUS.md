@@ -2,6 +2,8 @@
 
 ## 当前阶段
 
+阶段 12 知识库浏览器验收通过（2026-09-09）：负责人在本机浏览器完成正式 Pilot 验收——登录正常（此前受阻为浏览器端问题）；数据导入页确认已无"库存快照/售后记录（可选）"必然失败入口（任务 4 修复生效）；知识库页以粘贴正文与 .txt 文件选择两种路径发布新版本成功，版本记录只显示登记摘要不含正文；问答回归中售后规则问题返回授权知识库来源，分润问题返回`MISSING_SHARE_SETTLEMENT_FACTS`稳定拒答；退出后未登录访问被拦截。阶段 12 任务 1/2 收尾，任务 3—5 已此前完成，阶段 12 全部任务已勾选；剩余真实本地模型运行（挂起）与 Pi 融合下一段需负责人按边界确认后启动。
+
 Pi Agent 融合专项 Phase 12 受控业务单轮回合（2026-09-09）：经负责人确认外发域（`uci`/`public_synthetic`；DataCo 域、授权知识库正文与缺数据问题禁止）与最小回合形态后，新增业务回合 sidecar（固定字段请求、不可注入系统提示/工具清单）、Python 回合门禁（域白名单、问题长度、Registry 工具白名单事件校验、`isError` 布尔、`agent_settled` 收敛）与受控 CLI。**真实 UCI 回合已执行**：Pi（DeepSeek v4-flash）自主调用 `query_metric` 工具 1 次（成功 0 失败），事件收敛为 agent_start → tool_execution_start → tool_execution_end → agent_end → agent_settled；回答 2009-12-01 销售额 55,853.97、12-02 63,941.43（+8,087.46，约 14.48%）与独立复算（55,853.9700 / 63,941.4300）完全一致。回答正文只在进程输出、不落盘。发现项：模型将金额单位表述为"元"属猜测（指标凭证无币种字段），留档改进。契约回归 7 项，全量 332 项通过（1 跳过）。默认 `qa_core` 运行时不变；其余工具路径与知识库域回合未执行。详见`docs/project/PI_PHASE12_BUSINESS_TURN.md`。
 
 阶段 12 任务 4 缺失事实导入合同与受控分析（2026-09-09）：接收层`ALLOWED_ENTITY_KINDS`收口为`ORDER_DETAIL`/`PRODUCT_MASTER`，Web 上传页移除"库存快照/售后记录（可选）"控件——此前该入口必然使批次失败并隔离，属设计矛盾；五类未启用事实文件现统一在接收阶段被`UPLOAD_ENTITY_KIND_REJECTED`拒绝。路由新增成本/毛利`MISSING_COST_FACTS`、分润/佣金`MISSING_SHARE_SETTLEMENT_FACTS`、售后工单`MISSING_AFTERSALE_FACTS`三个专属拒答码，并落地合同要求但此前只有死文案的 Q017`MISSING_AUTHORIZED_AFTERSALES_RULES`（授权 RAG 未启用或无命中且问题属售后规则时发出）；原"七天无理由无命中→NO_RELEVANT"用例已按合同升级为新码。`DATA_IMPORT_CONTRACT.md`升级 0.2 并新增 §8.1 五类缺失事实文件级导入合同（未启用语义、启用前置条件、最小字段与受控分析映射）。新增/升级回归 8 项，全量 325 项通过（1 跳过），前端 Node 语法与静态检查通过。启用任一类型仍需数据源授权与负责人单独确认。
