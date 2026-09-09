@@ -18,8 +18,11 @@ from app.tool_registry import ToolRegistry
 _MAX_RPC_OUTPUT_BYTES = 16 * 1024
 _DEFAULT_TIMEOUT_SECONDS = 10.0
 _MODEL_PROBE_TIMEOUT_SECONDS = 30.0
+_BUSINESS_TURN_TIMEOUT_SECONDS = 75.0
 _DEEPSEEK_PROVIDER = "deepseek"
 _DEEPSEEK_MODEL_ID = "deepseek-v4-flash"
+_ALLOWED_OUTBOUND_DOMAINS = frozenset({"public_synthetic", "uci"})
+_MAX_BUSINESS_QUESTION_CHARS = 1000
 _MODEL_PROBE_ALLOWED_TOOLS = frozenset(
     {"query_metric", "search_authorized_knowledge", "get_product", "get_order_snapshot"}
 )
@@ -55,6 +58,17 @@ class PiSyntheticModelProbe:
     provider: str
     model_id: str
     response_confirmed: bool
+    turn_summary: PiTurnSummary
+
+
+@dataclass(frozen=True)
+class PiBusinessTurnSummary:
+    """受控业务单轮回合的安全摘要；回答正文只返回给调用方，不落盘。"""
+
+    provider: str
+    model_id: str
+    outbound_domain: str
+    reply_text: str
     turn_summary: PiTurnSummary
 
 
@@ -140,6 +154,53 @@ class PiRpcGateway:
             completed.stdout,
             expected_id=request_id,
             expected_model=self._model_config,
+        )
+
+    def run_business_turn(
+        self,
+        *,
+        question: str,
+        outbound_domain: str,
+    ) -> PiBusinessTurnSummary:
+        """执行一次受控业务单轮回合（只读工具 + 已批准外发域）。"""
+        if self._model_config is None:
+            raise PiRpcGatewayError("PI_MODEL_PREFLIGHT_NOT_READY")
+        if self._tool_registry is None:
+            raise PiRpcGatewayError("PI_TOOL_BRIDGE_NOT_CONFIGURED")
+        if outbound_domain not in _ALLOWED_OUTBOUND_DOMAINS:
+            raise PiRpcGatewayError("PI_TURN_OUTBOUND_DOMAIN_NOT_ALLOWED")
+        normalized_question = question.strip()
+        if not normalized_question or len(normalized_question) > _MAX_BUSINESS_QUESTION_CHARS:
+            raise PiRpcGatewayError("PI_TURN_QUESTION_REJECTED")
+        sidecar = self._runtime_root / "scripts" / "rpc-business-turn-gateway.mjs"
+        if not sidecar.is_file():
+            raise PiRpcGatewayError("PI_BUSINESS_TURN_SIDECAR_MISSING")
+        request_id = f"qa-core-pi-business-turn-{uuid4()}"
+        request = (
+            json.dumps(
+                {
+                    "id": request_id,
+                    "type": "business_single_turn",
+                    "outbound_domain": outbound_domain,
+                    "question": normalized_question,
+                }
+            )
+            + "\n"
+        )
+        tool_names = {str(item["name"]) for item in self._tool_registry.list_contracts()}
+        completed = self._run_sidecar(
+            sidecar,
+            request,
+            tool_bridge_socket=self._tool_bridge_socket(),
+            model_config=self._model_config,
+            timeout_seconds=_BUSINESS_TURN_TIMEOUT_SECONDS,
+        )
+        return _parse_business_turn_response(
+            completed.stdout,
+            expected_id=request_id,
+            expected_model=self._model_config,
+            outbound_domain=outbound_domain,
+            allowed_tools=tool_names,
         )
 
     def close(self) -> None:
@@ -359,6 +420,73 @@ def _parse_synthetic_model_probe_response(
         provider=expected_model.provider,
         model_id=expected_model.model_id,
         response_confirmed=True,
+        turn_summary=summary,
+    )
+
+
+def _parse_business_turn_response(
+    stdout: str,
+    *,
+    expected_id: str,
+    expected_model: PiExternalModelConfig,
+    outbound_domain: str,
+    allowed_tools: set[str],
+) -> PiBusinessTurnSummary:
+    if len(stdout.encode("utf-8")) > _MAX_RPC_OUTPUT_BYTES:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_TOO_LARGE")
+    try:
+        messages = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+    except json.JSONDecodeError as error:
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID") from error
+    if len(messages) != 1 or not isinstance(messages[0], dict):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    message = messages[0]
+    data = message.get("data")
+    if (
+        message.get("id") != expected_id
+        or message.get("type") != "response"
+        or message.get("command") != "business_single_turn"
+        or message.get("success") is not True
+        or not isinstance(data, dict)
+        or data.get("provider") != expected_model.provider
+        or data.get("modelId") != expected_model.model_id
+        or data.get("outboundDomain") != outbound_domain
+        or not isinstance(data.get("replyText"), str)
+        or not data["replyText"].strip()
+        or not isinstance(data.get("events"), list)
+    ):
+        raise PiRpcGatewayError("PI_RPC_RESPONSE_INVALID")
+    allowed_tool_names = frozenset(allowed_tools)
+    if not allowed_tool_names:
+        raise PiRpcGatewayError("PI_BUSINESS_TURN_TOOLS_EMPTY")
+    trace = PiTurnTrace(allowed_tool_names=allowed_tool_names)
+    try:
+        for raw_event in data["events"]:
+            event = raw_event if isinstance(raw_event, dict) else {}
+            event_type = event.get("type")
+            if event_type in {"tool_execution_start", "tool_execution_end"}:
+                trace.consume(
+                    {
+                        "type": event_type,
+                        "toolCallId": event.get("toolCallId", ""),
+                        "toolName": event.get("toolName", ""),
+                        "isError": event.get("isError", False),
+                    }
+                )
+            elif isinstance(event_type, str):
+                trace.consume({"type": event_type})
+            else:
+                raise PiTurnTraceError("PI_TURN_EVENT_INVALID")
+    except PiTurnTraceError as error:
+        raise PiRpcGatewayError("PI_BUSINESS_TURN_EVENT_INVALID") from error
+    summary = trace.summary()
+    if summary.state != "settled":
+        raise PiRpcGatewayError("PI_BUSINESS_TURN_EVENT_INVALID")
+    return PiBusinessTurnSummary(
+        provider=expected_model.provider,
+        model_id=expected_model.model_id,
+        outbound_domain=outbound_domain,
+        reply_text=data["replyText"],
         turn_summary=summary,
     )
 
