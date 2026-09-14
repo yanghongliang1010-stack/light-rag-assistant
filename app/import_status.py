@@ -77,6 +77,8 @@ class ImportTaskStatus:
     failed_step: str | None
     failure_message: str | None
     recommended_action: str | None
+    can_retry: bool
+    can_cancel: bool
 
 
 class ImportStatusService:
@@ -136,11 +138,12 @@ class ImportStatusService:
         )
         state = str(task["state"])
         failed_from_state = task["failed_from_state"]
+        cancelled = str(task["failure_code"] or "") == "CANCELLED_BY_OWNER"
         return ImportTaskStatus(
             task_id=task_id,
             batch_id=str(task["batch_id"]),
             state=state,
-            state_label=_STATE_LABELS.get(state, "状态未知"),
+            state_label="已取消" if cancelled else _STATE_LABELS.get(state, "状态未知"),
             attempt_no=int(task["attempt_no"]),
             created_at=task["created_at"],
             state_changed_at=task["state_changed_at"],
@@ -156,4 +159,6 @@ class ImportStatusService:
             ),
             failure_message=str(report["user_message"]) if report is not None else None,
             recommended_action=str(report["recommended_action"]) if report is not None else None,
+            can_retry=(state == "failed" and not cancelled and int(task["attempt_no"]) < 3),
+            can_cancel=state == "pending",
         )

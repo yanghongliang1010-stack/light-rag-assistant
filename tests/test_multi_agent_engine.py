@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -147,6 +148,43 @@ class FixedGraphExecutionEngineTests(unittest.TestCase):
         )
         self.assertEqual(outcome.trace.workflow_key, "structured-evidence")
 
+    def test_agent_lifecycle_selector_uses_candidate_policy_and_records_release_ref(self) -> None:
+        plane = build_default_control_plane()
+        registered = _registered(plane, "structured-evidence")
+        base = LocalMultiAgentControlPlane(agents=plane.list_agents(), workflows=(registered,))
+        candidate_agents = tuple(
+            replace(agent, version="v2") if agent.agent_key == "metric-evidence" else agent
+            for agent in base.list_agents()
+        )
+        candidate_plane = LocalMultiAgentControlPlane(
+            agents=candidate_agents, workflows=base.list_workflows()
+        )
+
+        class _CandidateSelector:
+            def control_plane_for_session(self, *, fallback, session_id):
+                self.assertIs(fallback, base)
+                self.assertEqual(session_id, "candidate-session")
+                return candidate_plane, "00000000-0000-4000-8000-000000000321"
+
+            def assertIs(self, left, right):
+                assert left is right
+
+            def assertEqual(self, left, right):
+                assert left == right
+
+        engine = FixedGraphExecutionEngine(
+            control_plane=base,
+            structured_metrics=_MetricsStub(self.metric_result),
+            authorized_rag=self.rag,
+            memory=self.memory,
+            agent_release_selector=_CandidateSelector(),
+        )
+        outcome = engine.run(
+            session_id="candidate-session", question="比较 2026-01-14 与 2026-01-15 的销售额"
+        )
+        self.assertEqual(outcome.trace.release_ref, "00000000-0000-4000-8000-000000000321")
+        self.assertEqual(outcome.result.execution_policy_ref, outcome.trace.policy_ref)
+
     def test_knowledge_graph_returns_authorized_source_with_version(self) -> None:
         engine = self._engine(metric=self.metric_result, registered=True)
         outcome = engine.run(session_id="s1", question="售后政策是什么？")
@@ -156,7 +194,7 @@ class FixedGraphExecutionEngineTests(unittest.TestCase):
         self.assertEqual(outcome.result.rag_evidence.knowledge_base_version_key, PUBLISHED_KB_KEY)
         self.assertEqual(len(outcome.result.sources), 1)
 
-    def test_mixed_graph_keeps_local_dual_evidence_when_composer_disabled(self) -> None:
+    def test_mixed_graph_uses_guarded_local_composer_without_model(self) -> None:
         engine = self._engine(metric=self.metric_result, registered=True)
         outcome = engine.run(session_id="s1", question="分析 2026-01-14 的销售额并参考售后政策")
 
@@ -166,7 +204,7 @@ class FixedGraphExecutionEngineTests(unittest.TestCase):
         self.assertIn("未生成经营结论", outcome.result.answer)
         steps = {step.step_key: step.status for step in outcome.trace.steps}
         self.assertEqual(steps["verify-evidence"], "ok")
-        self.assertEqual(steps["compose-explanation"], "skipped")
+        self.assertEqual(steps["compose-explanation"], "ok")
         self.assertEqual(outcome.trace.workflow_key, "mixed-evidence")
 
     def test_mixed_graph_degrades_when_rag_has_no_source(self) -> None:

@@ -372,7 +372,7 @@ class ImportAdmissionTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0016_multi_domain_fusion",
+                    "0029_product_inventory_tool_registration",
                 )
                 names = {
                     row[0]
@@ -388,6 +388,7 @@ class ImportAdmissionTests(unittest.TestCase):
                 "import_task_checkpoint",
                 "import_failure_report",
                 "knowledge_document",
+                "chat_session_context",
                 "knowledge_document_version",
                 "knowledge_base_version",
                 "knowledge_base_member",

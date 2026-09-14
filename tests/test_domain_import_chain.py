@@ -60,9 +60,33 @@ DOMAIN_SPECS = {
             "pipeline_amount",
         ],
         "rows": [
-            ["LEAD-10001", "商机", "官网", "华东", "已确认", "2026-01-15T10:00:00+08:00", "25000.00"],
-            ["LEAD-10002", "商机", "展会", "华南", "跟进中", "2026-01-15T10:00:00+08:00", "18000.00"],
-            ["LEAD-10003", "商机", "官网", "华东", "已确认", "2026-01-16T10:00:00+08:00", "12000.00"],
+            [
+                "LEAD-10001",
+                "商机",
+                "官网",
+                "华东",
+                "已确认",
+                "2026-01-15T10:00:00+08:00",
+                "25000.00",
+            ],
+            [
+                "LEAD-10002",
+                "商机",
+                "展会",
+                "华南",
+                "跟进中",
+                "2026-01-15T10:00:00+08:00",
+                "18000.00",
+            ],
+            [
+                "LEAD-10003",
+                "商机",
+                "官网",
+                "华东",
+                "已确认",
+                "2026-01-16T10:00:00+08:00",
+                "12000.00",
+            ],
         ],
         "fact_table": lead_pipeline_fact,
         "checkpoint": "LEAD_FACTS_STAGED",
@@ -78,9 +102,23 @@ DOMAIN_SPECS = {
             "refund_amount",
         ],
         "rows": [
-            ["RFD-10001", "ORD-10001", "退款完成", "七天无理由", "2026-01-15T10:00:00+08:00", "110.00"],
+            [
+                "RFD-10001",
+                "ORD-10001",
+                "退款完成",
+                "七天无理由",
+                "2026-01-15T10:00:00+08:00",
+                "110.00",
+            ],
             ["RFD-10002", "ORD-10002", "处理中", "商品破损", "2026-01-15T10:00:00+08:00", "80.00"],
-            ["RFD-10003", "ORD-10003", "已关闭", "七天无理由", "2026-01-16T10:00:00+08:00", "60.00"],
+            [
+                "RFD-10003",
+                "ORD-10003",
+                "已关闭",
+                "七天无理由",
+                "2026-01-16T10:00:00+08:00",
+                "60.00",
+            ],
         ],
         "fact_table": refund_detail_fact,
         "checkpoint": "REFUND_FACTS_STAGED",
@@ -146,14 +184,10 @@ class DomainImportChainTests(unittest.TestCase):
         with self.engine.connect() as connection:
             versions = connection.execute(select(data_version)).mappings().all()
         current_published = [
-            v
-            for v in versions
-            if v["visibility_state"] == "published" and v["retired_at"] is None
+            v for v in versions if v["visibility_state"] == "published" and v["retired_at"] is None
         ]
         self.assertEqual(len(current_published), 1)
-        self.assertEqual(
-            current_published[0]["data_version_id"], result.candidate_data_version_id
-        )
+        self.assertEqual(current_published[0]["data_version_id"], result.candidate_data_version_id)
         self.assertEqual(sum(1 for v in versions if v["visibility_state"] == "published"), 2)
 
     def test_mixed_domain_kinds_are_rejected(self) -> None:
@@ -269,10 +303,7 @@ class DomainImportChainTests(unittest.TestCase):
                 paths[extra_kind] = extra_path
             connection.execute(
                 import_file.insert(),
-                [
-                    self._file_values(batch_id, file_kind, paths[file_kind])
-                    for file_kind in kinds
-                ],
+                [self._file_values(batch_id, file_kind, paths[file_kind]) for file_kind in kinds],
             )
             connection.execute(
                 import_task.insert().values(

@@ -37,8 +37,6 @@ class PiTurnTrace:
     """关联一轮 Pi 事件，确保工具结束事件能对应已开始的白名单工具。"""
 
     def __init__(self, *, allowed_tool_names: frozenset[str]) -> None:
-        if not allowed_tool_names:
-            raise ValueError("PI_TURN_ALLOWED_TOOLS_REQUIRED")
         self._allowed_tool_names = allowed_tool_names
         self._started = False
         self._ended = False

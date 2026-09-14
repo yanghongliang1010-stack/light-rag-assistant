@@ -49,6 +49,9 @@ try {
         ...(process.env.QA_CORE_PI_TOOL_BRIDGE_SOCKET
           ? { QA_CORE_PI_TOOL_BRIDGE_SOCKET: process.env.QA_CORE_PI_TOOL_BRIDGE_SOCKET }
           : {}),
+        ...(process.env.QA_CORE_PI_TOOL_POLICY_TOKEN
+          ? { QA_CORE_PI_TOOL_POLICY_TOKEN: process.env.QA_CORE_PI_TOOL_POLICY_TOKEN }
+          : {}),
       },
       stdio: ["pipe", "pipe", "pipe"],
     },

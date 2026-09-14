@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import redis
 from sqlalchemy import text
@@ -18,7 +19,7 @@ from app.settings import get_mixed_model_settings
 from app.worker_heartbeat import heartbeat_max_age_seconds, worker_heartbeat_age_seconds
 
 SERVICE_NAME = "nes-ai-qa-core"
-SERVICE_VERSION = "1.3.0"
+SERVICE_VERSION = "1.4.0"
 SUPPORTED_ENVIRONMENTS = frozenset({"dev", "test", "pilot"})
 
 
@@ -46,8 +47,15 @@ def readiness() -> ReadinessResponse:
         )
 
     if environment == "pilot":
-        database = _pilot_database_component()
-        broker = _pilot_redis_component()
+        # PostgreSQL and Redis are independent, bounded local probes.  Run them
+        # together so a healthy Pilot is not incorrectly declared unavailable by
+        # an upstream health-check timeout equal to one individual probe limit.
+        # Keep the result order stable for the documented API contract.
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="qa-core-ready") as executor:
+            database_future = executor.submit(_pilot_database_component)
+            broker_future = executor.submit(_pilot_redis_component)
+            database = database_future.result()
+            broker = broker_future.result()
         return ReadinessResponse(
             status="ready"
             if database.state == "READY" and broker.state == "READY"
@@ -62,6 +70,7 @@ def readiness() -> ReadinessResponse:
             ],
         )
 
+    external_ai = _local_external_ai_component()
     return ReadinessResponse(
         status="ready",
         environment=environment,
@@ -79,13 +88,27 @@ def readiness() -> ReadinessResponse:
                 required=False,
                 reason="正式数据库尚未接入公开演示链路。",
             ),
-            DependencyStatusResponse(
-                name="external_ai",
-                state="DISABLED_BY_POLICY",
-                required=False,
-                reason="测试和默认本地演示不调用外部 AI。",
-            ),
+            external_ai,
         ],
+    )
+
+
+def _local_external_ai_component() -> DependencyStatusResponse:
+    """开发/测试环境也如实展示模型开关；健康检查始终不发送请求。"""
+    pi_enabled = os.getenv("QA_CORE_PI_EXTERNAL_MODEL_ENABLED", "false").strip().lower() == "true"
+    external_enabled = os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "false").strip().lower() == "true"
+    if pi_enabled and external_enabled:
+        return DependencyStatusResponse(
+            name="external_ai",
+            state="CONFIGURED_NOT_VERIFIED",
+            required=False,
+            reason="外部模型开关已开启；健康检查不会调用模型，实际可用性须由受控回合验证。",
+        )
+    return DependencyStatusResponse(
+        name="external_ai",
+        state="DISABLED_BY_POLICY",
+        required=False,
+        reason="测试和默认本地演示未启用外部 AI 调用。",
     )
 
 

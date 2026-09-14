@@ -13,7 +13,7 @@ from pathlib import Path
 
 from app.commerce import CommerceStore
 from app.pi_tool_bridge import PiToolBridgeServer
-from app.tool_registry import create_read_only_tool_registry
+from app.tool_registry import ToolAccessContext, create_read_only_tool_registry
 
 
 class PiToolBridgeTests(unittest.TestCase):
@@ -31,12 +31,22 @@ class PiToolBridgeTests(unittest.TestCase):
         )
         self.bridge = PiToolBridgeServer(registry)
         self.socket_path = self.bridge.start()
+        self.policy_token = self.bridge.issue_policy(
+            ToolAccessContext(
+                actor_role="owner",
+                read_only=True,
+                agent_key="product-evidence",
+                allowed_tool_names=frozenset({"get_product"}),
+                policy_ref="test-policy",
+                require_agent_policy=True,
+            )
+        )
 
     def tearDown(self) -> None:
         self.bridge.close()
         self.directory.cleanup()
 
-    def test_bridge_uses_private_socket_and_only_server_side_owner_context(self) -> None:
+    def test_bridge_uses_private_socket_and_only_server_side_policy_context(self) -> None:
         self.assertEqual(stat.S_IMODE(self.socket_path.stat().st_mode), 0o600)
         response = _request(
             self.socket_path,
@@ -45,6 +55,7 @@ class PiToolBridgeTests(unittest.TestCase):
                 "type": "tool_call",
                 "tool_name": "get_product",
                 "arguments": {"product_id": "P1001"},
+                "policy_token": self.policy_token,
             },
         )
         self.assertEqual(response["id"], "bridge-test-1")
@@ -60,6 +71,7 @@ class PiToolBridgeTests(unittest.TestCase):
                 "type": "tool_call",
                 "tool_name": "get_product",
                 "arguments": {"product_id": "P1001"},
+                "policy_token": self.policy_token,
                 "actor_role": "owner",
             },
         )
@@ -76,6 +88,7 @@ class PiToolBridgeTests(unittest.TestCase):
         environment = {
             "PATH": os.environ.get("PATH", ""),
             "QA_CORE_PI_TOOL_BRIDGE_SOCKET": str(self.socket_path),
+            "QA_CORE_PI_TOOL_POLICY_TOKEN": self.policy_token,
         }
         completed = subprocess.run(
             ["node", str(script)],
@@ -91,6 +104,31 @@ class PiToolBridgeTests(unittest.TestCase):
         self.assertTrue(result["success"])
         self.assertEqual(result["tool_name"], "get_product")
         self.assertEqual(result["data"]["product_id"], "P1001")
+
+    def test_bridge_denies_unknown_or_revoked_policy_before_tool_execution(self) -> None:
+        denied = _request(
+            self.socket_path,
+            {
+                "id": "bridge-test-3",
+                "type": "tool_call",
+                "tool_name": "get_product",
+                "arguments": {"product_id": "P1001"},
+                "policy_token": "not-a-real-policy",
+            },
+        )
+        self.assertEqual(denied["result"]["error_code"], "TOOL_BRIDGE_POLICY_DENIED")
+        self.bridge.revoke_policy(self.policy_token)
+        revoked = _request(
+            self.socket_path,
+            {
+                "id": "bridge-test-4",
+                "type": "tool_call",
+                "tool_name": "get_product",
+                "arguments": {"product_id": "P1001"},
+                "policy_token": self.policy_token,
+            },
+        )
+        self.assertEqual(revoked["result"]["error_code"], "TOOL_BRIDGE_POLICY_DENIED")
 
 
 def _request(socket_path: Path, request: dict[str, object]) -> dict[str, object]:

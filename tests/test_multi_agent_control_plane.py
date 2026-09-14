@@ -1,6 +1,8 @@
 import unittest
 
+from app.agent_skill_registry import skill_names_for
 from app.multi_agent_control_plane import (
+    EXPECTED_REGISTRY_COUNTS,
     AgentDefinition,
     AgentRole,
     DefinitionState,
@@ -17,10 +19,14 @@ class MultiAgentControlPlaneTests(unittest.TestCase):
     def setUp(self) -> None:
         self.control_plane = build_default_control_plane()
 
-    def test_default_registry_has_twelve_least_privilege_agents(self) -> None:
+    def test_default_registry_has_thirteen_least_privilege_agents(self) -> None:
         agents = {agent.agent_key: agent for agent in self.control_plane.list_agents()}
 
-        self.assertEqual(len(agents), 12)
+        self.assertEqual(len(agents), 13)
+        self.assertEqual(
+            agents["product-evidence"].tool_names,
+            ("get_product", "list_inventory", "get_product_performance", "get_order_snapshot"),
+        )
         self.assertEqual(agents["metric-evidence"].tool_names, ("query_metric",))
         self.assertEqual(
             agents["knowledge-evidence"].tool_names,
@@ -47,6 +53,17 @@ class MultiAgentControlPlaneTests(unittest.TestCase):
         self.assertTrue(
             all(len(set(agent.tool_names)) == len(agent.tool_names) for agent in agents.values())
         )
+        self.assertTrue(all(len(agent.skill_names) == 2 for agent in agents.values()))
+
+    def test_default_agents_bind_existing_two_skill_contracts(self) -> None:
+        agents = self.control_plane.list_agents()
+        agents_by_key = {agent.agent_key: agent for agent in agents}
+
+        self.assertEqual(
+            agents_by_key["coordinator"].skill_names,
+            ("route-selection", "delegation-budget"),
+        )
+        self.assertEqual(len({skill for agent in agents for skill in agent.skill_names}), 26)
 
     def test_default_registry_has_nine_draft_fixed_workflows(self) -> None:
         workflows = self.control_plane.list_workflows()
@@ -67,8 +84,10 @@ class MultiAgentControlPlaneTests(unittest.TestCase):
         self.assertEqual(status["deployment_mode"], "local_single_workspace")
         self.assertEqual(status["control_plane_state"], "ready")
         self.assertEqual(status["workflow_execution_state"], "not_implemented")
-        self.assertEqual(status["registered_agent_count"], 12)
-        self.assertEqual(status["registered_workflow_count"], 9)
+        self.assertEqual(status["registered_agent_count"], EXPECTED_REGISTRY_COUNTS["agents"])
+        self.assertEqual(status["registered_workflow_count"], EXPECTED_REGISTRY_COUNTS["workflows"])
+        self.assertEqual(status["registered_skill_count"], EXPECTED_REGISTRY_COUNTS["skills"])
+        self.assertEqual(status["registered_tool_count"], EXPECTED_REGISTRY_COUNTS["tools"])
 
     def test_structured_plan_selects_only_metric_path(self) -> None:
         preview = self.control_plane.preview("查询 2026-09-01 的销售额")
@@ -155,6 +174,7 @@ class MultiAgentControlPlaneTests(unittest.TestCase):
             state=DefinitionState.REGISTERED,
             can_delegate=True,
             can_write=can_write,
+            skill_names=skill_names_for("coordinator"),
         )
 
     @staticmethod

@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine
 
 from app import import_models  # noqa: F401
 from app.auth_bootstrap import metadata
-from app.import_models import agent_run, agent_run_step
+from app.import_models import agent_run, agent_run_step, operational_metric_point
 from app.knowledge_store import (
     DatabaseAuthorizedRagService,
     KnowledgeBasePublisher,
@@ -26,7 +28,12 @@ from app.multi_agent_control_plane import (
     build_default_control_plane,
 )
 from app.multi_agent_engine import FixedGraphExecutionEngine
-from app.multi_agent_recorder import SqlMultiAgentRunRecorder
+from app.multi_agent_recorder import (
+    InMemoryMultiAgentRunRecorder,
+    MultiAgentRecordingError,
+    SqlMultiAgentRunRecorder,
+    recorder_from_environment,
+)
 from app.structured_metrics import (
     MetricName,
     MetricQueryPlan,
@@ -57,6 +64,18 @@ def _registered(plane: LocalMultiAgentControlPlane, key: str) -> WorkflowDefinit
 
 
 class MultiAgentRunRecorderTests(unittest.TestCase):
+    def test_persisted_recorder_environment_requires_postgresql(self) -> None:
+        environment = {
+            "QA_CORE_TESTING": "true",
+            "QA_CORE_ENV": "pilot",
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "false",
+            "QA_CORE_MULTI_AGENT_RECORDING_ENABLED": "true",
+            "QA_CORE_DATABASE_URL": "sqlite:///not-a-pilot.sqlite3",
+        }
+        with patch.dict("os.environ", environment, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "REQUIRES_POSTGRESQL"):
+                recorder_from_environment()
+
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.engine = create_engine(f"sqlite:///{Path(self.directory.name) / 'runs.sqlite3'}")
@@ -119,6 +138,12 @@ class MultiAgentRunRecorderTests(unittest.TestCase):
         self.assertEqual(runs[0].run_state, "completed")
         self.assertEqual(runs[0].answer_mode, "controlled_metric")
         self.assertFalse(runs[0].model_called)
+        self.assertEqual(runs[0].execution_agent_key, "metric-evidence")
+        self.assertIsNotNone(runs[0].policy_ref)
+        self.assertTrue(runs[0].skill_revisions)
+        self.assertEqual(runs[0].token_status, "unknown")
+        self.assertEqual(runs[0].cost_status, "unknown")
+        self.assertRegex(runs[0].idempotency_ref or "", r"^[a-p]{24}$")
 
         detail = self.recorder.load_run(runs[0].run_id)
         self.assertIsNotNone(detail)
@@ -126,15 +151,29 @@ class MultiAgentRunRecorderTests(unittest.TestCase):
         self.assertEqual(detail.steps[1]["step_key"], "fetch-metric")
         self.assertEqual(detail.steps[1]["agent_key"], "metric-evidence")
         self.assertEqual(detail.steps[1]["step_state"], "ok")
+        self.assertIsNone(detail.steps[1]["tool_name"])
+        self.assertEqual(detail.steps[1]["retry_count"], 0)
+        self.assertEqual(detail.execution_agent_key, "metric-evidence")
+        self.assertRegex(detail.idempotency_ref or "", r"^[a-p]{24}$")
         # 记录绝不包含问题、答案、证据正文或业务数值。
         with self.engine.connect() as connection:
             raw = connection.execute(agent_run.select()).mappings().one()
             step_row = connection.execute(agent_run_step.select()).mappings().first()
+            metric_rows = connection.execute(operational_metric_point.select()).mappings().all()
         body_text = " ".join(str(value) for value in raw.values())
         step_text = " ".join(str(value) for value in step_row.values())
         for forbidden in ("销售额", "190", "比较 2026", "结构化事实"):
             self.assertNotIn(forbidden, body_text)
             self.assertNotIn(forbidden, step_text)
+            self.assertTrue(all(forbidden not in str(row) for row in metric_rows))
+        self.assertTrue(
+            any(
+                row["dimension_type"] == "workflow"
+                and row["dimension_key"] == "structured-evidence"
+                and row["metric_key"] == "run_count"
+                for row in metric_rows
+            )
+        )
 
     def test_failed_rag_run_is_recorded_as_failed_with_steps(self) -> None:
         rag = DatabaseAuthorizedRagService(self.engine)
@@ -149,6 +188,47 @@ class MultiAgentRunRecorderTests(unittest.TestCase):
         detail = self.recorder.load_run(runs[0].run_id)
         states = {step["step_key"]: step["step_state"] for step in detail.steps}
         self.assertEqual(states["fetch-knowledge"], "failed")
+
+    def test_recorder_rejects_unregistered_or_tool_mismatched_trace_identity(self) -> None:
+        outcome = self._engine(rag=DatabaseAuthorizedRagService(self.engine)).run(
+            session_id="s1", question="查询 2026-01-14 的销售额"
+        )
+        with self.assertRaisesRegex(MultiAgentRecordingError, "EXECUTION_AGENT_INVALID"):
+            self.recorder.save(
+                replace(
+                    outcome,
+                    result=replace(outcome.result, execution_agent_key="pi-tool-agent"),
+                )
+            )
+        mismatched_steps = tuple(
+            replace(step, tool_name="get_product") if step.agent_key == "metric-evidence" else step
+            for step in outcome.trace.steps
+        )
+        with self.assertRaisesRegex(MultiAgentRecordingError, "STEP_TOOL_OWNER_INVALID"):
+            self.recorder.save(
+                replace(outcome, trace=replace(outcome.trace, steps=mismatched_steps))
+            )
+
+    def test_mock_recorder_keeps_only_safe_ephemeral_step_metadata(self) -> None:
+        recorder = InMemoryMultiAgentRunRecorder(maximum_runs=2)
+        engine = FixedGraphExecutionEngine(
+            control_plane=LocalMultiAgentControlPlane(
+                agents=build_default_control_plane().list_agents(),
+                workflows=(_registered(build_default_control_plane(), "structured-evidence"),),
+            ),
+            structured_metrics=_MetricsStub(self.metric_result),
+            authorized_rag=DatabaseAuthorizedRagService(self.engine),
+            memory=self.memory,
+            run_recorder=recorder,
+        )
+        engine.run(session_id="s1", question="查询 2026-01-14 的销售额")
+        run = recorder.list_runs()[0]
+        self.assertEqual(run.workflow_key, "structured-evidence")
+        self.assertEqual(run.execution_agent_key, "metric-evidence")
+        self.assertTrue(run.steps)
+        serialized = str(run)
+        self.assertNotIn("2026-01-14 的销售额", serialized)
+        self.assertNotIn("190.00", serialized)
 
 
 if __name__ == "__main__":

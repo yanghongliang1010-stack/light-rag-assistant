@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from app.routing import Intent, route_question
 
@@ -18,10 +19,47 @@ class RoutingTests(unittest.TestCase):
     def test_product_price_routes_to_product_query(self) -> None:
         self.assertEqual(route_question("这个商品多少钱？").intent, Intent.PRODUCT_QUERY)
 
+    def test_product_strategy_routes_to_distinct_product_analysis(self) -> None:
+        for question in (
+            "帮我分析一下这个耳机怎么卖好一些",
+            "P1001 如何推广？",
+            "这个商品怎么提升销量？",
+        ):
+            with self.subTest(question=question):
+                decision = route_question(question)
+                self.assertEqual(decision.intent, Intent.PRODUCT_ANALYSIS)
+                self.assertEqual(decision.reason_code, "PRODUCT_FACT_AND_PERFORMANCE_REQUIRED")
+
     def test_inventory_is_unavailable_before_product_demo_route(self) -> None:
         decision = route_question("P1001 库存多少？")
         self.assertEqual(decision.intent, Intent.UNAVAILABLE)
         self.assertEqual(decision.reason_code, "MISSING_INVENTORY_SNAPSHOT")
+
+    def test_pilot_tool_mock_routes_inventory_to_product_query(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "QA_CORE_ENV": "pilot",
+                "QA_CORE_PILOT_MOCK_TOOLS_ENABLED": "true",
+            },
+            clear=True,
+        ):
+            decision = route_question("P1001 库存多少？")
+        self.assertEqual(decision.intent, Intent.PRODUCT_QUERY)
+        self.assertEqual(decision.reason_code, "MOCK_INVENTORY_SNAPSHOT_AVAILABLE")
+
+    def test_pilot_tool_mock_routes_inventory_list_to_distinct_inventory_query(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "QA_CORE_ENV": "pilot",
+                "QA_CORE_PILOT_MOCK_TOOLS_ENABLED": "true",
+            },
+            clear=True,
+        ):
+            decision = route_question("库存还剩哪些商品？")
+        self.assertEqual(decision.intent, Intent.INVENTORY_QUERY)
+        self.assertEqual(decision.reason_code, "MOCK_INVENTORY_LIST_AVAILABLE")
 
     def test_external_catalog_product_inventory_routes_to_product_query(self) -> None:
         decision = route_question("DUMMY-7 商品库存多少？")

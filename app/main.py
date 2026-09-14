@@ -1,8 +1,11 @@
 """NES-AI 前置问答能力独立演示版的 FastAPI 入口。"""
 
+import asyncio
+import json
 import os
 from datetime import date
 from pathlib import Path
+from threading import Event, Lock
 from time import perf_counter
 from uuid import uuid4
 
@@ -18,12 +21,14 @@ from fastapi import (
     status,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from app.agent_lifecycle import AgentLifecycleError, AgentLifecycleService
 from app.agent_runtime import AgentRuntimeRequest, runtime_from_environment
+from app.agent_skill_registry import skill_details_for
 from app.ai_metrics import ai_runtime_metrics
 from app.auth_service import (
     SESSION_COOKIE_NAME,
@@ -35,6 +40,14 @@ from app.commerce import CommerceStore, catalog_source_from_environment
 from app.document_store import MAX_DOCUMENT_BYTES, DocumentStore
 from app.domain_services import domain_services_from_environment
 from app.execution_records import recorder_from_environment
+from app.feedback_store import (
+    FeedbackRecord,
+    FeedbackStoreError,
+)
+from app.feedback_store import (
+    store_from_environment as feedback_store_from_environment,
+)
+from app.import_actions import ImportTaskActionError, ImportTaskActionService
 from app.import_admission import (
     ImportAdmissionError,
     ImportSubmission,
@@ -43,6 +56,7 @@ from app.import_admission import (
     service_from_environment as import_service_from_environment,
 )
 from app.import_metrics import ImportMetricsService
+from app.import_preview import ImportPreviewError, preview_import_files
 from app.import_status import ImportStatusService
 from app.knowledge_store import (
     KnowledgeBasePublisher,
@@ -53,8 +67,10 @@ from app.knowledge_store import (
 )
 from app.memory import ConversationMemory
 from app.mixed_analysis import MixedAnalysisService
+from app.mock_system import mock_system_from_environment, pilot_mock_tools_from_environment
 from app.multi_agent_control_plane import (
     AgentDefinition,
+    DefinitionState,
     WorkflowDefinition,
     WorkflowStepDefinition,
 )
@@ -73,27 +89,63 @@ from app.observability import (
     log_event,
     new_correlation_id,
 )
+from app.operational_observability import (
+    ImprovementCandidate,
+    OperationalAlert,
+    OperationalObservabilityError,
+)
+from app.operational_observability import (
+    store_from_environment as observability_store_from_environment,
+)
+from app.persistent_memory import (
+    repository_from_environment as conversation_context_repository_from_environment,
+)
 from app.pi_rpc_gateway import pi_gateway_from_environment
 from app.query_versions import resolve_current_published_data_version
 from app.readiness import liveness, readiness
+from app.release_gates import (
+    ReleaseGateEvaluationError,
+    ReleaseGateEvaluator,
+    baseline_quality_summary,
+    load_evaluation_snapshot,
+)
+from app.release_governance import (
+    ReleaseCandidate,
+    ReleaseGovernanceError,
+    ReleaseGovernanceStore,
+)
+from app.release_selector import ReleaseWorkflowSelector
 from app.schemas import (
     AgentDefinitionResponse,
+    AgentDraftCreateRequest,
     AgentEvalBaselineResponse,
+    AgentLifecycleBaselineRequest,
+    AgentLifecycleCandidateCreateRequest,
     AgentPlanPreviewRequest,
     AgentPlanPreviewResponse,
     AgentRunDetailResponse,
     AgentRunSummaryResponse,
+    AgentSkillResponse,
+    AgentValidationResponse,
     AiMetricsSnapshotResponse,
     ApiMetricsSnapshotResponse,
     AuthSessionResponse,
     ChatRequest,
     ChatResponse,
+    ChatStreamRequest,
     DocumentResponse,
+    FeedbackResponse,
+    FeedbackStatusUpdateRequest,
+    FeedbackSubmitRequest,
     HealthResponse,
     ImportAdmissionResponse,
     ImportCompletedStepResponse,
     ImportMetricsSnapshotResponse,
+    ImportPreviewResponse,
+    ImportTaskActionResponse,
     ImportTaskStatusResponse,
+    ImprovementCandidateActionRequest,
+    ImprovementCandidateResponse,
     KnowledgeBasePublishRequest,
     KnowledgeBasePublishResponse,
     KnowledgeBaseVersionSummaryResponse,
@@ -102,15 +154,32 @@ from app.schemas import (
     MemoryClearResponse,
     MetricEvidenceResponse,
     MultiAgentPlatformStatusResponse,
+    OperationalAlertAcknowledgeRequest,
+    OperationalAlertResponse,
+    OperationalTrendPointResponse,
     OrderResponse,
     ProductResponse,
     RagEvidenceResponse,
     ReadinessResponse,
+    ReleaseActionRequest,
+    ReleaseBaselineRequest,
+    ReleaseCandidateCreateRequest,
+    ReleaseCandidateDetailResponse,
+    ReleaseCandidateResponse,
+    ReleaseEventResponse,
+    ReleaseHealthRequest,
+    ReleaseRolloutRequest,
+    SessionContextResponse,
     SourceResponse,
     SystemStatusResponse,
     WorkflowDefinitionResponse,
-    WorkflowPublishResponse,
+    WorkflowDiffResponse,
+    WorkflowDraftCreateRequest,
+    WorkflowPublishRequest,
     WorkflowStepResponse,
+    WorkflowValidationResponse,
+    WriteOperationPreviewRequest,
+    WriteOperationPreviewResponse,
 )
 from app.service import EcommerceAssistant
 from app.settings import bailian_rag_status, load_dotenv
@@ -118,23 +187,54 @@ from app.structured_metrics import service_from_environment as structured_metric
 from app.supervisor_engine import SupervisorExecutionEngine
 from app.tool_registry import create_read_only_tool_registry
 from app.web_security import https_enabled, issue_csrf_cookie, require_csrf
+from app.write_operation_contract import (
+    WriteOperationContractError,
+    preview_future_write_operation,
+)
 
 app = FastAPI(
     title="NES-AI 电商智能问答 Core",
     description="意图路由、只读工具、会话记忆和可降级 RAG。",
-    version="1.3.0",
+    version="1.4.0",
 )
+MOCK_EXPERIENCE_USER_ID = "mock-local-experience"
 load_dotenv()
 configure_private_file_logging_from_environment()
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 store = DocumentStore(Path("data"))
-commerce_store = CommerceStore(Path("data"), catalog_source=catalog_source_from_environment())
-conversation_memory = ConversationMemory()
-structured_metrics = structured_metrics_from_environment()
-authorized_rag = authorized_rag_from_environment()
+feedback_store = feedback_store_from_environment()
+operational_observability_store = observability_store_from_environment()
+mock_system = mock_system_from_environment()
+pilot_mock_tools = pilot_mock_tools_from_environment()
+tool_mock_system = mock_system or pilot_mock_tools
+# Pilot/default 沿用实体与低风险偏好 Memory；公开合成工具 Mock（含已认证
+# Pilot 工具 Mock）才保存受限的最近会话片段，供同一浏览器会话理解指代。
+conversation_memory = ConversationMemory(
+    retain_recent_turns=tool_mock_system is not None,
+    context_repository=conversation_context_repository_from_environment(),
+)
+commerce_store = (
+    tool_mock_system.commerce
+    if tool_mock_system is not None
+    else CommerceStore(Path("data"), catalog_source=catalog_source_from_environment())
+)
+structured_metrics = (
+    tool_mock_system.retail_metrics
+    if tool_mock_system is not None
+    else structured_metrics_from_environment()
+)
+authorized_rag = (
+    tool_mock_system.authorized_rag
+    if tool_mock_system is not None
+    else authorized_rag_from_environment()
+)
 knowledge_publisher = knowledge_publisher_from_environment()
-domain_services = domain_services_from_environment()
+domain_services = (
+    tool_mock_system.domain_services
+    if tool_mock_system is not None
+    else domain_services_from_environment()
+)
 assistant = EcommerceAssistant(
     store,
     commerce_store,
@@ -146,6 +246,9 @@ assistant = EcommerceAssistant(
         if structured_metrics is not None and authorized_rag is not None
         else None
     ),
+    product_performance=tool_mock_system.product_performance
+    if tool_mock_system is not None
+    else None,
     execution_recorder=recorder_from_environment(),
 )
 pi_tool_registry = create_read_only_tool_registry(
@@ -155,20 +258,72 @@ pi_tool_registry = create_read_only_tool_registry(
     finance_metrics=domain_services.finance_metrics if domain_services is not None else None,
     crm_metrics=domain_services.crm_metrics if domain_services is not None else None,
     snapshot_services=domain_services.snapshot_services if domain_services is not None else None,
+    product_performance=tool_mock_system.product_performance
+    if tool_mock_system is not None
+    else None,
 )
-pi_gateway = pi_gateway_from_environment(tool_registry=pi_tool_registry)
+pi_gateway = pi_gateway_from_environment(
+    tool_registry=pi_tool_registry,
+    memory=conversation_memory,
+)
 multi_agent_definition_store: MultiAgentDefinitionStore | None = store_from_environment()
 multi_agent_control_plane = (
     multi_agent_definition_store.control_plane()
     if multi_agent_definition_store is not None
     else control_plane_from_environment()
 )
+release_governance_store = (
+    ReleaseGovernanceStore(multi_agent_definition_store.engine)
+    if multi_agent_definition_store is not None
+    else None
+)
+release_gate_evaluator = ReleaseGateEvaluator(
+    control_plane=multi_agent_control_plane,
+    tool_registry=pi_tool_registry,
+)
+release_workflow_selector = (
+    ReleaseWorkflowSelector(
+        release_store=release_governance_store,
+        definition_store=multi_agent_definition_store,
+        reviewed_contract_ref_provider=lambda: release_gate_evaluator.reviewed_contract_ref(),
+    )
+    if release_governance_store is not None and multi_agent_definition_store is not None
+    else None
+)
+agent_lifecycle_service = (
+    AgentLifecycleService(
+        definition_store=multi_agent_definition_store,
+        release_store=release_governance_store,
+        reviewed_contract_ref_provider=lambda: release_gate_evaluator.reviewed_contract_ref(),
+    )
+    if release_governance_store is not None and multi_agent_definition_store is not None
+    else None
+)
 multi_agent_run_recorder = run_recorder_from_environment()
+# 仅保存活跃流的随机客户端轮次与取消信号；不保存问题、答案或模型正文。
+_active_chat_streams: dict[str, Event] = {}
+_active_chat_streams_lock = Lock()
 
 
 def _reload_engines() -> None:
     """工作流发布后重建固定图与 Supervisor 引擎，使新定义即时生效。"""
-    global multi_agent_engine, multi_agent_supervisor_engine
+    global \
+        multi_agent_engine, \
+        multi_agent_supervisor_engine, \
+        release_gate_evaluator, \
+        agent_lifecycle_service
+    release_gate_evaluator = ReleaseGateEvaluator(
+        control_plane=multi_agent_control_plane,
+        tool_registry=pi_tool_registry,
+    )
+    if multi_agent_definition_store is not None and release_governance_store is not None:
+        agent_lifecycle_service = AgentLifecycleService(
+            definition_store=multi_agent_definition_store,
+            release_store=release_governance_store,
+            reviewed_contract_ref_provider=lambda: release_gate_evaluator.reviewed_contract_ref(),
+        )
+    if pi_gateway is not None:
+        pi_gateway.set_control_plane(multi_agent_control_plane)
     multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
     multi_agent_supervisor_engine = (
         SupervisorExecutionEngine(
@@ -179,7 +334,7 @@ def _reload_engines() -> None:
             recorder=multi_agent_run_recorder,
         )
         if multi_agent_engine is not None
-        and os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() == "supervisor"
+        and os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() in {"supervisor", "pi"}
         else None
     )
 
@@ -196,11 +351,20 @@ def _build_multi_agent_engine(control_plane) -> FixedGraphExecutionEngine | None
         run_recorder=multi_agent_run_recorder,
         finance_metrics=domain_services.finance_metrics if domain_services is not None else None,
         crm_metrics=domain_services.crm_metrics if domain_services is not None else None,
-        snapshot_services=domain_services.snapshot_services if domain_services is not None else None,
+        snapshot_services=domain_services.snapshot_services
+        if domain_services is not None
+        else None,
+        release_selector=release_workflow_selector,
+        agent_release_selector=agent_lifecycle_service,
+        # 固定图、Supervisor 与 Pi sidecar 共享同一 Tool Gateway；Agent 权限和
+        # 参数校验不能因运行时分支而绕过。
+        tool_registry=pi_tool_registry,
     )
 
 
 multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
+if pi_gateway is not None:
+    pi_gateway.set_control_plane(multi_agent_control_plane)
 multi_agent_supervisor_engine = (
     SupervisorExecutionEngine(
         control_plane=multi_agent_control_plane,
@@ -210,12 +374,13 @@ multi_agent_supervisor_engine = (
         recorder=multi_agent_run_recorder,
     )
     if multi_agent_engine is not None
-    and os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() == "supervisor"
+    and os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() in {"supervisor", "pi"}
     else None
 )
 agent_runtime = runtime_from_environment(
     assistant,
     pi_gateway=pi_gateway,
+    run_recorder=multi_agent_run_recorder,
     multi_agent_engine=multi_agent_engine,
     supervisor_engine=multi_agent_supervisor_engine,
 )
@@ -316,12 +481,14 @@ def _requires_authenticated_user(request: Request) -> bool:
         "/chat",
         "/documents",
         "/api/v1/chat",
+        "/api/v1/chat/stream",
         "/api/v1/documents",
         "/api/v1/imports",
         "/api/v1/knowledge-bases",
     } or request.url.path.startswith(
         (
             "/api/v1/chat/sessions/",
+            "/api/v1/chat/streams/",
             "/api/v1/products",
             "/api/v1/orders",
             "/api/v1/imports",
@@ -329,6 +496,9 @@ def _requires_authenticated_user(request: Request) -> bool:
             "/api/v1/agent-runs",
             "/api/v1/workflows",
             "/api/v1/agent-plans",
+            "/api/v1/feedback",
+            "/api/v1/admin/feedback",
+            "/api/v1/releases",
         )
     )
 
@@ -437,6 +607,12 @@ def _require_import_status_service() -> ImportStatusService:
     return ImportStatusService(service.engine)  # type: ignore[union-attr]
 
 
+def _require_import_task_action_service() -> ImportTaskActionService:
+    """人工动作复用同一 Pilot 导入服务与队列，不开放文件或自由任务投递。"""
+    service, _ = _require_import_admission()
+    return ImportTaskActionService(service.engine, service.dispatcher)  # type: ignore[union-attr]
+
+
 def _require_import_metrics_service() -> ImportMetricsService:
     """指标只读取已通过 Pilot 门禁的任务数据库，不读取文件或 broker。"""
     service, _ = _require_import_admission()
@@ -486,6 +662,11 @@ def logout(request: Request, response: Response) -> Response:
 
 @app.get("/api/v1/auth/me", response_model=AuthSessionResponse, summary="当前登录状态")
 def current_user(request: Request) -> AuthSessionResponse:
+    # 手动体验服务只在 dev/test 的公开合成 Mock 下运行，刻意不连接 Pilot
+    # 认证库。向页面返回固定的本地体验身份，避免前端把未配置的认证服务
+    # 误当成需要输入真实管理员账号；该身份不授予任何 Pilot 数据访问权限。
+    if auth_service is None and mock_system is not None:
+        return AuthSessionResponse(user_id=MOCK_EXPERIENCE_USER_ID)
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。")
@@ -494,6 +675,275 @@ def current_user(request: Request) -> AuthSessionResponse:
     except AuthenticationError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。") from None
     return AuthSessionResponse(user_id=user_id)
+
+
+def _feedback_actor(request: Request) -> str:
+    """反馈链仅使用认证身份；公开合成体验使用明确标记的本地身份。"""
+    if auth_service is None:
+        if (
+            mock_system is not None
+            or os.getenv("QA_CORE_TESTING", "false").strip().lower() == "true"
+        ):
+            return MOCK_EXPERIENCE_USER_ID
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="反馈服务需要管理员认证或本地公开合成 Mock。",
+        )
+    user_id = getattr(request.state, "user_id", None)
+    if not isinstance(user_id, str) or not user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。")
+    return user_id
+
+
+def _feedback_response(record: FeedbackRecord) -> FeedbackResponse:
+    return FeedbackResponse(**record.__dict__, persistence=feedback_store.persistence)
+
+
+def _feedback_error(error: FeedbackStoreError) -> HTTPException:
+    code = str(error)
+    if code in {
+        "FEEDBACK_NOT_FOUND",
+        "FEEDBACK_AGENT_RUN_NOT_FOUND",
+        "FEEDBACK_EXECUTION_NOT_FOUND",
+    }:
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="反馈关联记录不存在。")
+    if code == "FEEDBACK_OPTIMISTIC_CONFLICT":
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="反馈已被其他管理员更新，请刷新后重试。"
+        )
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="反馈字段未通过受控校验。"
+    )
+
+
+def _operational_observability_error(error: OperationalObservabilityError) -> HTTPException:
+    code = str(error)
+    if code in {"OBSERVABILITY_ALERT_NOT_FOUND", "OBSERVABILITY_IMPROVEMENT_NOT_FOUND"}:
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="受控运行记录不存在。")
+    if code == "OBSERVABILITY_OPTIMISTIC_CONFLICT":
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="记录已被其他管理员更新，请刷新后重试。",
+        )
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail="运行治理字段未通过受控校验。",
+    )
+
+
+def _operational_alert_response(alert: OperationalAlert) -> OperationalAlertResponse:
+    return OperationalAlertResponse(**alert.__dict__)
+
+
+def _improvement_candidate_response(
+    candidate: ImprovementCandidate,
+) -> ImprovementCandidateResponse:
+    return ImprovementCandidateResponse(**candidate.__dict__)
+
+
+@app.post(
+    "/api/v1/feedback",
+    response_model=FeedbackResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="提交受控反馈分类",
+)
+def submit_feedback(payload: FeedbackSubmitRequest, request: Request) -> FeedbackResponse:
+    """只记录分类与安全引用，反馈正文不会进入数据库或运行轨迹。"""
+    if auth_service is not None:
+        require_csrf(request)
+    try:
+        record = feedback_store.submit(
+            session_id=payload.session_id,
+            feedback_kind=payload.feedback_kind,
+            category=payload.category,
+            created_by_username=_feedback_actor(request),
+            agent_run_id=payload.agent_run_id,
+            execution_id=payload.execution_id,
+        )
+    except FeedbackStoreError as error:
+        raise _feedback_error(error) from error
+    operational_observability_store.record_feedback(
+        feedback_id=record.feedback_id,
+        feedback_kind=record.feedback_kind,
+        category=record.category,
+    )
+    return _feedback_response(record)
+
+
+@app.get(
+    "/api/v1/admin/feedback",
+    response_model=list[FeedbackResponse],
+    summary="查看反馈处理队列",
+)
+def list_feedback(
+    request: Request,
+    status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> list[FeedbackResponse]:
+    _feedback_actor(request)
+    try:
+        return [
+            _feedback_response(item)
+            for item in feedback_store.list(status=status_filter, limit=limit)
+        ]
+    except FeedbackStoreError as error:
+        raise _feedback_error(error) from error
+
+
+@app.patch(
+    "/api/v1/admin/feedback/{feedback_id}",
+    response_model=FeedbackResponse,
+    summary="更新反馈处理状态",
+)
+def update_feedback(
+    feedback_id: str,
+    payload: FeedbackStatusUpdateRequest,
+    request: Request,
+) -> FeedbackResponse:
+    if auth_service is not None:
+        require_csrf(request)
+    try:
+        record = feedback_store.update_status(
+            feedback_id=feedback_id,
+            status=payload.status,
+            actor_username=_feedback_actor(request),
+            expected_row_version=payload.expected_row_version,
+            resolution_code=payload.resolution_code,
+        )
+    except FeedbackStoreError as error:
+        raise _feedback_error(error) from error
+    return _feedback_response(record)
+
+
+@app.get(
+    "/api/v1/admin/observability/trends",
+    response_model=list[OperationalTrendPointResponse],
+    summary="查看 Agent、工作流或 Tool 的安全时间序列",
+)
+def operational_trends(
+    request: Request,
+    dimension_type: str = Query(..., pattern="^(agent|workflow|tool|release|system)$"),
+    dimension_key: str = Query(..., min_length=1, max_length=64),
+    hours: int = Query(default=24, ge=1, le=720),
+) -> list[OperationalTrendPointResponse]:
+    _feedback_actor(request)
+    try:
+        points = operational_observability_store.trend(
+            dimension_type=dimension_type,
+            dimension_key=dimension_key,
+            hours=hours,
+        )
+    except OperationalObservabilityError as error:
+        raise _operational_observability_error(error) from error
+    return [OperationalTrendPointResponse(**point.__dict__) for point in points]
+
+
+@app.post(
+    "/api/v1/admin/observability/alerts/evaluate",
+    response_model=list[OperationalAlertResponse],
+    summary="基于持久安全计数评估错误预算告警",
+)
+def evaluate_operational_alerts(
+    request: Request,
+    hours: int = Query(default=24, ge=1, le=720),
+) -> list[OperationalAlertResponse]:
+    if auth_service is not None:
+        require_csrf(request)
+    _feedback_actor(request)
+    try:
+        alerts = operational_observability_store.evaluate_error_budget(hours=hours)
+    except OperationalObservabilityError as error:
+        raise _operational_observability_error(error) from error
+    return [_operational_alert_response(alert) for alert in alerts]
+
+
+@app.get(
+    "/api/v1/admin/observability/alerts",
+    response_model=list[OperationalAlertResponse],
+    summary="查看去重后的运行告警与恢复状态",
+)
+def list_operational_alerts(
+    request: Request,
+    status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=100),
+) -> list[OperationalAlertResponse]:
+    _feedback_actor(request)
+    try:
+        alerts = operational_observability_store.list_alerts(status=status_filter, limit=limit)
+    except OperationalObservabilityError as error:
+        raise _operational_observability_error(error) from error
+    return [_operational_alert_response(alert) for alert in alerts]
+
+
+@app.patch(
+    "/api/v1/admin/observability/alerts/{alert_id}",
+    response_model=OperationalAlertResponse,
+    summary="人工确认已看到的安全告警",
+)
+def acknowledge_operational_alert(
+    alert_id: str,
+    payload: OperationalAlertAcknowledgeRequest,
+    request: Request,
+) -> OperationalAlertResponse:
+    if auth_service is not None:
+        require_csrf(request)
+    try:
+        alert = operational_observability_store.acknowledge_alert(
+            alert_id=alert_id,
+            actor_username=_feedback_actor(request),
+            expected_row_version=payload.expected_row_version,
+        )
+    except OperationalObservabilityError as error:
+        raise _operational_observability_error(error) from error
+    return _operational_alert_response(alert)
+
+
+@app.get(
+    "/api/v1/admin/observability/improvements",
+    response_model=list[ImprovementCandidateResponse],
+    summary="查看反馈和发布健康形成的评测改进候选",
+)
+def list_improvement_candidates(
+    request: Request,
+    status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=100),
+) -> list[ImprovementCandidateResponse]:
+    _feedback_actor(request)
+    try:
+        candidates = operational_observability_store.list_improvements(
+            status=status_filter, limit=limit
+        )
+    except OperationalObservabilityError as error:
+        raise _operational_observability_error(error) from error
+    return [_improvement_candidate_response(candidate) for candidate in candidates]
+
+
+@app.patch(
+    "/api/v1/admin/observability/improvements/{candidate_id}",
+    response_model=ImprovementCandidateResponse,
+    summary="人工审批评测候选或确认其已进入当前评测基线",
+)
+def transition_improvement_candidate(
+    candidate_id: str,
+    payload: ImprovementCandidateActionRequest,
+    request: Request,
+) -> ImprovementCandidateResponse:
+    if auth_service is not None:
+        require_csrf(request)
+    baseline_ref = None
+    if payload.action == "include_in_baseline":
+        _, baseline_ref = load_evaluation_snapshot()
+    try:
+        candidate = operational_observability_store.transition_improvement(
+            candidate_id=candidate_id,
+            action=payload.action,
+            actor_username=_feedback_actor(request),
+            expected_row_version=payload.expected_row_version,
+            baseline_ref=baseline_ref,
+        )
+    except OperationalObservabilityError as error:
+        raise _operational_observability_error(error) from error
+    return _improvement_candidate_response(candidate)
 
 
 @app.post(
@@ -552,6 +1002,37 @@ async def admit_import(
         storage.remove(staged_files)
         raise
     return ImportAdmissionResponse(**result.__dict__)
+
+
+@app.post(
+    "/api/v1/imports/preview",
+    response_model=ImportPreviewResponse,
+    summary="预检导入字段映射，不落盘",
+)
+async def preview_import(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    entity_kinds: list[str] = Form(...),
+    schema_version: str = Form(..., min_length=1, max_length=64),
+) -> ImportPreviewResponse:
+    """只读取受限 CSV 片段，绝不创建批次、保存文件或返回原始行。"""
+    require_csrf(request)
+    try:
+        result = await preview_import_files(
+            files=files, entity_kinds=entity_kinds, schema_version=schema_version
+        )
+    except ImportPreviewError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="导入预检无法完成；请使用当前 UTF-8 CSV 模板并核对文件类型。",
+        ) from error
+    return ImportPreviewResponse(
+        valid=result.valid,
+        dry_run=result.dry_run,
+        file_results=[item.__dict__ for item in result.file_results],
+        quality_checks=list(result.quality_checks),
+        publish_checkpoint=result.publish_checkpoint,
+    )
 
 
 @app.post(
@@ -653,9 +1134,60 @@ def list_import_tasks(
             failed_step=task_status.failed_step,
             failure_message=task_status.failure_message,
             recommended_action=task_status.recommended_action,
+            can_retry=task_status.can_retry,
+            can_cancel=task_status.can_cancel,
         )
         for task_status in statuses
     ]
+
+
+def _import_task_action_error(error: ImportTaskActionError) -> HTTPException:
+    code = str(error)
+    if code == "IMPORT_TASK_NOT_FOUND":
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="导入任务不存在。")
+    if code in {"IMPORT_TASK_STATE_CHANGED", "IMPORT_RETRY_ALREADY_ACTIVE"}:
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="任务状态已变化，请刷新后重试。"
+        )
+    if code == "IMPORT_RETRY_LIMIT_REACHED":
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="该任务已达到受控重试上限。"
+        )
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="当前任务不支持此操作。"
+    )
+
+
+@app.post(
+    "/api/v1/imports/tasks/{task_id}/retry",
+    response_model=ImportTaskActionResponse,
+    summary="人工重试失败导入",
+)
+def retry_import_task(task_id: str, request: Request) -> ImportTaskActionResponse:
+    require_csrf(request)
+    try:
+        result = _require_import_task_action_service().retry_failed(
+            task_id=task_id, user_id=request.state.user_id
+        )
+    except ImportTaskActionError as error:
+        raise _import_task_action_error(error) from error
+    return ImportTaskActionResponse(**result.__dict__)
+
+
+@app.post(
+    "/api/v1/imports/tasks/{task_id}/cancel",
+    response_model=ImportTaskActionResponse,
+    summary="取消尚未开始的导入",
+)
+def cancel_import_task(task_id: str, request: Request) -> ImportTaskActionResponse:
+    require_csrf(request)
+    try:
+        result = _require_import_task_action_service().cancel_pending(
+            task_id=task_id, user_id=request.state.user_id
+        )
+    except ImportTaskActionError as error:
+        raise _import_task_action_error(error) from error
+    return ImportTaskActionResponse(**result.__dict__)
 
 
 @app.get("/", include_in_schema=False)
@@ -671,7 +1203,7 @@ def health() -> HealthResponse:
     return HealthResponse(
         status="ok",
         service="nes-ai-qa-core",
-        version="1.3.0",
+        version="1.4.0",
         llm_required=False,
         cloud_rag_configured=configured,
         cloud_rag_status=rag_status,
@@ -679,7 +1211,8 @@ def health() -> HealthResponse:
 
 
 @app.get("/api/v1/health/live", response_model=LivenessResponse, summary="进程存活检查")
-def health_live() -> LivenessResponse:
+async def health_live() -> LivenessResponse:
+    """在事件循环中返回，不受同步业务处理线程池排队影响。"""
     return liveness()
 
 
@@ -722,6 +1255,24 @@ def ai_metrics_snapshot() -> dict[str, object]:
 @app.get("/api/v1/system/status", response_model=SystemStatusResponse, summary="当前数据与降级状态")
 def system_status() -> SystemStatusResponse:
     """返回页面所需的真实系统边界，绝不把公开示例标记为业务数据批次。"""
+    if tool_mock_system is not None:
+        return SystemStatusResponse(
+            data_date=tool_mock_system.data_coverage,
+            data_batch=tool_mock_system.retail_metrics.data_version_key,
+            data_mode=(
+                "pilot_mock_public_synthetic"
+                if pilot_mock_tools is not None
+                else "mock_public_synthetic"
+            ),
+            degraded=False,
+            degradation_reason=(
+                "当前 Pilot 使用仓库内公开合成 Mock 工具数据；保留管理员认证与"
+                "PostgreSQL 运行审计，不读取 Pilot 业务数据，也不向 Mock 写入任何数据。"
+                if pilot_mock_tools is not None
+                else "当前使用仓库内公开合成 Mock 系统；不读取 Pilot 业务数据，"
+                "也不向 Mock 写入任何数据。"
+            ),
+        )
     if structured_metrics is not None:
         return _pilot_system_status()
     return SystemStatusResponse(
@@ -744,9 +1295,25 @@ def system_status() -> SystemStatusResponse:
 def multi_agent_platform_status() -> MultiAgentPlatformStatusResponse:
     """返回控制面与执行引擎真实状态，不把计划预览描述为工作流执行。"""
     status = multi_agent_control_plane.platform_status()
-    if multi_agent_engine is not None:
-        status["workflow_execution_state"] = "fixed_graph_ready"
+    status["workflow_execution_state"] = (
+        "fixed_graph_ready" if multi_agent_engine is not None else "disabled"
+    )
+    status["active_runtime"] = getattr(agent_runtime, "runtime_name", "qa_core")
+    status["active_runtime_ref"] = getattr(agent_runtime, "runtime_ref", "qa-core-native-v1")
+    status["run_recording_state"] = _run_recording_state()
+    status["definition_store_state"] = (
+        "postgresql_persisted" if multi_agent_definition_store is not None else "registry_only"
+    )
     return MultiAgentPlatformStatusResponse(**status)
+
+
+def _run_recording_state() -> str:
+    """返回记录能力的真实持久化语义，供 Studio 避免把 Mock 当作审计库。"""
+    if multi_agent_run_recorder is None:
+        return "disabled"
+    if multi_agent_run_recorder.__class__.__name__.startswith("InMemory"):
+        return "mock_ephemeral"
+    return "postgresql_persisted"
 
 
 @app.get(
@@ -758,30 +1325,745 @@ def list_agent_definitions() -> list[AgentDefinitionResponse]:
     return [_agent_definition_response(agent) for agent in multi_agent_control_plane.list_agents()]
 
 
+def _agent_lifecycle_or_503() -> AgentLifecycleService:
+    if agent_lifecycle_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Agent 生命周期存储尚未配置（需要 PostgreSQL）。",
+        )
+    return agent_lifecycle_service
+
+
+@app.get(
+    "/api/v1/agents/{agent_key}/versions",
+    response_model=list[AgentDefinitionResponse],
+    summary="查看 Agent 的受控版本历史",
+)
+def list_agent_versions(agent_key: str) -> list[AgentDefinitionResponse]:
+    service = _agent_lifecycle_or_503()
+    return [_agent_definition_response(item) for item in service.list_versions(agent_key=agent_key)]
+
+
+@app.post(
+    "/api/v1/agents/{agent_key}/drafts",
+    response_model=AgentDefinitionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="从既有 Agent 创建只读元数据草稿",
+)
+def create_agent_metadata_draft(
+    agent_key: str,
+    request: Request,
+    payload: AgentDraftCreateRequest,
+) -> AgentDefinitionResponse:
+    """页面不能编辑 Skill、Tool、角色、模型策略或任何写入/委派权限。"""
+    require_csrf(request)
+    try:
+        agent = _agent_lifecycle_or_503().create_metadata_draft(
+            agent_key=agent_key,
+            source_version=payload.source_version,
+            version=payload.version,
+            display_name=payload.display_name,
+            description=payload.description,
+        )
+    except (AgentLifecycleError, MultiAgentStoreError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Agent 草稿未通过受控版本或静态校验。",
+        ) from error
+    return _agent_definition_response(agent)
+
+
+@app.post(
+    "/api/v1/agents/{agent_key}/validate",
+    response_model=AgentValidationResponse,
+    summary="静态校验待创建 Agent 草稿",
+)
+def validate_agent_metadata_draft(
+    agent_key: str,
+    request: Request,
+    payload: AgentDraftCreateRequest,
+) -> AgentValidationResponse:
+    require_csrf(request)
+    store = _definition_store_or_503()
+    source = store.get_agent_version(agent_key=agent_key, version=payload.source_version)
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="来源 Agent 版本不存在。")
+    candidate = AgentDefinition(
+        agent_key=source.agent_key,
+        display_name=payload.display_name.strip(),
+        description=payload.description.strip(),
+        role=source.role,
+        version=payload.version,
+        state=DefinitionState.DRAFT,
+        domain=source.domain,
+        tool_names=source.tool_names,
+        skill_names=source.skill_names,
+        model_policy=source.model_policy,
+        can_delegate=source.can_delegate,
+        can_write=source.can_write,
+    )
+    try:
+        store.validate_agent_draft(candidate)
+    except MultiAgentStoreError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Agent 草稿未通过静态校验。",
+        ) from error
+    return AgentValidationResponse(
+        agent_key=agent_key,
+        version=payload.version,
+        valid=True,
+        checks=[
+            "version_format",
+            "skill_binding_immutable",
+            "tool_permission_immutable",
+            "read_only_policy",
+        ],
+    )
+
+
+@app.post(
+    "/api/v1/agents/{agent_key}/release-baseline",
+    response_model=ReleaseCandidateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="登记 Agent 的已发布稳定回滚基线",
+)
+def bootstrap_agent_release_baseline(
+    agent_key: str,
+    payload: AgentLifecycleBaselineRequest,
+    request: Request,
+) -> ReleaseCandidateResponse:
+    require_csrf(request)
+    agent = _definition_store_or_503().get_agent_version(
+        agent_key=agent_key, version=payload.agent_version
+    )
+    if agent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent 版本不存在。")
+    if agent.row_version != payload.expected_agent_row_version:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Agent 版本已变化，请刷新后重试。"
+        )
+    try:
+        _, baseline_ref = load_evaluation_snapshot()
+        candidate = _agent_lifecycle_or_503().bootstrap_baseline(
+            agent=agent,
+            baseline_ref=baseline_ref,
+            actor=_release_actor(request),
+            baseline_summary={"agent_lifecycle": True, "agent_key": agent_key},
+        )
+    except (AgentLifecycleError, ReleaseGovernanceError, ReleaseGateEvaluationError) as error:
+        if isinstance(error, ReleaseGovernanceError):
+            raise _release_error(error) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Agent 稳定基线不可登记。"
+        ) from error
+    return _release_candidate_response(candidate)
+
+
+@app.post(
+    "/api/v1/agents/{agent_key}/release-candidates",
+    response_model=ReleaseCandidateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="从 Agent 草稿创建带生效时间的 G1-G7 候选",
+)
+def create_agent_release_candidate(
+    agent_key: str,
+    payload: AgentLifecycleCandidateCreateRequest,
+    request: Request,
+) -> ReleaseCandidateResponse:
+    require_csrf(request)
+    agent = _definition_store_or_503().get_agent_version(
+        agent_key=agent_key, version=payload.agent_version
+    )
+    if agent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent 草稿不存在。")
+    if agent.row_version != payload.expected_agent_row_version:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Agent 草稿已变化，请刷新后重试。"
+        )
+    try:
+        _, baseline_ref = load_evaluation_snapshot()
+        candidate = _agent_lifecycle_or_503().create_candidate(
+            agent=agent,
+            baseline_ref=baseline_ref,
+            effective_from=payload.effective_from,
+        )
+    except (
+        AgentLifecycleError,
+        MultiAgentStoreError,
+        ReleaseGovernanceError,
+        ReleaseGateEvaluationError,
+    ) as error:
+        if isinstance(error, ReleaseGovernanceError):
+            raise _release_error(error) from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Agent 候选未通过静态或生效时间校验。"
+        ) from error
+    return _release_candidate_response(candidate)
+
+
 @app.post(
     "/api/v1/workflows/{workflow_key}/publish",
-    response_model=WorkflowPublishResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="发布工作流草稿为 registered",
+    summary="已停用的旧工作流直接发布入口",
 )
-def publish_workflow_definition(workflow_key: str, request: Request) -> WorkflowPublishResponse:
-    """发布后立即重载控制面注册表；未配置 PostgreSQL 时明确 503。"""
+def publish_workflow_definition(
+    workflow_key: str,
+    request: Request,
+    payload: WorkflowPublishRequest | None = None,
+) -> None:
+    """保留路由以明确拒绝旧客户端，绝不再绕过 G1-G7。"""
     require_csrf(request)
-    global multi_agent_control_plane
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="直接发布已停用；请创建发布候选并依次通过评测、安全、批准和灰度门禁。",
+    )
+
+
+def _release_store_or_503() -> ReleaseGovernanceStore:
+    if release_governance_store is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="发布治理存储尚未配置（需要 PostgreSQL）。",
+        )
+    return release_governance_store
+
+
+def _release_candidate_response(candidate: ReleaseCandidate) -> ReleaseCandidateResponse:
+    return ReleaseCandidateResponse(**candidate.__dict__)
+
+
+def _release_detail_response(candidate: ReleaseCandidate) -> ReleaseCandidateDetailResponse:
+    events = _release_store_or_503().list_events(release_id=candidate.release_id)
+    return ReleaseCandidateDetailResponse(
+        **candidate.__dict__,
+        events=[
+            ReleaseEventResponse(
+                event_id=event.event_id,
+                event_type=event.event_type,
+                reason_code=event.reason_code,
+                metadata=event.metadata,
+                created_at=event.created_at,
+            )
+            for event in events
+        ],
+    )
+
+
+def _release_error(error: ReleaseGovernanceError) -> HTTPException:
+    code = str(error)
+    if code in {"RELEASE_CANDIDATE_NOT_FOUND", "RELEASE_WORKFLOW_NOT_FOUND"}:
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="发布候选或工作流版本不存在。"
+        )
+    if code in {
+        "RELEASE_CANDIDATE_INVALID",
+        "RELEASE_SUMMARY_INVALID",
+        "RELEASE_APPROVER_INVALID",
+    }:
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="发布候选字段未通过受控校验。"
+        )
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT, detail="发布治理状态或版本已变化，请刷新后重试。"
+    )
+
+
+def _assert_release_review_inputs_current(candidate: ReleaseCandidate) -> None:
+    """批准、灰度或提升前重新核对评测和运行合同，拒绝复用过期结论。"""
+    try:
+        _, evaluation_ref = load_evaluation_snapshot()
+    except ReleaseGateEvaluationError as error:
+        raise ReleaseGovernanceError("RELEASE_EVALUATION_BASELINE_MISSING") from error
+    current_ref = release_gate_evaluator.reviewed_contract_ref(evaluation_ref=evaluation_ref)
+    if candidate.reviewed_contract_ref != current_ref or candidate.baseline_ref != evaluation_ref:
+        raise ReleaseGovernanceError("RELEASE_REVIEW_INPUT_CHANGED")
+
+
+def _reload_control_plane_from_store() -> None:
+    """治理推广/回滚成功后才装载新的 registered 定义。"""
+    global multi_agent_control_plane, release_workflow_selector
+    definition_store = _definition_store_or_503()
+    multi_agent_control_plane = definition_store.control_plane()
+    release_store = _release_store_or_503()
+    release_workflow_selector = ReleaseWorkflowSelector(
+        release_store=release_store,
+        definition_store=definition_store,
+        reviewed_contract_ref_provider=lambda: release_gate_evaluator.reviewed_contract_ref(),
+    )
+    _reload_engines()
+
+
+def _release_actor(request: Request) -> str:
+    """复用受认证管理员身份；公开合成测试只能使用明确的本地身份。"""
+    return _feedback_actor(request)
+
+
+@app.post(
+    "/api/v1/workflows/{workflow_key}/release-baseline",
+    response_model=ReleaseCandidateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="显式登记已有稳定工作流为发布治理基线",
+)
+def bootstrap_workflow_release_baseline(
+    workflow_key: str,
+    payload: ReleaseBaselineRequest,
+    request: Request,
+) -> ReleaseCandidateResponse:
+    """仅接纳已 registered 的历史版本，给后续灰度提供可回滚目标。"""
+    require_csrf(request)
+    definition_store = _definition_store_or_503()
+    release_store = _release_store_or_503()
+    workflow = definition_store.get_workflow_version(
+        workflow_key=workflow_key,
+        version=payload.workflow_version,
+    )
+    if workflow is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="工作流版本不存在。")
+    if workflow.state is not DefinitionState.REGISTERED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="只有既有已发布版本可登记为稳定基线。"
+        )
+    if workflow.row_version != payload.expected_workflow_row_version:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="工作流版本已变化，请刷新后重试。"
+        )
+    try:
+        baseline, baseline_ref = load_evaluation_snapshot()
+        candidate = release_store.bootstrap_stable_release(
+            workflow_key=workflow_key,
+            workflow_version=workflow.version,
+            workflow_row_version=workflow.row_version or 1,
+            baseline_ref=baseline_ref,
+            reviewed_contract_ref=release_gate_evaluator.reviewed_contract_ref(
+                evaluation_ref=baseline_ref
+            ),
+            baseline_summary=baseline_quality_summary(baseline, baseline_ref),
+            acknowledged_by_username=_release_actor(request),
+        )
+    except ReleaseGateEvaluationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="缺少可复现的公开合成评测基线。"
+        ) from error
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_candidate_response(candidate)
+
+
+@app.post(
+    "/api/v1/workflows/{workflow_key}/release-candidates",
+    response_model=ReleaseCandidateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="从已保存草稿创建受控发布候选",
+)
+def create_workflow_release_candidate(
+    workflow_key: str,
+    payload: ReleaseCandidateCreateRequest,
+    request: Request,
+) -> ReleaseCandidateResponse:
+    """静态校验先行；客户端不能提交任何伪造的门禁通过结论。"""
+    require_csrf(request)
+    definition_store = _definition_store_or_503()
+    release_store = _release_store_or_503()
+    workflow = definition_store.get_workflow_version(
+        workflow_key=workflow_key,
+        version=payload.workflow_version,
+    )
+    if workflow is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="工作流草稿不存在。")
+    if workflow.state is not DefinitionState.DRAFT:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="发布候选只能引用当前草稿版本。"
+        )
+    if workflow.row_version != payload.expected_workflow_row_version:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="工作流草稿已变化，请刷新后重试。"
+        )
+    try:
+        definition_store.validate_workflow_draft(workflow)
+        _, baseline_ref = load_evaluation_snapshot()
+        active = next(
+            (
+                item
+                for item in release_store.list_candidates(workflow_key=workflow_key)
+                if item.state == "active"
+            ),
+            None,
+        )
+        if active is None:
+            raise ReleaseGovernanceError("RELEASE_STABLE_BASELINE_MISSING")
+        candidate = release_store.create_candidate(
+            workflow_key=workflow_key,
+            workflow_version=workflow.version,
+            workflow_row_version=workflow.row_version or 1,
+            baseline_ref=baseline_ref,
+            reviewed_contract_ref=release_gate_evaluator.reviewed_contract_ref(
+                evaluation_ref=baseline_ref
+            ),
+        )
+    except ReleaseGateEvaluationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="缺少可复现的公开合成评测基线。"
+        ) from error
+    except (MultiAgentStoreError, ReleaseGovernanceError) as error:
+        if isinstance(error, ReleaseGovernanceError):
+            raise _release_error(error) from error
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="工作流静态校验未通过。"
+        ) from error
+    return _release_candidate_response(candidate)
+
+
+@app.post(
+    "/api/v1/releases/{release_id}/evaluate",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="按顺序执行 G1 至 G4 自动门禁",
+)
+def evaluate_release_candidate(
+    release_id: str,
+    payload: ReleaseActionRequest,
+    request: Request,
+) -> ReleaseCandidateDetailResponse:
+    require_csrf(request)
+    release_store = _release_store_or_503()
+    try:
+        candidate = release_store.get_candidate(release_id)
+        _assert_release_review_inputs_current(candidate)
+        if candidate.row_version != payload.expected_row_version:
+            raise ReleaseGovernanceError("RELEASE_OPTIMISTIC_CONFLICT")
+        stable_summary: dict[str, object] | None = None
+        if candidate.stable_release_id:
+            stable_summary = release_store.get_candidate(candidate.stable_release_id).gate_summary
+        for gate, passed, summary in release_gate_evaluator.evaluate(stable_summary=stable_summary):
+            candidate = release_store.record_gate(
+                release_id=candidate.release_id,
+                gate=gate,
+                passed=passed,
+                summary=summary,
+                expected_row_version=candidate.row_version,
+            )
+            if not passed:
+                break
+    except ReleaseGateEvaluationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="公开合成评测基线不可用。"
+        ) from error
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.post(
+    "/api/v1/releases/{release_id}/approval-request",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="在 G1-G4 通过后提交人工批准请求",
+)
+def request_release_approval(
+    release_id: str,
+    payload: ReleaseActionRequest,
+    request: Request,
+) -> ReleaseCandidateDetailResponse:
+    require_csrf(request)
+    try:
+        release_store = _release_store_or_503()
+        current = release_store.get_candidate(release_id)
+        _assert_release_review_inputs_current(current)
+        candidate = release_store.request_approval(
+            release_id=release_id,
+            expected_row_version=payload.expected_row_version,
+        )
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.post(
+    "/api/v1/releases/{release_id}/approve",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="由当前管理员批准发布候选",
+)
+def approve_release_candidate(
+    release_id: str,
+    payload: ReleaseActionRequest,
+    request: Request,
+) -> ReleaseCandidateDetailResponse:
+    require_csrf(request)
+    try:
+        release_store = _release_store_or_503()
+        current = release_store.get_candidate(release_id)
+        _assert_release_review_inputs_current(current)
+        candidate = release_store.approve(
+            release_id=release_id,
+            username=_release_actor(request),
+            expected_row_version=payload.expected_row_version,
+        )
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.post(
+    "/api/v1/releases/{release_id}/rollout",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="按 10/25/50/100 阶梯推进会话稳定灰度",
+)
+def set_release_rollout(
+    release_id: str,
+    payload: ReleaseRolloutRequest,
+    request: Request,
+) -> ReleaseCandidateDetailResponse:
+    require_csrf(request)
+    try:
+        release_store = _release_store_or_503()
+        current = release_store.get_candidate(release_id)
+        _assert_release_review_inputs_current(current)
+        candidate = release_store.set_rollout(
+            release_id=release_id,
+            percent=payload.percent,
+            expected_row_version=payload.expected_row_version,
+        )
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.post(
+    "/api/v1/releases/{release_id}/promote",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="将已完成 100% 灰度的候选原子推广为稳定版本",
+)
+def promote_release_candidate(
+    release_id: str,
+    payload: ReleaseActionRequest,
+    request: Request,
+) -> ReleaseCandidateDetailResponse:
+    require_csrf(request)
+    try:
+        release_store = _release_store_or_503()
+        current = release_store.get_candidate(release_id)
+        _assert_release_review_inputs_current(current)
+        candidate = release_store.activate_candidate(
+            release_id=release_id,
+            expected_row_version=payload.expected_row_version,
+        )
+        _reload_control_plane_from_store()
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.post(
+    "/api/v1/releases/{release_id}/health",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="记录安全健康信号；连续三次失败自动回滚",
+)
+def record_release_health(
+    release_id: str,
+    payload: ReleaseHealthRequest,
+    request: Request,
+) -> ReleaseCandidateDetailResponse:
+    require_csrf(request)
+    try:
+        candidate = _release_store_or_503().record_health(
+            release_id=release_id,
+            healthy=payload.healthy,
+            reason_code=payload.reason_code,
+        )
+        operational_observability_store.record_release_health(
+            release_id=release_id,
+            healthy=payload.healthy,
+        )
+        if candidate.state == "rolled_back":
+            _reload_control_plane_from_store()
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.post(
+    "/api/v1/releases/{release_id}/rollback",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="由管理员显式回滚已批准或灰度候选",
+)
+def rollback_release_candidate(
+    release_id: str,
+    payload: ReleaseActionRequest,
+    request: Request,
+    reason_code: str = Query(default="MANUAL_ROLLBACK", pattern=r"^[A-Z][A-Z0-9_]{2,80}$"),
+) -> ReleaseCandidateDetailResponse:
+    require_csrf(request)
+    try:
+        candidate = _release_store_or_503().rollback(
+            release_id=release_id,
+            reason_code=reason_code,
+            expected_row_version=payload.expected_row_version,
+        )
+        _reload_control_plane_from_store()
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.get(
+    "/api/v1/releases",
+    response_model=list[ReleaseCandidateResponse],
+    summary="查看安全发布候选摘要",
+)
+def list_release_candidates(
+    workflow_key: str | None = Query(default=None, pattern=r"^[a-z][a-z0-9-]{1,63}$"),
+) -> list[ReleaseCandidateResponse]:
+    return [
+        _release_candidate_response(candidate)
+        for candidate in _release_store_or_503().list_candidates(workflow_key=workflow_key)
+    ]
+
+
+@app.get(
+    "/api/v1/releases/{release_id}",
+    response_model=ReleaseCandidateDetailResponse,
+    summary="查看发布候选与门禁事件",
+)
+def get_release_candidate(release_id: str) -> ReleaseCandidateDetailResponse:
+    try:
+        candidate = _release_store_or_503().get_candidate(release_id)
+    except ReleaseGovernanceError as error:
+        raise _release_error(error) from error
+    return _release_detail_response(candidate)
+
+
+@app.get(
+    "/api/v1/workflows/{workflow_key}/versions",
+    response_model=list[WorkflowDefinitionResponse],
+    summary="查看工作流版本历史",
+)
+def list_workflow_versions(workflow_key: str) -> list[WorkflowDefinitionResponse]:
+    store = _definition_store_or_503()
+    return [
+        _workflow_definition_response(item)
+        for item in store.list_workflow_versions(workflow_key=workflow_key)
+    ]
+
+
+@app.post(
+    "/api/v1/workflows/{workflow_key}/drafts",
+    response_model=WorkflowDefinitionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="从历史版本创建受控元数据草稿",
+)
+def create_workflow_metadata_draft(
+    workflow_key: str,
+    request: Request,
+    payload: WorkflowDraftCreateRequest,
+) -> WorkflowDefinitionResponse:
+    """在线维护仅改名称/说明；执行图与权限由来源版本继承。"""
+    require_csrf(request)
+    store = _definition_store_or_503()
+    try:
+        workflow = store.create_metadata_draft(
+            workflow_key=workflow_key,
+            source_version=payload.source_version,
+            version=payload.version,
+            display_name=payload.display_name,
+            description=payload.description,
+        )
+    except MultiAgentStoreError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="工作流草稿未通过受控校验。"
+        ) from error
+    return _workflow_definition_response(workflow)
+
+
+@app.post(
+    "/api/v1/workflows/{workflow_key}/validate",
+    response_model=WorkflowValidationResponse,
+    summary="校验已保存的工作流版本",
+)
+def validate_workflow_version(
+    workflow_key: str,
+    request: Request,
+    payload: WorkflowDraftCreateRequest,
+) -> WorkflowValidationResponse:
+    """只进行注册表/依赖图静态校验；不执行工具、模型或业务查询。"""
+    require_csrf(request)
+    store = _definition_store_or_503()
+    try:
+        source_versions = store.list_workflow_versions(workflow_key=workflow_key)
+        source = next(
+            (item for item in source_versions if item.version == payload.source_version), None
+        )
+        if source is None:
+            raise MultiAgentStoreError("WORKFLOW_VERSION_NOT_FOUND")
+        candidate = WorkflowDefinition(
+            workflow_key=source.workflow_key,
+            display_name=payload.display_name.strip(),
+            description=payload.description.strip(),
+            version=payload.version,
+            state=DefinitionState.DRAFT,
+            route_intents=source.route_intents,
+            steps=source.steps,
+            execution_mode=source.execution_mode,
+            domain=source.domain,
+        )
+        store.validate_workflow_draft(candidate)
+    except MultiAgentStoreError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="工作流草稿未通过受控校验。"
+        ) from error
+    return WorkflowValidationResponse(
+        workflow_key=workflow_key,
+        version=payload.version,
+        valid=True,
+        checks=["version_format", "agent_allowlist", "dependency_graph", "timeout_bounds"],
+    )
+
+
+@app.get(
+    "/api/v1/workflows/{workflow_key}/diff",
+    response_model=WorkflowDiffResponse,
+    summary="比较两个工作流版本的受控定义字段",
+)
+def diff_workflow_versions(
+    workflow_key: str,
+    from_version: str = Query(pattern=r"^v[1-9][0-9]*$"),
+    to_version: str = Query(pattern=r"^v[1-9][0-9]*$"),
+) -> WorkflowDiffResponse:
+    store = _definition_store_or_503()
+    versions = {
+        item.version: item for item in store.list_workflow_versions(workflow_key=workflow_key)
+    }
+    before = versions.get(from_version)
+    after = versions.get(to_version)
+    if before is None or after is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="指定工作流版本不存在。")
+    changed_fields = [
+        name
+        for name in (
+            "display_name",
+            "description",
+            "route_intents",
+            "steps",
+            "execution_mode",
+            "domain",
+        )
+        if getattr(before, name) != getattr(after, name)
+    ]
+    return WorkflowDiffResponse(
+        workflow_key=workflow_key,
+        from_version=from_version,
+        to_version=to_version,
+        changed_fields=changed_fields,
+        execution_graph_changed=bool(
+            {"route_intents", "steps", "execution_mode", "domain"} & set(changed_fields)
+        ),
+    )
+
+
+def _definition_store_or_503() -> MultiAgentDefinitionStore:
     if multi_agent_definition_store is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="工作流定义存储尚未配置（需要 PostgreSQL）。",
         )
-    try:
-        multi_agent_definition_store.publish_workflow(workflow_key=workflow_key)
-    except MultiAgentStoreError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="工作流发布规则未满足。"
-        ) from error
-    multi_agent_control_plane = multi_agent_definition_store.control_plane()
-    _reload_engines()
-    return WorkflowPublishResponse(workflow_key=workflow_key, state="registered")
+    return multi_agent_definition_store
 
 
 @app.get(
@@ -828,6 +2110,18 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=50)) -> list[AgentRu
             total_elapsed_ms=run.total_elapsed_ms,
             model_called=run.model_called,
             created_at=run.created_at,
+            parent_run_id=run.parent_run_id,
+            idempotency_ref=run.idempotency_ref,
+            release_ref=run.release_ref,
+            execution_agent_key=run.execution_agent_key,
+            policy_ref=run.policy_ref,
+            skill_revisions=list(run.skill_revisions),
+            tool_elapsed_ms=run.tool_elapsed_ms,
+            retry_count=run.retry_count,
+            model_latency_ms=run.model_latency_ms,
+            token_status=run.token_status,
+            cost_status=run.cost_status,
+            degraded_path=run.degraded_path,
         )
         for run in runs
     ]
@@ -859,6 +2153,18 @@ def get_agent_run(run_id: str) -> AgentRunDetailResponse:
         total_elapsed_ms=run.total_elapsed_ms,
         model_called=run.model_called,
         created_at=run.created_at,
+        parent_run_id=run.parent_run_id,
+        idempotency_ref=run.idempotency_ref,
+        release_ref=run.release_ref,
+        execution_agent_key=run.execution_agent_key,
+        policy_ref=run.policy_ref,
+        skill_revisions=list(run.skill_revisions),
+        tool_elapsed_ms=run.tool_elapsed_ms,
+        retry_count=run.retry_count,
+        model_latency_ms=run.model_latency_ms,
+        token_status=run.token_status,
+        cost_status=run.cost_status,
+        degraded_path=run.degraded_path,
         steps=[
             {
                 "step_key": step["step_key"],
@@ -866,6 +2172,8 @@ def get_agent_run(run_id: str) -> AgentRunDetailResponse:
                 "step_state": step["step_state"],
                 "elapsed_ms": step["elapsed_ms"],
                 "reason_code": step["reason_code"],
+                "tool_name": step["tool_name"],
+                "retry_count": step["retry_count"],
             }
             for step in run.steps
         ],
@@ -902,6 +2210,41 @@ def preview_agent_plan(payload: AgentPlanPreviewRequest) -> AgentPlanPreviewResp
     )
 
 
+@app.post(
+    "/api/v1/write-operations/preview",
+    response_model=WriteOperationPreviewResponse,
+    summary="预览未来写操作安全检查点，不执行",
+)
+def preview_write_operation(
+    request: Request, payload: WriteOperationPreviewRequest
+) -> WriteOperationPreviewResponse:
+    """返回不可执行的写操作准入合同。
+
+    此入口不接受目标系统、业务对象或自由参数；它不能创建任务、调用 Connector
+    或改变数据。实际写 Connector 需要新的明确范围确认和单独实现。
+    """
+    require_csrf(request)
+    try:
+        preview = preview_future_write_operation(
+            operation_key=payload.operation_key,
+            idempotency_key=payload.idempotency_key,
+        )
+    except WriteOperationContractError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="写操作预览字段无效。",
+        ) from error
+    return WriteOperationPreviewResponse(
+        operation_key=preview.operation_key,
+        idempotency_ref=preview.idempotency_ref,
+        execution_allowed=preview.execution_allowed,
+        reason_code=preview.reason_code,
+        required_checkpoints=list(preview.required_checkpoints),
+        compensation_contract_required=preview.compensation_contract_required,
+        contract_version=preview.contract_version,
+    )
+
+
 def _agent_definition_response(agent: AgentDefinition) -> AgentDefinitionResponse:
     return AgentDefinitionResponse(
         agent_key=agent.agent_key,
@@ -910,8 +2253,20 @@ def _agent_definition_response(agent: AgentDefinition) -> AgentDefinitionRespons
         role=agent.role.value,
         version=agent.version,
         state=agent.state.value,
+        row_version=agent.row_version,
         domain=agent.domain,
         tool_names=list(agent.tool_names),
+        skill_names=list(agent.skill_names),
+        skills=[
+            AgentSkillResponse(
+                name=detail.name,
+                title=detail.title,
+                description=detail.description,
+                source_path=detail.source_path,
+                revision=detail.revision,
+            )
+            for detail in skill_details_for(agent.agent_key)
+        ],
         model_policy=agent.model_policy.value,
         can_delegate=agent.can_delegate,
         can_write=agent.can_write,
@@ -928,6 +2283,7 @@ def _workflow_definition_response(
         version=workflow.version,
         state=workflow.state.value,
         domain=workflow.domain,
+        row_version=workflow.row_version,
         route_intents=[intent.value for intent in workflow.route_intents],
         execution_mode=workflow.execution_mode,
         steps=[_workflow_step_response(step) for step in workflow.steps],
@@ -941,6 +2297,7 @@ def _workflow_step_response(step: WorkflowStepDefinition) -> WorkflowStepRespons
         depends_on=list(step.depends_on),
         required=step.required,
         timeout_ms=step.timeout_ms,
+        max_attempts=step.max_attempts,
     )
 
 
@@ -1009,12 +2366,21 @@ def list_documents() -> list[DocumentResponse]:
     return [DocumentResponse(**document.__dict__) for document in store.list()]
 
 
-@app.post("/chat", response_model=ChatResponse, summary="电商问答（兼容入口）")
-@app.post("/api/v1/chat", response_model=ChatResponse, summary="电商问答与只读工具路由")
-def chat(request: ChatRequest) -> ChatResponse:
+def _run_chat_request(
+    request: ChatRequest,
+    *,
+    cancellation: Event | None = None,
+    idempotency_key: str | None = None,
+) -> ChatResponse:
+    """执行一次问答并只返回既有受控 ChatResponse 合同。"""
     try:
         execution = agent_runtime.run(
-            AgentRuntimeRequest(session_id=request.session_id, question=request.question)
+            AgentRuntimeRequest(
+                session_id=request.session_id,
+                question=request.question,
+                cancellation=cancellation,
+                idempotency_key=idempotency_key,
+            )
         )
         result = execution.result
     except ValueError as error:
@@ -1023,6 +2389,16 @@ def chat(request: ChatRequest) -> ChatResponse:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
         ) from error
+    tool_names = tuple(result.tool_names or ((result.tool_name,) if result.tool_name else ()))
+    # 所有运行时在 API 边界归并低风险会话状态，避免原生、Pi、固定图和
+    # Supervisor 对同一轮的实体/意图承接产生不一致的行为。
+    conversation_memory.record_execution_context(
+        result.session_id,
+        intent=result.decision.intent.value,
+        resolved_question=result.resolved_question,
+        tool_names=tool_names,
+    )
+    session_context = conversation_memory.context(result.session_id)
     return ChatResponse(
         answer=result.answer,
         sources=[
@@ -1036,6 +2412,7 @@ def chat(request: ChatRequest) -> ChatResponse:
             for source in result.sources
         ],
         tool_name=result.tool_name,
+        tool_names=list(tool_names),
         tool_argument=result.tool_argument,
         session_id=result.session_id,
         intent=result.decision.intent.value,
@@ -1044,7 +2421,13 @@ def chat(request: ChatRequest) -> ChatResponse:
         resolved_question=result.resolved_question,
         answer_mode=result.answer_mode,
         needs_human_confirmation=result.needs_human_confirmation,
-        memory_facts=result.memory_facts or {},
+        memory_facts=conversation_memory.facts(result.session_id),
+        session_context=SessionContextResponse(
+            active_intent=session_context.active_intent,
+            entity_type=session_context.entity_type,
+            entity_id=session_context.entity_id,
+            tool_names=list(session_context.tool_names),
+        ),
         retrieval_mode=result.retrieval_mode,
         rerank_applied=result.rerank_applied,
         degraded_reason=result.degraded_reason,
@@ -1074,7 +2457,89 @@ def chat(request: ChatRequest) -> ChatResponse:
         ),
         agent_runtime=execution.runtime_name,
         agent_runtime_ref=execution.runtime_ref,
+        execution_id=result.execution_id,
+        agent_run_id=result.agent_run_id,
     )
+
+
+@app.post("/chat", response_model=ChatResponse, summary="电商问答（兼容入口）")
+@app.post("/api/v1/chat", response_model=ChatResponse, summary="电商问答与只读工具路由")
+def chat(request: ChatRequest) -> ChatResponse:
+    return _run_chat_request(request)
+
+
+def _stream_event(name: str, payload: dict[str, object]) -> str:
+    """SSE 帧仅写受控状态或既有 API 响应，禁止加入诊断正文。"""
+    return (
+        f"event: {name}\ndata: {json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}\n\n"
+    )
+
+
+@app.post("/api/v1/chat/stream", summary="受控问答流式状态与最终结果")
+async def chat_stream(request: ChatStreamRequest) -> StreamingResponse:
+    """真实 SSE 传输：先确认接收，再返回最终受控答案或停止状态。
+
+    不伪造逐字模型输出。固定图收到取消后停止 fan-in/重试；已经进入不可中断
+    第三方 I/O 的调用只能自行收尾，其结果不会再写回本条浏览器流。
+    """
+    cancellation = Event()
+    with _active_chat_streams_lock:
+        if request.client_turn_id in _active_chat_streams:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="该对话轮次正在处理中。"
+            )
+        _active_chat_streams[request.client_turn_id] = cancellation
+
+    async def events():
+        try:
+            yield _stream_event(
+                "accepted",
+                {
+                    "turn_id": request.client_turn_id,
+                    "message": "已接收，正在识别意图并准备受控工具。",
+                },
+            )
+            response = await asyncio.to_thread(
+                _run_chat_request,
+                ChatRequest(question=request.question, session_id=request.session_id),
+                cancellation=cancellation,
+                idempotency_key=request.client_turn_id,
+            )
+            if cancellation.is_set():
+                yield _stream_event(
+                    "cancelled",
+                    {
+                        "turn_id": request.client_turn_id,
+                        "message": "本轮已停止；后续步骤和重试不会继续执行。",
+                    },
+                )
+                return
+            yield _stream_event("complete", response.model_dump(mode="json"))
+        except HTTPException as error:
+            yield _stream_event("error", {"detail": str(error.detail)})
+        except Exception:
+            yield _stream_event("error", {"detail": "问答服务暂时不可用，请稍后重试。"})
+        finally:
+            with _active_chat_streams_lock:
+                _active_chat_streams.pop(request.client_turn_id, None)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/v1/chat/streams/{client_turn_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_chat_stream(client_turn_id: str, request: Request) -> Response:
+    """请求停止一个活跃浏览器轮次；未知或已完成轮次保持幂等。"""
+    if auth_service is not None:
+        require_csrf(request)
+    with _active_chat_streams_lock:
+        cancellation = _active_chat_streams.get(client_turn_id)
+    if cancellation is not None:
+        cancellation.set()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.delete(

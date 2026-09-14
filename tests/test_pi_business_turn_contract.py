@@ -49,6 +49,8 @@ class PiBusinessTurnSidecarContractTests(unittest.TestCase):
     def test_sidecar_prompt_forbids_claiming_units_or_currency(self) -> None:
         self.assertIn("不得声称单位、币种", self.script)
         self.assertIn("无法从工具结果确认的信息一律不要写", self.script)
+        self.assertIn("通用常识、日常解释、闲聊", self.script)
+        self.assertIn("不得把回答表述为来自业务系统", self.script)
 
 
 class PiBusinessTurnGatewayTests(unittest.TestCase):
@@ -119,7 +121,7 @@ class PiBusinessTurnGatewayTests(unittest.TestCase):
         runner = self._echo_runner(self._default_events(), "商品名称与库存以工具返回为准。")
         with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test-deepseek-key"}, clear=True):
             result = self._gateway(runner).run_business_turn(
-                question="P1001 的商品库存是多少？",
+                question="P1001 的商品价格是多少？",
                 outbound_domain="uci",
             )
         self.assertIsInstance(result, PiBusinessTurnSummary)
@@ -135,7 +137,7 @@ class PiBusinessTurnGatewayTests(unittest.TestCase):
                 "id": request["id"],
                 "type": "business_single_turn",
                 "outbound_domain": "uci",
-                "question": "P1001 的商品库存是多少？",
+                "question": "P1001 的商品价格是多少？",
             },
         )
         self.assertNotIn("system_prompt", request)

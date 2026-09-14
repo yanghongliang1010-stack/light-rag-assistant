@@ -94,12 +94,110 @@ class MultiAgentDefinitionStore:
         )
 
     def create_agent_draft(self, agent: AgentDefinition) -> None:
-        """登记新 Agent 版本（Agent 一律为 registered 只读定义）。"""
+        """登记新的只读 Agent 草稿；运行时只会采用经治理推广的版本。"""
+        if agent.state is not DefinitionState.DRAFT:
+            raise MultiAgentStoreError("AGENT_DRAFT_STATE_REQUIRED")
         self._insert_definition(
             agent_definition,
             _agent_to_row(agent, datetime.now(UTC)),
             constraint="AGENT_KEY_VERSION_EXISTS",
         )
+
+    def list_agent_versions(self, *, agent_key: str) -> tuple[AgentDefinition, ...]:
+        """返回同一 Agent 的不可变版本历史，不返回 Skill 正文或 Prompt。"""
+        with self.engine.connect() as connection:
+            rows = (
+                connection.execute(
+                    select(agent_definition)
+                    .where(agent_definition.c.agent_key == agent_key)
+                    .order_by(agent_definition.c.created_at.desc())
+                )
+                .mappings()
+                .all()
+            )
+        return tuple(_agent_from_row(row) for row in rows)
+
+    def get_agent_version(self, *, agent_key: str, version: str) -> AgentDefinition | None:
+        with self.engine.connect() as connection:
+            row = (
+                connection.execute(
+                    select(agent_definition).where(
+                        agent_definition.c.agent_key == agent_key,
+                        agent_definition.c.version == version,
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        return _agent_from_row(row) if row is not None else None
+
+    def create_agent_metadata_draft(
+        self,
+        *,
+        agent_key: str,
+        source_version: str,
+        version: str,
+        display_name: str,
+        description: str,
+    ) -> AgentDefinition:
+        """复制受控 Agent 为草稿，只允许改展示元数据。
+
+        Skill 来源、工具、角色、模型策略、写入及委派权限一律从来源版本继承，
+        因此网页不能借草稿扩大运行能力或写入仓库规则正文。
+        """
+        source = self.get_agent_version(agent_key=agent_key, version=source_version)
+        if source is None:
+            raise MultiAgentStoreError("AGENT_VERSION_NOT_FOUND")
+        candidate = AgentDefinition(
+            agent_key=source.agent_key,
+            display_name=display_name.strip(),
+            description=description.strip(),
+            role=source.role,
+            version=version,
+            state=DefinitionState.DRAFT,
+            domain=source.domain,
+            tool_names=source.tool_names,
+            skill_names=source.skill_names,
+            model_policy=source.model_policy,
+            can_delegate=source.can_delegate,
+            can_write=source.can_write,
+        )
+        self.validate_agent_draft(candidate)
+        self.create_agent_draft(candidate)
+        persisted = self.get_agent_version(agent_key=agent_key, version=version)
+        if persisted is None:  # 防御：插入成功后读取不到版本不能继续进入发布治理。
+            raise MultiAgentStoreError("AGENT_DRAFT_PERSISTENCE_UNAVAILABLE")
+        return persisted
+
+    def validate_agent_draft(self, agent: AgentDefinition) -> None:
+        """静态验证候选 Agent，绝不执行 Tool、模型或 Skill 文件。"""
+        if agent.state is not DefinitionState.DRAFT:
+            raise MultiAgentStoreError("AGENT_DRAFT_STATE_REQUIRED")
+        stable = next(
+            (item for item in self.list_agents() if item.agent_key == agent.agent_key), None
+        )
+        if stable is None:
+            # 当前生命周期只允许从既有 Agent 复制草稿；新增角色需走代码审查与
+            # 注册表基线变更，不能借页面扩大 Agent 数量或能力。
+            raise MultiAgentStoreError("AGENT_SOURCE_NOT_REGISTERED")
+        if (
+            agent.role is not stable.role
+            or agent.domain != stable.domain
+            or agent.tool_names != stable.tool_names
+            or agent.skill_names != stable.skill_names
+            or agent.model_policy is not stable.model_policy
+            or agent.can_delegate != stable.can_delegate
+            or agent.can_write != stable.can_write
+        ):
+            raise MultiAgentStoreError("AGENT_CAPABILITY_MUTATION_FORBIDDEN")
+        candidate = AgentDefinition(**{**agent.__dict__, "state": DefinitionState.REGISTERED})
+        agents = tuple(
+            item for item in self.list_agents() if item.agent_key != candidate.agent_key
+        ) + (candidate,)
+        try:
+            LocalMultiAgentControlPlane(agents=agents, workflows=self.list_workflows())
+        except ValueError as error:
+            raise MultiAgentStoreError("AGENT_DEFINITION_INVALID") from error
 
     def create_workflow_draft(self, workflow: WorkflowDefinition) -> None:
         """登记新的工作流草稿版本；同键同版本不允许重复。"""
@@ -110,6 +208,80 @@ class MultiAgentDefinitionStore:
             _workflow_to_row(workflow, datetime.now(UTC)),
             constraint="WORKFLOW_KEY_VERSION_EXISTS",
         )
+
+    def list_workflow_versions(self, *, workflow_key: str) -> tuple[WorkflowDefinition, ...]:
+        """返回同一工作流的不可变版本历史；不返回运行数据或 Prompt。"""
+        with self.engine.connect() as connection:
+            rows = (
+                connection.execute(
+                    select(workflow_definition)
+                    .where(workflow_definition.c.workflow_key == workflow_key)
+                    .order_by(workflow_definition.c.created_at.desc())
+                )
+                .mappings()
+                .all()
+            )
+        return tuple(_workflow_from_row(row) for row in rows)
+
+    def get_workflow_version(self, *, workflow_key: str, version: str) -> WorkflowDefinition | None:
+        """读取精确版本供发布治理核验；不会选择或提升草稿。"""
+        return self._workflow_version(workflow_key=workflow_key, version=version)
+
+    def create_metadata_draft(
+        self,
+        *,
+        workflow_key: str,
+        source_version: str,
+        version: str,
+        display_name: str,
+        description: str,
+    ) -> WorkflowDefinition:
+        """复制历史执行图为新草稿，只允许维护展示元数据。
+
+        路由、步骤、Agent、工具权限和超时都从来源版本继承，防止网页表单绕过
+        受控注册表校验。拓扑调整仍需代码审查或后续专用编排编辑器。
+        """
+        source = self._workflow_version(workflow_key=workflow_key, version=source_version)
+        if source is None:
+            raise MultiAgentStoreError("WORKFLOW_VERSION_NOT_FOUND")
+        candidate = WorkflowDefinition(
+            workflow_key=source.workflow_key,
+            display_name=display_name.strip(),
+            description=description.strip(),
+            version=version,
+            state=DefinitionState.DRAFT,
+            route_intents=source.route_intents,
+            steps=source.steps,
+            execution_mode=source.execution_mode,
+            domain=source.domain,
+        )
+        self.validate_workflow_draft(candidate)
+        self.create_workflow_draft(candidate)
+        return candidate
+
+    def validate_workflow_draft(self, workflow: WorkflowDefinition) -> None:
+        """在不执行任何工具/模型的前提下验证候选草稿。"""
+        workflows = tuple(
+            item for item in self.list_workflows() if item.workflow_key != workflow.workflow_key
+        ) + (workflow,)
+        try:
+            LocalMultiAgentControlPlane(agents=self.list_agents(), workflows=workflows)
+        except ValueError as error:
+            raise MultiAgentStoreError("WORKFLOW_DEFINITION_INVALID") from error
+
+    def _workflow_version(self, *, workflow_key: str, version: str) -> WorkflowDefinition | None:
+        with self.engine.connect() as connection:
+            row = (
+                connection.execute(
+                    select(workflow_definition).where(
+                        workflow_definition.c.workflow_key == workflow_key,
+                        workflow_definition.c.version == version,
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        return _workflow_from_row(row) if row is not None else None
 
     def publish_workflow(self, *, workflow_key: str) -> str:
         """把该键最新草稿发布为 registered。
@@ -179,7 +351,7 @@ class MultiAgentDefinitionStore:
             raise
 
     def _select_current(self, table) -> list[dict]:
-        """每个键只返回一份：registered 优先，否则最新草稿。"""
+        """每个键只返回一份：最新 registered 优先，否则最新草稿。"""
         with self.engine.connect() as connection:
             rows = (
                 connection.execute(select(table).order_by(table.c.updated_at.desc()))
@@ -209,10 +381,11 @@ def _agent_to_row(agent: AgentDefinition, now: datetime) -> dict:
         "version": agent.version,
         "state": agent.state.value,
         "tool_names": list(agent.tool_names),
+        "skill_names": list(agent.skill_names),
         "model_policy": agent.model_policy.value,
         "can_delegate": agent.can_delegate,
         "can_write": agent.can_write,
-        "row_version": 1,
+        "row_version": agent.row_version or 1,
         "created_at": now,
         "updated_at": now,
     }
@@ -235,6 +408,7 @@ def _workflow_to_row(workflow: WorkflowDefinition, now: datetime) -> dict:
                 "depends_on": list(step.depends_on),
                 "required": step.required,
                 "timeout_ms": step.timeout_ms,
+                "max_attempts": step.max_attempts,
             }
             for step in workflow.steps
         ],
@@ -255,9 +429,11 @@ def _agent_from_row(row: dict) -> AgentDefinition:
         state=DefinitionState(str(row["state"])),
         domain=str(row.get("domain") or DOMAIN_RETAIL_OPS),
         tool_names=tuple(str(name) for name in (row["tool_names"] or [])),
+        skill_names=tuple(str(name) for name in (row["skill_names"] or [])),
         model_policy=ModelPolicy(str(row["model_policy"])),
         can_delegate=bool(row["can_delegate"]),
         can_write=bool(row["can_write"]),
+        row_version=int(row["row_version"]),
     )
 
 
@@ -277,10 +453,12 @@ def _workflow_from_row(row: dict) -> WorkflowDefinition:
                 depends_on=tuple(str(item) for item in step.get("depends_on", [])),
                 required=bool(step.get("required", True)),
                 timeout_ms=int(step.get("timeout_ms", 3_000)),
+                max_attempts=int(step.get("max_attempts", 1)),
             )
             for step in (row["steps"] or [])
         ),
         execution_mode=str(row["execution_mode"]),
+        row_version=int(row["row_version"]),
     )
 
 

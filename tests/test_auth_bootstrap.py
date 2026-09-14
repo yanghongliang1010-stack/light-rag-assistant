@@ -171,7 +171,58 @@ class AuthBootstrapTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0016_multi_domain_fusion",
+                    "0029_product_inventory_tool_registration",
+                )
+                foreign_keys = (
+                    connection.exec_driver_sql("PRAGMA foreign_key_list('assistant_feedback')")
+                    .mappings()
+                    .all()
+                )
+                self.assertTrue(
+                    any(
+                        row["table"] == "question_execution"
+                        and row["from"] == "execution_id"
+                        and row["to"] == "execution_id"
+                        for row in foreign_keys
+                    )
+                )
+                agent_columns = {
+                    row["name"]
+                    for row in connection.exec_driver_sql("PRAGMA table_info('agent_definition')")
+                    .mappings()
+                    .all()
+                }
+                self.assertIn("skill_names", agent_columns)
+                run_columns = {
+                    row["name"]
+                    for row in connection.exec_driver_sql("PRAGMA table_info('agent_run')")
+                    .mappings()
+                    .all()
+                }
+                self.assertIn("execution_agent_key", run_columns)
+                release_columns = {
+                    row["name"]
+                    for row in connection.exec_driver_sql(
+                        "PRAGMA table_info('agent_release_candidate')"
+                    )
+                    .mappings()
+                    .all()
+                }
+                self.assertIn("reviewed_contract_ref", release_columns)
+                self.assertIn("effective_from", release_columns)
+                tables = {
+                    row[0]
+                    for row in connection.exec_driver_sql(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    )
+                }
+                self.assertTrue(
+                    {
+                        "operational_metric_point",
+                        "operational_alert",
+                        "operational_improvement_candidate",
+                    }
+                    <= tables
                 )
 
     def test_alembic_can_upgrade_and_rollback_from_the_backup_baseline(self) -> None:

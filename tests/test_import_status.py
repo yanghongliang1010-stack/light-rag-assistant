@@ -18,6 +18,7 @@ from app.import_models import (
 )
 from app.import_status import ImportStatusService
 from app.main import app
+from app.web_security import CSRF_COOKIE_NAME, CSRF_HEADER_NAME
 
 OWNER_ID = "00000000-0000-4000-8000-000000000001"
 OTHER_USER_ID = "00000000-0000-4000-8000-000000000099"
@@ -212,6 +213,65 @@ class ImportStatusTests(unittest.TestCase):
         self.assertEqual(body[0]["completed_step_count"], 2)
         self.assertEqual(body[0]["failed_step"], "校验导入文件")
         self.assertNotIn("SYNTHETIC_SAFE_FAILURE", response.text)
+
+    def test_preview_api_requires_authenticated_csrf_and_returns_no_source_header_values(
+        self,
+    ) -> None:
+        async def request(*, authenticated: bool, csrf: bool) -> httpx.Response:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://testserver"
+            ) as client:
+                if authenticated:
+                    client.cookies.set(SESSION_COOKIE_NAME, "synthetic-status-token")
+                if csrf:
+                    client.cookies.set(CSRF_COOKIE_NAME, "synthetic-csrf-token")
+                return await client.post(
+                    "/api/v1/imports/preview",
+                    headers={CSRF_HEADER_NAME: "synthetic-csrf-token"} if csrf else {},
+                    data={
+                        "entity_kinds": ["PRODUCT_MASTER", "ORDER_DETAIL"],
+                        "schema_version": "qa-core-public-example-v1",
+                    },
+                    files=[
+                        (
+                            "files",
+                            (
+                                "products.csv",
+                                b"product_id,product_name,category_name,listed_price,product_status,department_name\nP1,synthetic,category,1,\xe5\x9c\xa8\xe5\x94\xae,dept\n",
+                                "text/csv",
+                            ),
+                        ),
+                        (
+                            "files",
+                            (
+                                "orders.csv",
+                                b"order_detail_id,order_id,ordered_at,product_id,item_quantity,original_unit_price,gross_sales_amount,discount_amount,recorded_sales_amount,recorded_profit_amount,order_status\nD1,O1,2026-01-01 00:00,P1,1,1,1,0,1,1,\xe5\xb7\xb2\xe5\xae\x8c\xe6\x88\x90\n",
+                                "text/csv",
+                            ),
+                        ),
+                    ],
+                )
+
+        class Admission:
+            engine = self.engine
+
+        with (
+            patch("app.main.import_admission", (Admission(), object())),
+            patch("app.main.auth_service", StatusAuthService()),
+        ):
+            unauthorized = asyncio.run(request(authenticated=False, csrf=False))
+            csrf_denied = asyncio.run(request(authenticated=True, csrf=False))
+            response = asyncio.run(request(authenticated=True, csrf=True))
+
+        self.assertEqual(unauthorized.status_code, 401)
+        self.assertEqual(csrf_denied.status_code, 403)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["valid"])
+        self.assertTrue(body["dry_run"])
+        self.assertNotIn("synthetic", response.text)
+        self.assertNotIn("product_id", response.text)
 
 
 if __name__ == "__main__":

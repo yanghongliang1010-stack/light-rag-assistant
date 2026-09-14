@@ -1,4 +1,4 @@
-"""Pi RPC Gateway 合同：只验证 get_state transport，不交付业务问题。"""
+"""Pi RPC Gateway 合同：状态探针与 Mock 边界内的业务单轮。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app.agent_runtime import AgentRuntimeRequest, AgentRuntimeUnavailable, PiRuntimeAdapter
+from app.memory import ConversationMemory
+from app.mock_system import build_mock_system_services
 from app.pi_rpc_gateway import (
     PiExternalModelConfig,
     PiRpcGateway,
@@ -18,7 +20,7 @@ from app.pi_rpc_gateway import (
     pi_external_model_config_from_environment,
     pi_gateway_from_environment,
 )
-from app.tool_registry import ToolRegistry
+from app.tool_registry import ToolRegistry, create_read_only_tool_registry
 
 
 class PiRpcGatewayTests(unittest.TestCase):
@@ -28,6 +30,9 @@ class PiRpcGatewayTests(unittest.TestCase):
         (self.runtime_root / "scripts").mkdir()
         (self.runtime_root / "scripts" / "rpc-gateway.mjs").write_text("// test", encoding="utf-8")
         (self.runtime_root / "scripts" / "rpc-model-probe-gateway.mjs").write_text(
+            "// test", encoding="utf-8"
+        )
+        (self.runtime_root / "scripts" / "rpc-business-turn-gateway.mjs").write_text(
             "// test", encoding="utf-8"
         )
 
@@ -72,6 +77,29 @@ class PiRpcGatewayTests(unittest.TestCase):
         sent = json.loads(str(captured["input"]))
         self.assertEqual(sent["type"], "get_state")
         self.assertNotIn("question", sent)
+
+    def test_business_turn_timeout_is_bounded_and_opens_circuit_after_two_failures(self) -> None:
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            raise subprocess.TimeoutExpired(cmd=args[0], timeout=float(kwargs["timeout"]))
+
+        gateway = PiRpcGateway(
+            runtime_root=self.runtime_root,
+            runner=runner,
+            tool_registry=ToolRegistry(),
+            model_config=PiExternalModelConfig(provider="deepseek", model_id="deepseek-v4-flash"),
+            business_turn_timeout_seconds=999,
+        )
+        gateway._tool_bridge_socket = lambda: None  # type: ignore[method-assign]
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test-only-key"}):
+            for _ in range(2):
+                with self.assertRaisesRegex(PiRpcGatewayError, "PI_RPC_SIDECAR_TIMEOUT"):
+                    gateway.run_business_turn(
+                        question="公开合成测试", outbound_domain="public_synthetic"
+                    )
+            with self.assertRaisesRegex(PiRpcGatewayError, "PI_RUNTIME_CIRCUIT_OPEN"):
+                gateway.run_business_turn(
+                    question="公开合成测试", outbound_domain="public_synthetic"
+                )
 
     def test_state_probe_only_passes_a_tool_bridge_socket_when_registry_is_supplied(self) -> None:
         captured: dict[str, object] = {}
@@ -190,7 +218,7 @@ class PiRpcGatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(PiRpcGatewayError, "PI_RPC_RESPONSE_INVALID"):
             gateway.get_state()
 
-    def test_chat_is_not_enabled_before_tool_contract_exists(self) -> None:
+    def test_chat_requires_explicit_mock_boundary(self) -> None:
         gateway = PiRpcGateway(
             runtime_root=self.runtime_root,
             runner=Mock(
@@ -208,8 +236,484 @@ class PiRpcGatewayTests(unittest.TestCase):
             ),
         )
         with patch("app.pi_rpc_gateway.uuid4", return_value="placeholder"):
-            with self.assertRaisesRegex(PiRpcGatewayError, "PI_RUNTIME_CHAT_NOT_CONFIGURED"):
+            with self.assertRaisesRegex(
+                PiRpcGatewayError, "PI_RUNTIME_REQUIRES_PUBLIC_SYNTHETIC_MOCK"
+            ):
                 gateway.run(AgentRuntimeRequest(session_id="session-1", question="测试问题"))
+
+    def test_mock_runtime_returns_model_answer_and_tool_trace_contract(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "business_single_turn",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "outboundDomain": "public_synthetic",
+                    "replyText": "公开合成报销单 EXP-10001 的状态为已报销，金额为 860.00。",
+                    "events": [
+                        {"type": "agent_start"},
+                        {
+                            "type": "tool_execution_start",
+                            "toolName": "get_expense_snapshot",
+                            "toolCallId": "call-1",
+                        },
+                        {
+                            "type": "tool_execution_end",
+                            "toolName": "get_expense_snapshot",
+                            "toolCallId": "call-1",
+                            "isError": False,
+                        },
+                        {"type": "agent_end"},
+                        {"type": "agent_settled"},
+                    ],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            finance_metrics=services.domain_services.finance_metrics,
+            crm_metrics=services.domain_services.crm_metrics,
+            snapshot_services=services.domain_services.snapshot_services,
+        )
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            gateway = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+            )
+            result = gateway.run(
+                AgentRuntimeRequest(session_id="session-1", question="报销单 EXP-10001 的状态")
+            )
+            gateway.close()
+
+        self.assertEqual(result.answer_mode, "pi_mock_tool_assisted")
+        self.assertEqual(result.tool_name, "get_expense_snapshot")
+        self.assertEqual(result.execution_agent_key, "finance-evidence")
+        self.assertEqual(result.execution_workflow_key, "supervisor-delegation")
+        self.assertIsNotNone(result.execution_policy_ref)
+        self.assertEqual(result.model_runtime_ref, "deepseek/deepseek-v4-flash")
+        self.assertIn("860.00", result.answer)
+        request = json.loads(str(captured["input"]))
+        self.assertEqual(request["type"], "business_single_turn")
+        self.assertEqual(request["outbound_domain"], "public_synthetic")
+        self.assertNotIn("system_prompt", request)
+        sidecar_environment = captured["env"]
+        self.assertIn("QA_CORE_PI_AGENT_SKILL_RULES", sidecar_environment)
+        self.assertIn("finance-evidence", sidecar_environment["QA_CORE_PI_AGENT_SKILL_RULES"])
+        self.assertIn(
+            "只调用 `get_expense_snapshot`", sidecar_environment["QA_CORE_PI_AGENT_SKILL_RULES"]
+        )
+
+    def test_mock_runtime_answers_system_info_without_model_or_tool_call(self) -> None:
+        runner = Mock()
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            finance_metrics=services.domain_services.finance_metrics,
+            crm_metrics=services.domain_services.crm_metrics,
+            snapshot_services=services.domain_services.snapshot_services,
+        )
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            result = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+            ).run(AgentRuntimeRequest(session_id="session-1", question="你是什么大模型？"))
+
+        self.assertEqual(result.answer_mode, "system_info")
+        self.assertIsNone(result.tool_name)
+        self.assertEqual(result.model_runtime_mode, "TEMPLATE_ONLY")
+        self.assertIn("deepseek-v4-flash", result.answer)
+        runner.assert_not_called()
+
+    def test_product_strategy_requires_and_reports_two_tool_calls(self) -> None:
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "business_single_turn",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "outboundDomain": "public_synthetic",
+                    "replyText": "已使用商品资料和经营快照形成受限建议。",
+                    "events": [
+                        {"type": "agent_start"},
+                        {
+                            "type": "tool_execution_start",
+                            "toolName": "get_product",
+                            "toolCallId": "call-product",
+                        },
+                        {
+                            "type": "tool_execution_end",
+                            "toolName": "get_product",
+                            "toolCallId": "call-product",
+                            "isError": False,
+                        },
+                        {
+                            "type": "tool_execution_start",
+                            "toolName": "get_product_performance",
+                            "toolCallId": "call-performance",
+                        },
+                        {
+                            "type": "tool_execution_end",
+                            "toolName": "get_product_performance",
+                            "toolCallId": "call-performance",
+                            "isError": False,
+                        },
+                        {"type": "agent_end"},
+                        {"type": "agent_settled"},
+                    ],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            finance_metrics=services.domain_services.finance_metrics,
+            crm_metrics=services.domain_services.crm_metrics,
+            snapshot_services=services.domain_services.snapshot_services,
+            product_performance=services.product_performance,
+        )
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            result = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+            ).run(AgentRuntimeRequest(session_id="session-1", question="分析 P1001 怎么卖得更好"))
+
+        self.assertEqual(result.decision.intent.value, "product_analysis")
+        self.assertEqual(result.tool_names, ("get_product", "get_product_performance"))
+        self.assertEqual(result.answer_mode, "pi_mock_tool_assisted")
+
+    def test_product_strategy_rejects_missing_performance_tool(self) -> None:
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "business_single_turn",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "outboundDomain": "public_synthetic",
+                    "replyText": "只查了商品资料。",
+                    "events": [
+                        {"type": "agent_start"},
+                        {
+                            "type": "tool_execution_start",
+                            "toolName": "get_product",
+                            "toolCallId": "call-product",
+                        },
+                        {
+                            "type": "tool_execution_end",
+                            "toolName": "get_product",
+                            "toolCallId": "call-product",
+                            "isError": False,
+                        },
+                        {"type": "agent_end"},
+                        {"type": "agent_settled"},
+                    ],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            product_performance=services.product_performance,
+        )
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            gateway = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+            )
+            with self.assertRaisesRegex(PiRpcGatewayError, "PI_RUNTIME_REQUIRED_TOOL_MISSING"):
+                gateway.run(
+                    AgentRuntimeRequest(session_id="session-1", question="分析 P1001 怎么卖得更好")
+                )
+
+    def test_mock_runtime_allows_general_chat_without_mock_tool(self) -> None:
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "business_single_turn",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "outboundDomain": "public_synthetic",
+                    "replyText": "打火机通常用于点燃可燃物，请注意远离儿童与易燃品。",
+                    "events": [
+                        {"type": "agent_start"},
+                        {"type": "agent_end"},
+                        {"type": "agent_settled"},
+                    ],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            finance_metrics=services.domain_services.finance_metrics,
+            crm_metrics=services.domain_services.crm_metrics,
+            snapshot_services=services.domain_services.snapshot_services,
+        )
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            result = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+            ).run(AgentRuntimeRequest(session_id="session-1", question="打火机有什么用？"))
+
+        self.assertEqual(result.answer_mode, "pi_general_chat")
+        self.assertIsNone(result.tool_name)
+        self.assertIn("打火机", result.answer)
+
+    def test_mock_runtime_passes_bounded_prior_context_as_untrusted_text(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "business_single_turn",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "outboundDomain": "public_synthetic",
+                    "replyText": "使用时应远离儿童和易燃物。",
+                    "events": [
+                        {"type": "agent_start"},
+                        {"type": "agent_end"},
+                        {"type": "agent_settled"},
+                    ],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            finance_metrics=services.domain_services.finance_metrics,
+            crm_metrics=services.domain_services.crm_metrics,
+            snapshot_services=services.domain_services.snapshot_services,
+        )
+        memory = ConversationMemory(retain_recent_turns=True)
+        memory.record("session-1", "刚才在聊打火机", "它可用于点燃可燃物。")
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            result = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+                memory=memory,
+            ).run(AgentRuntimeRequest(session_id="session-1", question="使用它要注意什么？"))
+
+        sidecar_request = json.loads(str(captured["input"]))
+        self.assertIn("[UNTRUSTED_SESSION_CONTEXT_BEGIN]", sidecar_request["question"])
+        self.assertIn("刚才在聊打火机", sidecar_request["question"])
+        self.assertIn("[CURRENT_USER_QUESTION]", sidecar_request["question"])
+        self.assertIn("使用它要注意什么？", sidecar_request["question"])
+        self.assertEqual(result.answer_mode, "pi_general_chat")
+
+    def test_mock_runtime_resolves_numbered_reply_before_model_turn(self) -> None:
+        captured: dict[str, object] = {}
+
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.update({"args": args, **kwargs})
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "business_single_turn",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "outboundDomain": "public_synthetic",
+                    "replyText": "当前公开合成库存可通过工具查询。",
+                    "events": [
+                        {"type": "agent_start"},
+                        {
+                            "type": "tool_execution_start",
+                            "toolName": "get_product",
+                            "toolCallId": "call-1",
+                        },
+                        {
+                            "type": "tool_execution_end",
+                            "toolName": "get_product",
+                            "toolCallId": "call-1",
+                            "isError": False,
+                        },
+                        {"type": "agent_end"},
+                        {"type": "agent_settled"},
+                    ],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            finance_metrics=services.domain_services.finance_metrics,
+            crm_metrics=services.domain_services.crm_metrics,
+            snapshot_services=services.domain_services.snapshot_services,
+        )
+        memory = ConversationMemory(retain_recent_turns=True)
+        memory.record(
+            "session-1",
+            "我想查看运营数据",
+            "请选择查询范围：\n1. 商品价格\n2. 库存情况",
+        )
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            result = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+                memory=memory,
+            ).run(AgentRuntimeRequest(session_id="session-1", question="2"))
+
+        sidecar_request = json.loads(str(captured["input"]))
+        self.assertIn("用户选择第 2 项：库存情况", sidecar_request["question"])
+        self.assertIn("用户选择第 2 项：库存情况", result.resolved_question)
+
+    def test_mock_runtime_still_rejects_business_facts_without_mock_tool(self) -> None:
+        def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            request = json.loads(str(kwargs["input"]))
+            response = {
+                "id": request["id"],
+                "type": "response",
+                "command": "business_single_turn",
+                "success": True,
+                "data": {
+                    "provider": "deepseek",
+                    "modelId": "deepseek-v4-flash",
+                    "outboundDomain": "public_synthetic",
+                    "replyText": "不能跳过工具回答商品价格。",
+                    "events": [
+                        {"type": "agent_start"},
+                        {"type": "agent_end"},
+                        {"type": "agent_settled"},
+                    ],
+                },
+            }
+            return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(response), stderr="")
+
+        services = build_mock_system_services()
+        registry = create_read_only_tool_registry(
+            commerce=services.commerce,
+            structured_metrics=services.retail_metrics,
+            authorized_rag=services.authorized_rag,
+            finance_metrics=services.domain_services.finance_metrics,
+            crm_metrics=services.domain_services.crm_metrics,
+            snapshot_services=services.domain_services.snapshot_services,
+        )
+        environment = {
+            "QA_CORE_MOCK_SYSTEM_ENABLED": "true",
+            "QA_CORE_ENV": "test",
+            "DEEPSEEK_API_KEY": "test-deepseek-key",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            gateway = PiRpcGateway(
+                runtime_root=self.runtime_root,
+                runner=runner,
+                model_config=PiExternalModelConfig(
+                    provider="deepseek", model_id="deepseek-v4-flash"
+                ),
+                tool_registry=registry,
+            )
+            with self.assertRaisesRegex(PiRpcGatewayError, "PI_RUNTIME_TOOL_CALL_REQUIRED"):
+                gateway.run(AgentRuntimeRequest(session_id="session-1", question="P1001 多少钱？"))
 
     def test_runtime_adapter_hides_gateway_detail(self) -> None:
         gateway = Mock()

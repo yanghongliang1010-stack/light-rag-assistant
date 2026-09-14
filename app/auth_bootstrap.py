@@ -41,6 +41,19 @@ AUTH_COMPATIBLE_REVISIONS = {
     "0014_multi_agent_registry",
     "0015_agent_run_records",
     "0016_multi_domain_fusion",
+    "0017_persistent_conversation_context",
+    "0018_agent_release_governance",
+    "0019_assistant_feedback",
+    "0020_release_candidate_workflow_lock",
+    "0021_agent_run_trace_metadata",
+    "0022_feedback_execution_fk",
+    "0023_agent_definition_skill_names",
+    "0024_agent_run_execution_agent_key",
+    "0025_release_candidate_reviewed_contract_ref",
+    "0026_agent_run_idempotency_ref",
+    "0027_agent_lifecycle_effective_from",
+    "0028_operational_observability",
+    "0029_product_inventory_tool_registration",
 }
 PUBLIC_REGISTRATION_ENABLED = False
 LOGIN_NAME_PATTERN = re.compile(r"[a-z][a-z0-9_.-]{2,63}")

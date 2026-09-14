@@ -26,7 +26,8 @@ from app.observability import normalize_correlation_id
 from app.runtime_reliability import configure_celery_reliability, create_runtime_engine
 from app.settings import load_dotenv
 
-ALLOWED_IMPORT_SUFFIXES = {".csv", ".xlsx"}
+# Worker 与预检目前只支持 UTF-8 CSV。拒绝 xlsx 比"接收后必然失败"更安全、可理解。
+ALLOWED_IMPORT_SUFFIXES = {".csv"}
 ALLOWED_ENTITY_KINDS = {
     "ORDER_DETAIL",
     "PRODUCT_MASTER",

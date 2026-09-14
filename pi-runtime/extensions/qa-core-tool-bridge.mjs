@@ -8,7 +8,11 @@ const TIMEOUT_MS = 5_000;
 
 export async function callToolBridge(toolName, argumentsValue) {
   const socketPath = process.env.QA_CORE_PI_TOOL_BRIDGE_SOCKET;
+  const policyToken = process.env.QA_CORE_PI_TOOL_POLICY_TOKEN;
   if (!socketPath) return unavailable(toolName, "TOOL_BRIDGE_NOT_CONFIGURED");
+  if (!policyToken || policyToken.length > 128) {
+    return unavailable(toolName, "TOOL_BRIDGE_POLICY_DENIED");
+  }
   if (!toolName || typeof toolName !== "string" || !isPlainObject(argumentsValue)) {
     return unavailable(toolName, "TOOL_BRIDGE_REQUEST_INVALID");
   }
@@ -19,6 +23,7 @@ export async function callToolBridge(toolName, argumentsValue) {
     type: "tool_call",
     tool_name: toolName,
     arguments: argumentsValue,
+    policy_token: policyToken,
   });
   if (Buffer.byteLength(request, "utf8") > MAX_RESPONSE_BYTES) {
     return unavailable(toolName, "TOOL_BRIDGE_REQUEST_INVALID");

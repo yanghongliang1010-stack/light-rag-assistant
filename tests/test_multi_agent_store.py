@@ -8,6 +8,9 @@ from uuid import uuid4
 
 from sqlalchemy import create_engine, select
 
+from app import (
+    execution_records,  # noqa: F401 - register shared execution FK for isolated metadata tests
+)
 from app.auth_bootstrap import metadata
 from app.import_models import agent_definition, workflow_definition
 from app.multi_agent_control_plane import (
@@ -57,18 +60,43 @@ class MultiAgentDefinitionStoreTests(unittest.TestCase):
             ),
         )
 
-    def test_seed_writes_twelve_agents_and_nine_draft_workflows_and_is_idempotent(self) -> None:
+    def test_seed_writes_thirteen_agents_and_nine_draft_workflows_and_is_idempotent(self) -> None:
         first_inserts = self.store.seed_missing_defaults()
         second_inserts = self.store.seed_missing_defaults()
 
         agents = self.store.list_agents()
         workflows = self.store.list_workflows()
-        self.assertEqual(first_inserts, 21)  # 12 Agent + 9 工作流
+        self.assertEqual(first_inserts, 22)  # 13 Agent + 9 工作流
         self.assertEqual(second_inserts, 0)
-        self.assertEqual(len(agents), 12)
+        self.assertEqual(len(agents), 13)
         self.assertEqual(len(workflows), 9)
+        self.assertEqual(sum(len(agent.skill_names) for agent in agents), 26)
         self.assertTrue(all(agent.state is DefinitionState.REGISTERED for agent in agents))
         self.assertTrue(all(workflow.state is DefinitionState.DRAFT for workflow in workflows))
+        self.assertTrue(all(workflow.row_version == 1 for workflow in workflows))
+
+        with self.engine.connect() as connection:
+            persisted_skill_bindings = (
+                connection.execute(
+                    select(agent_definition.c.agent_key, agent_definition.c.skill_names)
+                )
+                .mappings()
+                .all()
+            )
+        self.assertEqual(len(persisted_skill_bindings), 13)
+        self.assertTrue(all(len(row["skill_names"]) == 2 for row in persisted_skill_bindings))
+
+    def test_control_plane_rejects_persisted_skill_binding_drift(self) -> None:
+        self.store.seed_missing_defaults()
+        with self.engine.begin() as connection:
+            connection.execute(
+                agent_definition.update()
+                .where(agent_definition.c.agent_key == "finance-evidence")
+                .values(skill_names=["expense-snapshot-fields", "wrong-skill"])
+            )
+
+        with self.assertRaisesRegex(ValueError, "AGENT_SKILL_ASSIGNMENT_INVALID"):
+            self.store.control_plane()
 
     def test_seed_only_inserts_missing_keys_and_never_overwrites_registered(self) -> None:
         self.store.seed_missing_defaults()
@@ -79,6 +107,7 @@ class MultiAgentDefinitionStoreTests(unittest.TestCase):
         workflows = self.store.list_workflows()
         by_key = {workflow.workflow_key: workflow for workflow in workflows}
         self.assertEqual(by_key["structured-evidence"].state, DefinitionState.REGISTERED)
+        self.assertEqual(by_key["structured-evidence"].row_version, 2)
 
     def test_seed_on_prepopulated_table_only_gains_missing_domain_keys(self) -> None:
         """模拟旧 Pilot：含自定义定义的非空表，seed 后仅补齐缺失默认键。"""
@@ -96,7 +125,7 @@ class MultiAgentDefinitionStoreTests(unittest.TestCase):
                 agent_definition.insert().values(**_agent_to_row(legacy_agent, datetime.now(UTC)))
             )
         inserted = self.store.seed_missing_defaults()
-        self.assertEqual(inserted, 21)  # 12 Agent 键 + 9 工作流键，legacy 行未受影响
+        self.assertEqual(inserted, 22)  # 13 Agent 键 + 9 工作流键，legacy 行未受影响
         agents = {agent.agent_key for agent in self.store.list_agents()}
         workflows = {workflow.workflow_key for workflow in self.store.list_workflows()}
         self.assertIn("legacy-evidence", agents)
@@ -153,6 +182,28 @@ class MultiAgentDefinitionStoreTests(unittest.TestCase):
         self.store.ensure_seeded()
         with self.assertRaisesRegex(MultiAgentStoreError, "WORKFLOW_NOT_FOUND"):
             self.store.publish_workflow(workflow_key=str(uuid4()))
+
+    def test_metadata_draft_keeps_execution_graph_and_versions_are_immutable(self) -> None:
+        self.store.ensure_seeded()
+        created = self.store.create_metadata_draft(
+            workflow_key="structured-evidence",
+            source_version="v1",
+            version="v2",
+            display_name="结构化证据流（修订）",
+            description="仅修订展示说明。",
+        )
+        self.assertEqual(created.state, DefinitionState.DRAFT)
+        versions = self.store.list_workflow_versions(workflow_key="structured-evidence")
+        self.assertEqual({item.version for item in versions}, {"v1", "v2"})
+        source = next(item for item in versions if item.version == "v1")
+        self.assertEqual(created.steps, source.steps)
+        self.assertEqual(created.route_intents, source.route_intents)
+
+        self.store.publish_workflow(workflow_key="structured-evidence")
+        current = {item.workflow_key: item for item in self.store.list_workflows()}[
+            "structured-evidence"
+        ]
+        self.assertEqual(current.version, "v2")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi import HTTPException, Request, Response
 
 from app.auth_service import SESSION_COOKIE_NAME
-from app.main import login, logout
+from app.main import MOCK_EXPERIENCE_USER_ID, current_user, login, logout
 from app.schemas import LoginRequest
 from app.web_security import (
     CSRF_COOKIE_NAME,
@@ -80,3 +80,12 @@ class WebSecurityTests(unittest.TestCase):
             )
         self.assertIs(returned, response)
         self.assertEqual(returned.status_code, 204)
+
+    def test_mock_experience_identity_is_only_available_without_auth_service(self) -> None:
+        request = Request({"type": "http", "method": "GET", "headers": []})
+        with (
+            patch("app.main.auth_service", None),
+            patch("app.main.mock_system", object()),
+        ):
+            response = current_user(request)
+        self.assertEqual(response.user_id, MOCK_EXPERIENCE_USER_ID)

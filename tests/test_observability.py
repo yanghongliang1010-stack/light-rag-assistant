@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -15,7 +16,7 @@ from fastapi import Request
 os.environ["RAG_PROVIDER"] = "local"
 
 from app.auth_service import AuthenticationError
-from app.main import _api_endpoint_group, app, unexpected_error
+from app.main import _api_endpoint_group, app, health_live, unexpected_error
 from app.observability import (
     ApiRequestMetrics,
     JsonEventFormatter,
@@ -58,6 +59,11 @@ class ObservabilityTests(unittest.TestCase):
         UUID(response.headers["X-Request-ID"])
         UUID(response.headers["X-Correlation-ID"])
         self.assertNotEqual(response.headers["X-Request-ID"], response.headers["X-Correlation-ID"])
+
+    def test_liveness_handler_remains_async_and_dependency_free(self) -> None:
+        self.assertTrue(inspect.iscoroutinefunction(health_live))
+        response = asyncio.run(health_live())
+        self.assertEqual(response.status, "ok")
 
     def test_request_id_is_generated_by_server_not_copied_from_request(self) -> None:
         response = self.get_asgi("/api/v1/health/live", headers={"X-Request-ID": "client-provided"})
@@ -142,8 +148,9 @@ class ObservabilityTests(unittest.TestCase):
             )
 
         self.assertEqual(platform.status_code, 200)
-        self.assertEqual(platform.json()["workflow_execution_state"], "not_implemented")
-        self.assertEqual(len(agents.json()), 12)
+        self.assertEqual(platform.json()["workflow_execution_state"], "disabled")
+        self.assertEqual(platform.json()["active_runtime"], "qa_core")
+        self.assertEqual(len(agents.json()), 13)
         self.assertEqual(len(workflows.json()), 9)
         self.assertEqual(preview.status_code, 200)
         self.assertEqual(preview.json()["execution_mode"], "fixed_graph_preview")

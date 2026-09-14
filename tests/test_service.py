@@ -20,6 +20,7 @@ from app.commerce import CommerceStore
 from app.document_store import DocumentStore
 from app.memory import ConversationMemory
 from app.mixed_analysis import MixedAnalysisService, MixedModelAnswer, MixedModelError
+from app.mock_system import build_mock_system_services
 from app.retrieval import SearchResult
 from app.routing import Intent
 from app.service import EcommerceAssistant
@@ -59,6 +60,33 @@ class EcommerceAssistantTests(unittest.TestCase):
         result = self.assistant.handle("s1", "它的价格是多少？")
         self.assertIn("P1001", result.resolved_question)
         self.assertIn("399.00", result.answer)
+
+    def test_product_strategy_uses_product_and_performance_evidence(self) -> None:
+        services = build_mock_system_services()
+        assistant = EcommerceAssistant(
+            self.documents,
+            services.commerce,
+            ConversationMemory(),
+            product_performance=services.product_performance,
+        )
+        assistant.handle("s1", "查询 P1001 商品资料")
+
+        result = assistant.handle("s1", "帮我分析一下这个耳机怎么卖好一些")
+
+        self.assertEqual(result.decision.intent, Intent.PRODUCT_ANALYSIS)
+        self.assertEqual(result.answer_mode, "product_analysis")
+        self.assertEqual(result.tool_names, ("get_product", "get_product_performance"))
+        self.assertIn("5586.00 CNY", result.answer)
+        self.assertIn("竞品、投放、退款", result.answer)
+        self.assertIn("P1001", result.resolved_question)
+
+    def test_product_strategy_refuses_to_invent_performance_without_snapshot(self) -> None:
+        result = self.assistant.handle("s1", "分析 P1001 怎么卖得更好")
+
+        self.assertEqual(result.decision.intent, Intent.PRODUCT_ANALYSIS)
+        self.assertEqual(result.answer_mode, "evidence_unavailable")
+        self.assertEqual(result.degraded_reason, "MISSING_PRODUCT_PERFORMANCE_SNAPSHOT")
+        self.assertNotIn("5586", result.answer)
 
     def test_unavailable_route_does_not_fall_back_to_demo_inventory(self) -> None:
         result = self.assistant.handle("s1", "现在实时库存是多少")

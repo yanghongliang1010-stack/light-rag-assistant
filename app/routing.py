@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -21,6 +22,8 @@ class Intent(str, Enum):
     UNAVAILABLE = "unavailable"
     KNOWLEDGE_QA = "knowledge_qa"
     PRODUCT_QUERY = "product_query"
+    INVENTORY_QUERY = "inventory_query"
+    PRODUCT_ANALYSIS = "product_analysis"
     ORDER_QUERY = "order_query"
     DOCUMENT_MANAGEMENT = "document_management"
     HUMAN_CONFIRMATION = "human_confirmation"
@@ -77,6 +80,30 @@ PRODUCT_WORDS = (
     "耳机",
     "键盘",
     "保温杯",
+)
+PRODUCT_ANALYSIS_WORDS = (
+    "怎么卖",
+    "如何卖",
+    "卖得更好",
+    "卖得好",
+    "怎么卖好",
+    "怎么销售",
+    "如何销售",
+    "销售策略",
+    "销售方案",
+    "营销策略",
+    "营销方案",
+    "经营策略",
+    "运营建议",
+    "怎么推广",
+    "如何推广",
+    "推广方案",
+    "卖点怎么",
+    "怎么提升销量",
+    "提升销量",
+    "提高销量",
+    "商品分析",
+    "商品经营",
 )
 KNOWLEDGE_POLICY_PHRASES = ("多久发货", "什么时候发货", "发货规则", "七天无理由")
 INVENTORY_WORDS = ("库存", "有货", "缺货")
@@ -172,14 +199,31 @@ def route_question(question: str) -> RouteDecision:
         return RouteDecision(
             Intent.DOCUMENT_MANAGEMENT, 0.96, "命中文档或知识库管理关键词", "DOCUMENT_MANAGEMENT"
         )
-    if any(
-        word in normalized for word in INVENTORY_WORDS
-    ) and EXTERNAL_CATALOG_PRODUCT_PATTERN.search(normalized):
+    if any(word in normalized for word in INVENTORY_WORDS) and (
+        EXTERNAL_CATALOG_PRODUCT_PATTERN.search(normalized) or _mock_inventory_snapshot_enabled()
+    ):
+        reason_code = (
+            "MOCK_INVENTORY_SNAPSHOT_AVAILABLE"
+            if _mock_inventory_snapshot_enabled()
+            else "EXTERNAL_CATALOG_PRODUCT_QUERY"
+        )
+        reason = (
+            "命中公开合成 Mock 库存快照与商品查询"
+            if _mock_inventory_snapshot_enabled()
+            else "命中外部商品目录编号与商品库存查询"
+        )
+        # 有稳定商品编号时读取单个商品；没有编号的“还剩哪些商品”属于
+        # 库存清单查询，必须经独立的只读清单 Tool，不能伪装成单品查询。
+        is_explicit_product = re.search(r"\bp[0-9][a-z0-9_-]*\b", normalized) is not None
         return RouteDecision(
-            Intent.PRODUCT_QUERY,
+            Intent.PRODUCT_QUERY
+            if is_explicit_product or EXTERNAL_CATALOG_PRODUCT_PATTERN.search(normalized)
+            else Intent.INVENTORY_QUERY,
             0.95,
-            "命中外部商品目录编号与商品库存查询",
-            "EXTERNAL_CATALOG_PRODUCT_QUERY",
+            reason,
+            reason_code
+            if is_explicit_product or EXTERNAL_CATALOG_PRODUCT_PATTERN.search(normalized)
+            else "MOCK_INVENTORY_LIST_AVAILABLE",
         )
     if any(word in normalized for word in INVENTORY_WORDS):
         return RouteDecision(
@@ -274,6 +318,15 @@ def route_question(question: str) -> RouteDecision:
             "命中需要授权文档证据的规则或说明问题",
             "AUTHORIZED_DOCUMENT_REQUIRED",
         )
+    # 商品资料查询与商品经营分析分开：后者必须进入“商品事实 + 商品级经营
+    # 快照”的双证据链，不能因为包含“耳机/商品”等词而提前退化成目录卡片。
+    if any(word in normalized for word in PRODUCT_ANALYSIS_WORDS):
+        return RouteDecision(
+            Intent.PRODUCT_ANALYSIS,
+            0.94,
+            "命中商品经营策略分析表达，需要商品事实与商品级经营快照",
+            "PRODUCT_FACT_AND_PERFORMANCE_REQUIRED",
+        )
     if _needs_clarification(normalized):
         return RouteDecision(
             Intent.CLARIFY,
@@ -337,6 +390,20 @@ def route_question(question: str) -> RouteDecision:
     return RouteDecision(
         Intent.KNOWLEDGE_QA, 0.70, "未命中业务工具规则，进入本地知识库问答", "DEMO_KNOWLEDGE_QA"
     )
+
+
+def _mock_inventory_snapshot_enabled() -> bool:
+    """只有显式公开合成环境可把固定存量当作 Mock 快照回答。"""
+    environment = os.getenv("QA_CORE_ENV", "").strip().lower()
+    dev_test_mock = (
+        environment in {"dev", "test"}
+        and os.getenv("QA_CORE_MOCK_SYSTEM_ENABLED", "false").strip().lower() == "true"
+    )
+    pilot_tool_mock = (
+        environment == "pilot"
+        and os.getenv("QA_CORE_PILOT_MOCK_TOOLS_ENABLED", "false").strip().lower() == "true"
+    )
+    return dev_test_mock or pilot_tool_mock
 
 
 def _needs_clarification(question: str) -> bool:

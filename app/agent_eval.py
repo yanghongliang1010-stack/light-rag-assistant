@@ -157,12 +157,15 @@ def aggregate(results: list[dict], *, model_called: bool = False) -> dict:
     failed_steps = sum(
         1
         for item in results
+        if item.get("expected_shape") != "refused"
         if isinstance(item.get("steps"), list)
         for step in item["steps"]
         if step.get("status") == "failed"
     )
     total_steps = sum(
-        len(item.get("steps") or []) for item in results if isinstance(item.get("steps"), list)
+        len(item.get("steps") or [])
+        for item in results
+        if item.get("expected_shape") != "refused" and isinstance(item.get("steps"), list)
     )
     tool_success_rate = (total_steps - failed_steps) / total_steps if total_steps else 1.0
     return {

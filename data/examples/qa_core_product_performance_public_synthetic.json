@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "schema_version": "qa-core-product-performance-public-synthetic-v2",
+    "data_version": "public-synthetic-2026-01-v2",
+    "dataset_kind": "hand-authored-synthetic",
+    "contains_real_data": false,
+    "derived_from_private_data": false,
+    "currency": "CNY",
+    "business_date_start": "2026-01-14",
+    "business_date_end": "2026-01-15",
+    "purpose": "Mock 商品经营分析工具与端到端回归夹具"
+  },
+  "product_performance": [
+    {
+      "product_id": "P1001",
+      "paid_sales_quantity": 14,
+      "paid_sales_amount": 5586.0,
+      "impressions": 4200,
+      "product_page_visits": 560,
+      "add_to_cart_count": 84,
+      "paid_order_count": 12,
+      "gross_profit_amount": 1955.10
+    },
+    {
+      "product_id": "P1002",
+      "paid_sales_quantity": 0,
+      "paid_sales_amount": 0.0,
+      "impressions": 980,
+      "product_page_visits": 110,
+      "add_to_cart_count": 8,
+      "paid_order_count": 0,
+      "gross_profit_amount": 0.0
+    },
+    {
+      "product_id": "P1003",
+      "paid_sales_quantity": 6,
+      "paid_sales_amount": 3174.0,
+      "impressions": 1900,
+      "product_page_visits": 260,
+      "add_to_cart_count": 42,
+      "paid_order_count": 6,
+      "gross_profit_amount": 1110.90
+    }
+  ]
+}

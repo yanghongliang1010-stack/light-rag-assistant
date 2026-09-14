@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from app.authorized_rag import AuthorizedRagResult, RagEvidence
 from app.commerce import CommerceStore
+from app.connector_contract import PUBLIC_SYNTHETIC_MOCK_CONTRACT
 from app.retrieval import SearchResult
 from app.structured_metrics import (
     MetricName,
@@ -18,7 +19,14 @@ from app.structured_metrics import (
     MetricQueryResult,
     StructuredMetricError,
 )
-from app.tool_registry import ToolAccessContext, create_read_only_tool_registry
+from app.tool_registry import (
+    ProductToolInput,
+    ToolAccessContext,
+    ToolDefinition,
+    ToolRegistry,
+    ToolResult,
+    create_read_only_tool_registry,
+)
 
 
 class ToolRegistryTests(unittest.TestCase):
@@ -43,7 +51,7 @@ class ToolRegistryTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_registry_exposes_exactly_nine_read_only_contracts(self) -> None:
+    def test_registry_exposes_exactly_eleven_read_only_contracts(self) -> None:
         contracts = self.registry.list_contracts()
         self.assertEqual(
             [item["name"] for item in contracts],
@@ -52,7 +60,9 @@ class ToolRegistryTests(unittest.TestCase):
                 "get_lead_snapshot",
                 "get_order_snapshot",
                 "get_product",
+                "get_product_performance",
                 "get_refund_snapshot",
+                "list_inventory",
                 "query_crm_metric",
                 "query_finance_metric",
                 "query_metric",
@@ -63,6 +73,56 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertTrue(
             all(item["input_schema"]["additionalProperties"] is False for item in contracts)
         )
+        self.assertTrue(all(item["connector"]["read_only"] for item in contracts))
+        self.assertEqual(
+            {item["connector"]["connector_key"] for item in contracts},
+            {"public-synthetic-mock"},
+        )
+        self.assertEqual(
+            {item["connector"]["adapter_mode"] for item in contracts},
+            {"mock_public_synthetic"},
+        )
+        self.assertEqual(
+            {item["connector"]["evidence_contract_version"] for item in contracts},
+            {"public-synthetic-connector-v1"},
+        )
+
+    def test_write_tool_registration_is_rejected_before_any_handler_can_run(self) -> None:
+        registry = ToolRegistry()
+        with self.assertRaisesRegex(ValueError, "TOOL_WRITE_OPERATION_FORBIDDEN"):
+            registry.register(
+                ToolDefinition(
+                    name="inventory_adjustment",
+                    description="未来写操作不得在当前注册表登记。",
+                    input_model=ProductToolInput,
+                    handler=lambda _input: ToolResult(
+                        success=True,
+                        tool_name="inventory_adjustment",
+                    ),
+                    read_only=False,
+                )
+            )
+
+    def test_connector_rejects_success_payload_that_does_not_match_public_schema(self) -> None:
+        registry = ToolRegistry()
+        registry.register(
+            ToolDefinition(
+                name="get_product",
+                description="测试错误输出合同。",
+                input_model=ProductToolInput,
+                handler=lambda _input: ToolResult(
+                    success=True,
+                    tool_name="get_product",
+                    data={"product_id": "P1001"},
+                ),
+                connector_contract=PUBLIC_SYNTHETIC_MOCK_CONTRACT,
+            )
+        )
+
+        result = registry.execute("get_product", {"product_id": "P1001"}, context=self.owner)
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.error_code, "CONNECTOR_OUTPUT_SCHEMA_INVALID")
 
     def test_metric_tool_uses_allowlisted_plan_and_returns_version(self) -> None:
         result = self.registry.execute(
@@ -73,6 +133,17 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(self.metrics.plans[0].metric, MetricName.SALES_AMOUNT)
         self.assertEqual(result.data["data_version_key"], "public-synthetic-v1")
+
+    def test_internal_evidence_cannot_enter_public_tool_payload(self) -> None:
+        result = self.registry.execute(
+            "query_metric",
+            {"metric": "sales_amount", "business_dates": ["2026-01-15"]},
+            context=self.owner,
+        )
+
+        self.assertIsInstance(result.internal_artifact, MetricQueryResult)
+        self.assertNotIn("internal_artifact", result.public_payload())
+        self.assertEqual(result.public_payload()["data"], result.data)
 
     def test_unknown_field_is_rejected_before_handler(self) -> None:
         result = self.registry.execute(
@@ -92,6 +163,28 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertEqual(denied.error_code, "TOOL_ACCESS_DENIED")
         self.assertEqual(missing.error_code, "TOOL_NOT_FOUND")
 
+    def test_agent_policy_is_checked_before_parameter_validation_and_handler(self) -> None:
+        context = ToolAccessContext(
+            actor_role="owner",
+            agent_key="product-evidence",
+            allowed_tool_names=frozenset({"get_product"}),
+            policy_ref="policy-1",
+            require_agent_policy=True,
+        )
+        denied = self.registry.execute(
+            "query_metric",
+            {"metric": "sales_amount", "business_dates": ["2026-01-15"]},
+            context=context,
+        )
+        missing_policy = self.registry.execute(
+            "get_product",
+            {"product_id": "P1001"},
+            context=ToolAccessContext(actor_role="owner", require_agent_policy=True),
+        )
+        self.assertEqual(denied.error_code, "TOOL_POLICY_DENIED")
+        self.assertEqual(missing_policy.error_code, "TOOL_POLICY_REQUIRED")
+        self.assertEqual(self.metrics.plans, [])
+
     def test_product_order_and_authorized_knowledge_are_scoped(self) -> None:
         product = self.registry.execute("get_product", {"product_id": "P1001"}, context=self.owner)
         order = self.registry.execute(
@@ -106,6 +199,16 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertNotIn("customer", order.data)
         self.assertEqual(knowledge.data["knowledge_base_version_key"], "kb-public-v1")
         self.assertEqual(self.rag.top_ks, [1])
+
+    def test_inventory_list_returns_only_public_stock_snapshot_fields(self) -> None:
+        result = self.registry.execute("list_inventory", {}, context=self.owner)
+
+        self.assertTrue(result.success)
+        self.assertEqual(
+            result.data["items"],
+            [{"product_id": "P1001", "name": "商品一", "stock": 8, "status": "In Stock"}],
+        )
+        self.assertEqual(result.data["data_version_key"], "public-synthetic-v1")
 
     def test_failures_are_logged_without_arguments_or_results(self) -> None:
         with patch("app.tool_registry.log_event") as log_event:

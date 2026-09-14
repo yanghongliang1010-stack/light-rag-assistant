@@ -302,9 +302,7 @@ lead_pipeline_fact = Table(
     Column("business_date", Date(), nullable=False),
     Column("pipeline_amount", Numeric(18, 4), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    UniqueConstraint(
-        "data_version_id", "source_lead_id", name="uq_lead_fact_version_source_id"
-    ),
+    UniqueConstraint("data_version_id", "source_lead_id", name="uq_lead_fact_version_source_id"),
 )
 
 refund_detail_fact = Table(
@@ -440,10 +438,12 @@ agent_definition = Table(
     Column("version", String(16), nullable=False),
     Column("state", String(16), nullable=False),
     Column("tool_names", JSON, nullable=False),
+    Column("skill_names", JSON, nullable=False),
     Column("model_policy", String(32), nullable=False),
     Column("can_delegate", Boolean, nullable=False),
     Column("can_write", Boolean, nullable=False),
     Column("row_version", Integer, nullable=False),
+    # Agent 草稿的生效安排由发布候选记录；定义本身保持不可变，仅用于审计展示。
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("agent_key", "version", name="uq_agent_definition_key_version"),
@@ -485,6 +485,19 @@ agent_run = Table(
     Column("model_called", Boolean, nullable=False),
     Column("prompt_tokens", Integer, nullable=True),
     Column("completion_tokens", Integer, nullable=True),
+    # 阶段 15：仅白名单运行元数据；不保存正文、Prompt、工具参数或思维链。
+    Column("parent_run_id", Uuid(as_uuid=False), nullable=True),
+    Column("idempotency_ref", String(24), nullable=True),
+    Column("release_ref", String(64), nullable=True),
+    Column("execution_agent_key", String(64), nullable=True),
+    Column("policy_ref", String(64), nullable=True),
+    Column("skill_revisions", JSON().with_variant(JSONB(), "postgresql"), nullable=False),
+    Column("tool_elapsed_ms", Integer, nullable=False),
+    Column("retry_count", SmallInteger, nullable=False),
+    Column("model_latency_ms", Integer, nullable=True),
+    Column("token_status", String(16), nullable=False),
+    Column("cost_status", String(16), nullable=False),
+    Column("degraded_path", String(96), nullable=True),
     Column("runtime_ref", String(64), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
@@ -499,6 +512,234 @@ agent_run_step = Table(
     Column("step_state", String(16), nullable=False),
     Column("elapsed_ms", Integer, nullable=False),
     Column("reason_code", String(96), nullable=True),
+    Column("tool_name", String(64), nullable=True),
+    Column("retry_count", SmallInteger, nullable=False),
     Column("position_no", Integer, nullable=False),
     UniqueConstraint("run_id", "position_no", name="uq_agent_run_step_position"),
+)
+
+
+chat_session_context = Table(
+    "chat_session_context",
+    metadata,
+    Column("session_id", String(80), primary_key=True),
+    Column("facts", JSON, nullable=False),
+    Column("recent_turn_count", SmallInteger, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "recent_turn_count >= 0 AND recent_turn_count <= 8", name="ck_chat_context_turns"
+    ),
+)
+
+
+# 阶段 15：发布候选只保存门禁与健康聚合，不保存问题、回答、Prompt 或工具参数。
+agent_release_candidate = Table(
+    "agent_release_candidate",
+    metadata,
+    Column("release_id", Uuid(as_uuid=False), primary_key=True),
+    Column("workflow_key", String(64), nullable=False),
+    Column("workflow_version", String(16), nullable=False),
+    # 候选创建时锁定工作流定义行，批准后若草稿被替换/改写，必须重新走门禁。
+    Column("workflow_row_version", Integer(), nullable=False),
+    Column("state", String(32), nullable=False),
+    Column("baseline_ref", String(96), nullable=False),
+    # 评测快照、Agent/Skill/Tool/策略合同的安全指纹。旧候选没有可信指纹时不能复用批准。
+    Column("reviewed_contract_ref", String(96), nullable=True),
+    # 仅 Agent 生命周期候选可声明未来生效时间；未到时不能被灰度选择器采用。
+    Column("effective_from", DateTime(timezone=True), nullable=True),
+    Column("gate_summary", JSON().with_variant(JSONB(), "postgresql"), nullable=False),
+    Column("approved_by_username", String(64), nullable=True),
+    Column("approved_at", DateTime(timezone=True), nullable=True),
+    Column("rollout_percent", SmallInteger(), nullable=False, server_default="0"),
+    Column("stable_release_id", Uuid(as_uuid=False), nullable=True),
+    Column("rollback_reason", String(96), nullable=True),
+    Column("health_failure_count", Integer(), nullable=False, server_default="0"),
+    Column("row_version", Integer(), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "state IN ('draft', 'evaluated', 'tool_checked', 'security_checked', "
+        "'regression_checked', 'awaiting_approval', 'approved', 'canary', 'active', "
+        "'superseded', 'rejected', 'rolled_back')",
+        name="ck_agent_release_candidate_state",
+    ),
+    CheckConstraint("rollout_percent IN (0, 10, 25, 50, 100)", name="ck_agent_release_rollout"),
+    CheckConstraint("health_failure_count >= 0", name="ck_agent_release_failure_count"),
+    UniqueConstraint("workflow_key", "workflow_version", name="uq_agent_release_workflow_version"),
+    Index("ix_agent_release_workflow_state", "workflow_key", "state"),
+)
+
+
+agent_release_event = Table(
+    "agent_release_event",
+    metadata,
+    Column("event_id", Uuid(as_uuid=False), primary_key=True),
+    Column(
+        "release_id",
+        Uuid(as_uuid=False),
+        ForeignKey("agent_release_candidate.release_id"),
+        nullable=False,
+    ),
+    Column("event_type", String(48), nullable=False),
+    Column("reason_code", String(96), nullable=True),
+    Column("metadata_json", JSON().with_variant(JSONB(), "postgresql"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "event_type IN ('candidate_created', 'baseline_bootstrapped', 'agent_evaluated', "
+        "'tool_permission_checked', 'security_checked', "
+        "'regression_checked', 'approval_requested', 'approved', 'canary_started', "
+        "'rollout_changed', 'promoted', 'health_passed', 'health_failed', 'rolled_back', 'rejected')",
+        name="ck_agent_release_event_type",
+    ),
+    Index("ix_agent_release_event_release_created", "release_id", "created_at"),
+)
+
+
+# 阶段 15：反馈仅保留分类、状态和安全运行引用，不保存问题、回答、Prompt 或自由文本。
+assistant_feedback = Table(
+    "assistant_feedback",
+    metadata,
+    Column("feedback_id", Uuid(as_uuid=False), primary_key=True),
+    Column("session_id", String(80), nullable=False),
+    Column("agent_run_id", Uuid(as_uuid=False), ForeignKey("agent_run.run_id"), nullable=True),
+    # 反馈关联必须由数据库和应用层共同保证，不能只依赖 API 查询校验。
+    # question_execution 只保存版本凭证与结果元数据，不包含问答正文。
+    Column(
+        "execution_id",
+        String(36),
+        ForeignKey("question_execution.execution_id"),
+        nullable=True,
+    ),
+    Column("feedback_kind", String(24), nullable=False),
+    Column("category", String(32), nullable=False),
+    Column("status", String(24), nullable=False),
+    Column("created_by_username", String(64), nullable=False),
+    Column("assigned_to_username", String(64), nullable=True),
+    Column("resolution_code", String(64), nullable=True),
+    Column("row_version", Integer(), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "feedback_kind IN ('helpful', 'needs_improvement')",
+        name="ck_assistant_feedback_kind",
+    ),
+    CheckConstraint(
+        "category IN ('answer_quality', 'routing', 'evidence', 'data_freshness', 'ui', 'other')",
+        name="ck_assistant_feedback_category",
+    ),
+    CheckConstraint(
+        "status IN ('open', 'in_review', 'resolved', 'dismissed')",
+        name="ck_assistant_feedback_status",
+    ),
+    Index("ix_assistant_feedback_status_updated", "status", "updated_at"),
+    Index("ix_assistant_feedback_session", "session_id"),
+)
+
+
+# P2.5：只记录固定维度、固定指标和安全引用的运行时间序列。任何问题、回答、
+# Prompt、工具参数、业务值或用户标识都不属于该模型。
+operational_metric_point = Table(
+    "operational_metric_point",
+    metadata,
+    Column("point_id", Uuid(as_uuid=False), primary_key=True),
+    Column("observed_at", DateTime(timezone=True), nullable=False),
+    Column("dimension_type", String(16), nullable=False),
+    Column("dimension_key", String(64), nullable=False),
+    Column("metric_key", String(48), nullable=False),
+    Column("metric_value", Integer(), nullable=False),
+    Column("source_kind", String(24), nullable=False),
+    CheckConstraint(
+        "dimension_type IN ('agent', 'workflow', 'tool', 'release', 'system')",
+        name="ck_operational_metric_dimension_type",
+    ),
+    CheckConstraint(
+        "metric_key IN ('run_count', 'failure_count', 'degraded_count', 'step_count', "
+        "'tool_call_count', 'tool_failure_count', 'feedback_helpful', "
+        "'feedback_needs_improvement', 'release_health_passed', "
+        "'release_health_failed')",
+        name="ck_operational_metric_key",
+    ),
+    CheckConstraint("metric_value >= 0", name="ck_operational_metric_value"),
+    CheckConstraint(
+        "source_kind IN ('agent_run', 'feedback', 'release_health')",
+        name="ck_operational_metric_source_kind",
+    ),
+    Index(
+        "ix_operational_metric_dimension_time",
+        "dimension_type",
+        "dimension_key",
+        "observed_at",
+    ),
+)
+
+
+operational_alert = Table(
+    "operational_alert",
+    metadata,
+    Column("alert_id", Uuid(as_uuid=False), primary_key=True),
+    Column("alert_key", String(96), nullable=False, unique=True),
+    Column("dimension_type", String(16), nullable=False),
+    Column("dimension_key", String(64), nullable=False),
+    Column("rule_key", String(48), nullable=False),
+    Column("severity", String(8), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("occurrence_count", Integer(), nullable=False),
+    Column("first_seen_at", DateTime(timezone=True), nullable=False),
+    Column("last_seen_at", DateTime(timezone=True), nullable=False),
+    Column("recovered_at", DateTime(timezone=True), nullable=True),
+    Column("acknowledged_by_username", String(64), nullable=True),
+    Column("row_version", Integer(), nullable=False),
+    CheckConstraint(
+        "dimension_type IN ('agent', 'workflow', 'tool', 'release', 'system')",
+        name="ck_operational_alert_dimension_type",
+    ),
+    CheckConstraint(
+        "rule_key IN ('ERROR_BUDGET_EXHAUSTED', 'RELEASE_HEALTH_FAILED')",
+        name="ck_operational_alert_rule_key",
+    ),
+    CheckConstraint("severity IN ('P1', 'P2', 'P3')", name="ck_operational_alert_severity"),
+    CheckConstraint(
+        "status IN ('open', 'acknowledged', 'recovered')",
+        name="ck_operational_alert_status",
+    ),
+    CheckConstraint("occurrence_count >= 1", name="ck_operational_alert_occurrence"),
+    Index("ix_operational_alert_status_seen", "status", "last_seen_at"),
+)
+
+
+operational_improvement_candidate = Table(
+    "operational_improvement_candidate",
+    metadata,
+    Column("candidate_id", Uuid(as_uuid=False), primary_key=True),
+    Column("source_kind", String(24), nullable=False),
+    Column("source_ref", String(96), nullable=False),
+    Column("category", String(32), nullable=False),
+    Column("regression_tag", String(64), nullable=False),
+    Column("release_risk", String(16), nullable=False),
+    Column("status", String(32), nullable=False),
+    Column("approved_by_username", String(64), nullable=True),
+    Column("baseline_ref", String(96), nullable=True),
+    Column("row_version", Integer(), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "source_kind IN ('feedback', 'release_health', 'manual')",
+        name="ck_operational_improvement_source_kind",
+    ),
+    CheckConstraint(
+        "category IN ('answer_quality', 'routing', 'evidence', 'data_freshness', 'ui', "
+        "'other', 'release_health')",
+        name="ck_operational_improvement_category",
+    ),
+    CheckConstraint(
+        "release_risk IN ('low', 'medium', 'high')",
+        name="ck_operational_improvement_release_risk",
+    ),
+    CheckConstraint(
+        "status IN ('proposed', 'approved_for_evaluation', 'included_in_baseline', 'dismissed')",
+        name="ck_operational_improvement_status",
+    ),
+    UniqueConstraint("source_kind", "source_ref", name="uq_operational_improvement_source"),
+    Index("ix_operational_improvement_status_updated", "status", "updated_at"),
 )

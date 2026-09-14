@@ -20,13 +20,14 @@ class PiExtensionContractTests(unittest.TestCase):
             "query_crm_metric",
             "search_authorized_knowledge",
             "get_product",
+            "get_product_performance",
             "get_order_snapshot",
             "get_expense_snapshot",
             "get_lead_snapshot",
             "get_refund_snapshot",
         ):
             self.assertIn(f'"{tool_name}"', content)
-        self.assertEqual(content.count("pi.registerTool("), 9)
+        self.assertEqual(content.count("pi.registerTool("), 10)
         self.assertIn('pi.registerCommand("qa-core-tools"', content)
         self.assertIn('pi.registerCommand("qa-core-tool-probe"', content)
 

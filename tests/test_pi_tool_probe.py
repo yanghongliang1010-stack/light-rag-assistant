@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.commerce import CommerceStore
 from app.pi_rpc_gateway import PiRpcGateway, PiRpcGatewayError
+from app.routing import Intent
 from app.tool_registry import create_read_only_tool_registry
 
 
@@ -38,6 +39,15 @@ class PiToolProbeTests(unittest.TestCase):
         self.assertEqual(result["tool_name"], "get_product")
         self.assertEqual(result["data"]["product_id"], "P1001")
         self.assertNotIn("description", result["data"])
+
+    def test_probe_policy_is_limited_to_the_registered_product_agent(self) -> None:
+        gateway = PiRpcGateway(tool_registry=self.registry)
+        try:
+            policy = gateway._policy_resolver.resolve_for_intent(Intent.PRODUCT_QUERY)
+        finally:
+            gateway.close()
+        self.assertEqual(policy.agent_key, "product-evidence")
+        self.assertEqual(policy.allowed_tool_names, frozenset({"get_product"}))
 
     def test_probe_requires_the_read_only_registry(self) -> None:
         with self.assertRaisesRegex(PiRpcGatewayError, "PI_TOOL_BRIDGE_NOT_CONFIGURED"):

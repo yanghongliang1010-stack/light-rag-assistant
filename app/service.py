@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from time import perf_counter
 
 from app.ai_metrics import ai_runtime_metrics
@@ -34,6 +35,7 @@ from app.mixed_analysis import (
     render_external_model_fallback,
 )
 from app.observability import log_event
+from app.product_performance import ProductPerformanceSnapshotService
 from app.retrieval import SearchResult
 from app.routing import Intent, RouteDecision, route_question
 from app.structured_metrics import (
@@ -68,6 +70,7 @@ class AssistantResult:
     session_id: str
     resolved_question: str
     tool_name: str | None = None
+    tool_names: tuple[str, ...] = ()
     tool_argument: str | None = None
     answer_mode: str = "local_tool"
     needs_human_confirmation: bool = False
@@ -80,6 +83,11 @@ class AssistantResult:
     prompt_contract_version: str | None = None
     model_runtime_ref: str | None = None
     model_runtime_mode: str = "NO_MODEL_POLICY"
+    execution_agent_key: str | None = None
+    execution_workflow_key: str | None = None
+    execution_policy_ref: str | None = None
+    execution_id: str | None = None
+    agent_run_id: str | None = None
 
 
 class EcommerceAssistant:
@@ -93,6 +101,7 @@ class EcommerceAssistant:
         authorized_rag: AuthorizedRagService | None = None,
         mixed_analysis: MixedAnalysisService | None = None,
         mixed_evidence_composer: MixedEvidenceComposer | None = None,
+        product_performance: ProductPerformanceSnapshotService | None = None,
         execution_recorder: SqlExecutionRecorder | None = None,
     ) -> None:
         self.documents = documents
@@ -102,6 +111,7 @@ class EcommerceAssistant:
         self.authorized_rag = authorized_rag
         self.mixed_analysis = mixed_analysis
         self.mixed_evidence_composer = mixed_evidence_composer
+        self.product_performance = product_performance
         self.execution_recorder = execution_recorder
 
     def handle(self, session_id: str, question: str) -> AssistantResult:
@@ -136,13 +146,15 @@ class EcommerceAssistant:
             result = self._document_management(session_id, question, resolved, decision)
         elif decision.intent == Intent.PRODUCT_QUERY:
             result = self._product_query(session_id, question, resolved, decision)
+        elif decision.intent == Intent.PRODUCT_ANALYSIS:
+            result = self._product_analysis(session_id, question, resolved, decision)
         elif decision.intent == Intent.ORDER_QUERY:
             result = self._order_query(session_id, question, resolved, decision)
         else:
             result = self._knowledge_qa(session_id, question, resolved, decision)
         ai_runtime_metrics.record_query_completed(degraded=result.degraded_reason is not None)
-        self._record_execution(result, started_at, started_clock)
-        return result
+        execution_id = self._record_execution(result, started_at, started_clock)
+        return replace(result, execution_id=execution_id) if execution_id is not None else result
 
     def _mixed_analysis(
         self, session_id: str, question: str, resolved: str, decision: RouteDecision
@@ -433,7 +445,86 @@ class EcommerceAssistant:
             session_id,
             resolved,
             tool_name="get_product" if product_id else "search_products",
+            tool_names=("get_product",) if product_id else ("search_products",),
             tool_argument=product_id or question,
+        )
+
+    def _product_analysis(
+        self, session_id: str, question: str, resolved: str, decision: RouteDecision
+    ) -> AssistantResult:
+        """以商品事实与商品级经营快照生成受限建议，不用目录资料冒充分析。"""
+        product_id = _match(PRODUCT_PATTERN, resolved)
+        products = (
+            [self.commerce.get_product(product_id)]
+            if product_id
+            else self.commerce.search_products(resolved)
+        )
+        products = [item for item in products if item is not None]
+        if len(products) != 1:
+            answer = (
+                "要做商品经营分析，请先明确一款商品，例如“分析 P1001 怎么卖得更好”。"
+                "我会先读取商品资料和该商品的经营快照，再给出受限建议。"
+            )
+            self.memory.record(session_id, question, answer)
+            return self._result(
+                answer,
+                decision,
+                session_id,
+                resolved,
+                answer_mode="clarify_required",
+                degraded_reason="MISSING_PRODUCT_SCOPE",
+            )
+
+        product = products[0]
+        snapshot = (
+            self.product_performance.lookup(product.product_id)
+            if self.product_performance is not None
+            else None
+        )
+        tool_names = ("get_product", "get_product_performance")
+        if snapshot is None:
+            answer = (
+                f"已找到 {product.product_id} {product.name}，但当前没有该商品的已发布经营快照，"
+                "因此不能根据目录价格或库存猜测销量、转化或推广效果。"
+                "请先补充商品级销量、销售额和日期范围，再进行经营分析。"
+            )
+            self.memory.record(session_id, question, answer, product_id=product.product_id)
+            return self._result(
+                answer,
+                decision,
+                session_id,
+                resolved,
+                tool_names=tool_names,
+                answer_mode="evidence_unavailable",
+                degraded_reason="MISSING_PRODUCT_PERFORMANCE_SNAPSHOT",
+            )
+
+        answer = (
+            f"基于商品资料和商品经营快照，{product.product_id} {product.name} 当前目录价为"
+            f" {product.price:.2f} 元、目录库存 {product.stock}、状态 {product.status}；"
+            f"在 {snapshot.business_date_start.isoformat()} 至 {snapshot.business_date_end.isoformat()} 的"
+            f"已支付聚合为 {snapshot.paid_sales_quantity} 件、{snapshot.paid_sales_amount:.2f} CNY。\n\n"
+            f"漏斗聚合为曝光 {snapshot.impressions}、商品页访问 {snapshot.product_page_visits}、"
+            f"加购 {snapshot.add_to_cart_count}、已支付订单 {snapshot.paid_order_count}；"
+            f"访问到支付订单转化率 {self.product_performance.rate(snapshot.paid_order_count, snapshot.product_page_visits) or Decimal('0.00'):.2f}%，"
+            f"加购到支付订单转化率 {self.product_performance.rate(snapshot.paid_order_count, snapshot.add_to_cart_count) or Decimal('0.00'):.2f}%，"
+            f"聚合毛利 {snapshot.gross_profit_amount:.2f} CNY。\n\n"
+            "建议先做三项可验证动作：\n"
+            "1. 围绕“主动降噪 + 双设备连接”分别写通勤和办公两版卖点，并以商品页访问到支付订单转化率作为同周期比较指标；\n"
+            "2. 在详情页或直播中用短场景演示先解释降噪，再演示双设备切换；同时观察加购到支付订单转化率，避免只看曝光；\n"
+            "3. 持续核对销量、销售额、聚合毛利与库存。价格竞争力、投产和售后原因仍需要已授权的竞品、投放、退款字段，当前不会推断。\n\n"
+            f"数据范围：{snapshot.source_system}，版本 {snapshot.data_version_key}。"
+            "以上是基于已提供字段的运营建议，不把公开合成快照表述为真实经营表现。"
+        )
+        self.memory.record(session_id, question, answer, product_id=product.product_id)
+        return self._result(
+            answer,
+            decision,
+            session_id,
+            resolved,
+            tool_names=tool_names,
+            answer_mode="product_analysis",
+            model_runtime_mode="TEMPLATE_ONLY",
         )
 
     def _order_query(
@@ -503,6 +594,7 @@ class EcommerceAssistant:
         *,
         sources: list[SearchResult] | None = None,
         tool_name: str | None = None,
+        tool_names: tuple[str, ...] = (),
         tool_argument: str | None = None,
         answer_mode: str = "local_tool",
         needs_human_confirmation: bool = False,
@@ -515,6 +607,7 @@ class EcommerceAssistant:
         model_runtime_ref: str | None = None,
         model_runtime_mode: str = "NO_MODEL_POLICY",
     ) -> AssistantResult:
+        normalized_tool_names = tuple(dict.fromkeys(tool_names))
         return AssistantResult(
             answer=answer,
             sources=sources or [],
@@ -522,6 +615,7 @@ class EcommerceAssistant:
             session_id=session_id,
             resolved_question=resolved_question,
             tool_name=tool_name,
+            tool_names=normalized_tool_names,
             tool_argument=tool_argument,
             answer_mode=answer_mode,
             needs_human_confirmation=needs_human_confirmation,
@@ -538,9 +632,9 @@ class EcommerceAssistant:
 
     def _record_execution(
         self, result: AssistantResult, started_at: object, started_clock: float
-    ) -> None:
+    ) -> str | None:
         if self.execution_recorder is None:
-            return
+            return None
         finished_at = utc_now()
         metric = result.metric_evidence
         rag = result.rag_evidence
@@ -563,7 +657,7 @@ class EcommerceAssistant:
             latency_ms=max(0, round((perf_counter() - started_clock) * 1_000)),
         )
         try:
-            self.execution_recorder.record(record)
+            return self.execution_recorder.record(record)
         except ExecutionRecordError as error:
             raise RuntimeError("EXECUTION_RECORDING_FAILED") from error
 

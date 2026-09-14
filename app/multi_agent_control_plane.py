@@ -6,15 +6,24 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 
+from app.agent_skill_registry import skill_names_for, validate_skill_assignment
 from app.routing import Intent, route_question
 
 REGISTRY_CONTRACT_VERSION = "multi-agent-registry-v1"
 LOCAL_DEPLOYMENT_MODE = "local_single_workspace"
+EXPECTED_REGISTRY_COUNTS = {
+    "agents": 13,
+    "workflows": 9,
+    "skills": 26,
+    "tools": 11,
+}
 ALLOWED_READ_ONLY_TOOLS = frozenset(
     {
         "query_metric",
         "search_authorized_knowledge",
         "get_product",
+        "list_inventory",
+        "get_product_performance",
         "get_order_snapshot",
         # 阶段 14：财务 / CRM 指标与域单据快照只读工具
         "query_finance_metric",
@@ -61,10 +70,11 @@ class ModelPolicy(str, Enum):
 
 
 class DefinitionState(str, Enum):
-    """定义生命周期：草稿可编辑，发布版本（registered）可被后续执行器采用。"""
+    """定义生命周期：仅 registered 可执行；superseded 保留版本但不可再被选择。"""
 
     REGISTERED = "registered"
     DRAFT = "draft"
+    SUPERSEDED = "superseded"
 
 
 @dataclass(frozen=True)
@@ -77,9 +87,12 @@ class AgentDefinition:
     state: DefinitionState
     domain: str = DOMAIN_RETAIL_OPS
     tool_names: tuple[str, ...] = ()
+    skill_names: tuple[str, ...] = ()
     model_policy: ModelPolicy = ModelPolicy.DETERMINISTIC_ONLY
     can_delegate: bool = False
     can_write: bool = False
+    # 数据库存储的不可变版本才有该值；代码默认注册表保持 None。
+    row_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +102,9 @@ class WorkflowStepDefinition:
     depends_on: tuple[str, ...] = ()
     required: bool = True
     timeout_ms: int = 3_000
+    # 只读证据步骤可声明最多两次尝试；默认一次，避免对 Guard/Composer 或未知
+    # 操作隐式重跑。注册表仍拒绝任何写工具，因此重试保持幂等。
+    max_attempts: int = 1
 
 
 @dataclass(frozen=True)
@@ -102,6 +118,8 @@ class WorkflowDefinition:
     steps: tuple[WorkflowStepDefinition, ...]
     execution_mode: str = "fixed_graph"
     domain: str = DOMAIN_RETAIL_OPS
+    # PostgreSQL 已持久化定义才有该值；代码内默认注册表保持 None。
+    row_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +165,10 @@ class LocalMultiAgentControlPlane:
             "workflow_execution_state": "not_implemented",
             "registered_agent_count": len(self._agents),
             "registered_workflow_count": len(self._workflows),
+            "registered_skill_count": sum(
+                len(agent.skill_names) for agent in self._agents.values()
+            ),
+            "registered_tool_count": len(ALLOWED_READ_ONLY_TOOLS),
             "domains": [
                 {
                     "domain": domain,
@@ -209,6 +231,7 @@ class LocalMultiAgentControlPlane:
                 agent.tool_names
             ).issubset(ALLOWED_READ_ONLY_TOOLS):
                 raise ValueError("AGENT_TOOL_PERMISSION_INVALID")
+            validate_skill_assignment(agent.agent_key, agent.skill_names)
             if agent.role is AgentRole.COMPOSER and agent.tool_names:
                 raise ValueError("COMPOSER_TOOL_PERMISSION_FORBIDDEN")
             validated[agent.agent_key] = agent
@@ -231,6 +254,7 @@ class LocalMultiAgentControlPlane:
                 not in {
                     DefinitionState.DRAFT,
                     DefinitionState.REGISTERED,
+                    DefinitionState.SUPERSEDED,
                 }
                 or not workflow.display_name.strip()
                 or not workflow.description.strip()
@@ -255,6 +279,8 @@ class LocalMultiAgentControlPlane:
                 or step.agent_key not in self._agents
                 or step.timeout_ms < 100
                 or step.timeout_ms > 20_000
+                or step.max_attempts < 1
+                or step.max_attempts > 2
             ):
                 raise ValueError("WORKFLOW_STEP_INVALID")
             if step.step_key in step_by_key:
@@ -306,6 +332,7 @@ def _step(
     depends_on: tuple[str, ...] = (),
     required: bool = True,
     timeout_ms: int = 3_000,
+    max_attempts: int = 1,
 ) -> WorkflowStepDefinition:
     return WorkflowStepDefinition(
         step_key=step_key,
@@ -313,11 +340,12 @@ def _step(
         depends_on=depends_on,
         required=required,
         timeout_ms=timeout_ms,
+        max_attempts=max_attempts,
     )
 
 
 def build_default_control_plane() -> LocalMultiAgentControlPlane:
-    """构建当前已批准的十二 Agent、九固定图多业务域控制面。"""
+    """构建当前已批准的十三 Agent、九固定图多业务域控制面。"""
     agents = (
         AgentDefinition(
             "coordinator",
@@ -327,7 +355,24 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             "v1",
             DefinitionState.REGISTERED,
             domain=DOMAIN_RETAIL_OPS,
+            skill_names=skill_names_for("coordinator"),
             can_delegate=True,
+        ),
+        AgentDefinition(
+            "product-evidence",
+            "商品证据 Agent",
+            "按商品或订单编号读取公开合成的只读事实与商品级经营快照。",
+            AgentRole.EVIDENCE_SPECIALIST,
+            "v1",
+            DefinitionState.REGISTERED,
+            domain=DOMAIN_RETAIL_OPS,
+            tool_names=(
+                "get_product",
+                "list_inventory",
+                "get_product_performance",
+                "get_order_snapshot",
+            ),
+            skill_names=skill_names_for("product-evidence"),
         ),
         AgentDefinition(
             "metric-evidence",
@@ -338,6 +383,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_RETAIL_OPS,
             tool_names=("query_metric",),
+            skill_names=skill_names_for("metric-evidence"),
         ),
         AgentDefinition(
             "knowledge-evidence",
@@ -348,6 +394,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_RETAIL_OPS,
             tool_names=("search_authorized_knowledge",),
+            skill_names=skill_names_for("knowledge-evidence"),
         ),
         AgentDefinition(
             "evidence-guard",
@@ -357,6 +404,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             "v1",
             DefinitionState.REGISTERED,
             domain=DOMAIN_RETAIL_OPS,
+            skill_names=skill_names_for("evidence-guard"),
         ),
         AgentDefinition(
             "explanation-composer",
@@ -366,6 +414,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             "v1",
             DefinitionState.REGISTERED,
             domain=DOMAIN_RETAIL_OPS,
+            skill_names=skill_names_for("explanation-composer"),
             model_policy=ModelPolicy.APPROVED_PROVIDER_OPTIONAL,
         ),
         AgentDefinition(
@@ -376,6 +425,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             "v1",
             DefinitionState.REGISTERED,
             domain=DOMAIN_RETAIL_OPS,
+            skill_names=skill_names_for("output-guard"),
         ),
         # 阶段 14：多业务域证据 Agent（财务/销售 CRM/智能客服/数据分析）
         AgentDefinition(
@@ -387,6 +437,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_FINANCE,
             tool_names=("query_finance_metric",),
+            skill_names=skill_names_for("finance-metric-evidence"),
         ),
         AgentDefinition(
             "finance-evidence",
@@ -397,6 +448,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_FINANCE,
             tool_names=("get_expense_snapshot",),
+            skill_names=skill_names_for("finance-evidence"),
         ),
         AgentDefinition(
             "crm-metric-evidence",
@@ -407,6 +459,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_SALES_CRM,
             tool_names=("query_crm_metric",),
+            skill_names=skill_names_for("crm-metric-evidence"),
         ),
         AgentDefinition(
             "crm-evidence",
@@ -417,6 +470,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_SALES_CRM,
             tool_names=("get_lead_snapshot",),
+            skill_names=skill_names_for("crm-evidence"),
         ),
         AgentDefinition(
             "refund-evidence",
@@ -427,6 +481,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_CUSTOMER_SERVICE,
             tool_names=("get_refund_snapshot",),
+            skill_names=skill_names_for("refund-evidence"),
         ),
         AgentDefinition(
             "data-analysis-evidence",
@@ -437,6 +492,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             DefinitionState.REGISTERED,
             domain=DOMAIN_DATA_ANALYSIS,
             tool_names=("query_metric",),
+            skill_names=skill_names_for("data-analysis-evidence"),
         ),
     )
     workflows = (
@@ -449,7 +505,12 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             (Intent.STRUCTURED_METRIC,),
             (
                 _step("coordinate", "coordinator"),
-                _step("fetch-metric", "metric-evidence", depends_on=("coordinate",)),
+                _step(
+                    "fetch-metric",
+                    "metric-evidence",
+                    depends_on=("coordinate",),
+                    max_attempts=2,
+                ),
                 _step("verify-output", "output-guard", depends_on=("fetch-metric",)),
             ),
         ),
@@ -462,7 +523,12 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             (Intent.RAG_DOCUMENT,),
             (
                 _step("coordinate", "coordinator"),
-                _step("fetch-knowledge", "knowledge-evidence", depends_on=("coordinate",)),
+                _step(
+                    "fetch-knowledge",
+                    "knowledge-evidence",
+                    depends_on=("coordinate",),
+                    max_attempts=2,
+                ),
                 _step("verify-output", "output-guard", depends_on=("fetch-knowledge",)),
             ),
         ),
@@ -475,8 +541,18 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             (Intent.MIXED_ANALYSIS,),
             (
                 _step("coordinate", "coordinator"),
-                _step("fetch-metric", "metric-evidence", depends_on=("coordinate",)),
-                _step("fetch-knowledge", "knowledge-evidence", depends_on=("coordinate",)),
+                _step(
+                    "fetch-metric",
+                    "metric-evidence",
+                    depends_on=("coordinate",),
+                    max_attempts=2,
+                ),
+                _step(
+                    "fetch-knowledge",
+                    "knowledge-evidence",
+                    depends_on=("coordinate",),
+                    max_attempts=2,
+                ),
                 _step(
                     "verify-evidence",
                     "evidence-guard",
@@ -510,6 +586,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
                     "fetch-metric",
                     "finance-metric-evidence",
                     depends_on=("coordinate",),
+                    max_attempts=2,
                 ),
                 _step("verify-output", "output-guard", depends_on=("fetch-metric",)),
             ),
@@ -528,6 +605,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
                     "fetch-expense",
                     "finance-evidence",
                     depends_on=("coordinate",),
+                    max_attempts=2,
                 ),
                 _step("verify-output", "output-guard", depends_on=("fetch-expense",)),
             ),
@@ -546,6 +624,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
                     "fetch-metric",
                     "crm-metric-evidence",
                     depends_on=("coordinate",),
+                    max_attempts=2,
                 ),
                 _step("verify-output", "output-guard", depends_on=("fetch-metric",)),
             ),
@@ -560,7 +639,12 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
             (Intent.LEAD_QUERY,),
             (
                 _step("coordinate", "coordinator"),
-                _step("fetch-lead", "crm-evidence", depends_on=("coordinate",)),
+                _step(
+                    "fetch-lead",
+                    "crm-evidence",
+                    depends_on=("coordinate",),
+                    max_attempts=2,
+                ),
                 _step("verify-output", "output-guard", depends_on=("fetch-lead",)),
             ),
             domain=DOMAIN_SALES_CRM,
@@ -578,6 +662,7 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
                     "fetch-refund",
                     "refund-evidence",
                     depends_on=("coordinate",),
+                    max_attempts=2,
                 ),
                 _step("verify-output", "output-guard", depends_on=("fetch-refund",)),
             ),
@@ -596,10 +681,21 @@ def build_default_control_plane() -> LocalMultiAgentControlPlane:
                     "fetch-trend",
                     "data-analysis-evidence",
                     depends_on=("coordinate",),
+                    max_attempts=2,
                 ),
                 _step("verify-output", "output-guard", depends_on=("fetch-trend",)),
             ),
             domain=DOMAIN_DATA_ANALYSIS,
         ),
     )
-    return LocalMultiAgentControlPlane(agents=agents, workflows=workflows)
+    plane = LocalMultiAgentControlPlane(agents=agents, workflows=workflows)
+    status = plane.platform_status()
+    actual_counts = {
+        "agents": status["registered_agent_count"],
+        "workflows": status["registered_workflow_count"],
+        "skills": status["registered_skill_count"],
+        "tools": status["registered_tool_count"],
+    }
+    if actual_counts != EXPECTED_REGISTRY_COUNTS:
+        raise RuntimeError("DEFAULT_REGISTRY_COUNT_DRIFT")
+    return plane

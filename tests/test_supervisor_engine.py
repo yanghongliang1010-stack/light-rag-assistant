@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 from app.memory import ConversationMemory
 from app.multi_agent_control_plane import (
-    AgentDefinition,
-    AgentRole,
     DefinitionState,
     LocalMultiAgentControlPlane,
-    ModelPolicy,
     WorkflowDefinition,
     build_default_control_plane,
 )
@@ -24,6 +23,8 @@ from app.supervisor_engine import (
 )
 from app.tool_registry import (
     ExpenseSnapshotToolInput,
+    InventoryListToolInput,
+    ProductPerformanceToolInput,
     ProductToolInput,
     ToolDefinition,
     ToolRegistry,
@@ -61,7 +62,7 @@ def _registered(plane: LocalMultiAgentControlPlane, key: str) -> WorkflowDefinit
 
 
 class _ProductRegistry(ToolRegistry):
-    """只注册 get_product 并返回固定公开商品，不触碰真实目录。"""
+    """注册商品资料与经营快照工具，均返回固定公开合成数据。"""
 
     def __init__(self) -> None:
         super().__init__()
@@ -74,6 +75,7 @@ class _ProductRegistry(ToolRegistry):
                     True,
                     "get_product",
                     data={
+                        "product_id": "P1001",
                         "name": "合成马克杯",
                         "price": "60.00",
                         "stock": "12",
@@ -82,25 +84,65 @@ class _ProductRegistry(ToolRegistry):
                 ),
             )
         )
+        self.register(
+            ToolDefinition(
+                name="list_inventory",
+                description="读取公开合成库存快照。",
+                input_model=InventoryListToolInput,
+                handler=lambda input_value: ToolResult(
+                    True,
+                    "list_inventory",
+                    data={
+                        "items": [
+                            {
+                                "product_id": "P1001",
+                                "name": "合成马克杯",
+                                "stock": 12,
+                                "status": "在售",
+                            }
+                        ],
+                        "data_version_key": "public-synthetic-v1",
+                        "source_system": "public-synthetic-catalog",
+                    },
+                ),
+            )
+        )
+        self.register(
+            ToolDefinition(
+                name="get_product_performance",
+                description="按商品编号读取已发布商品级经营快照。",
+                input_model=ProductPerformanceToolInput,
+                handler=lambda input_value: ToolResult(
+                    True,
+                    "get_product_performance",
+                    data={
+                        "product_id": "P1001",
+                        "business_date_start": "2026-01-14",
+                        "business_date_end": "2026-01-15",
+                        "paid_sales_quantity": 3,
+                        "paid_sales_amount": "180.00",
+                        "currency": "CNY",
+                        "data_version_key": "public-synthetic-v1",
+                    },
+                ),
+            )
+        )
+
+
+class _RunRecorder:
+    """测试用记录器：捕获每次保存，但不写入数据库。"""
+
+    def __init__(self) -> None:
+        self.outcomes = []
+
+    def save(self, outcome) -> str:
+        self.outcomes.append(outcome)
+        return str(len(self.outcomes))
 
 
 class SupervisorExecutionEngineTests(unittest.TestCase):
     def setUp(self) -> None:
-        plane = build_default_control_plane()
-        product_agent = AgentDefinition(
-            "product-catalog",
-            "商品目录 Agent",
-            "按编号读取只读商品目录字段。",
-            AgentRole.EVIDENCE_SPECIALIST,
-            "v1",
-            DefinitionState.REGISTERED,
-            tool_names=("get_product",),
-            model_policy=ModelPolicy.DETERMINISTIC_ONLY,
-        )
-        self.plane = LocalMultiAgentControlPlane(
-            agents=plane.list_agents() + (product_agent,),
-            workflows=plane.list_workflows(),
-        )
+        self.plane = build_default_control_plane()
         self.memory = ConversationMemory()
         self.fixed_engine = FixedGraphExecutionEngine(
             control_plane=self.plane,
@@ -140,18 +182,89 @@ class SupervisorExecutionEngineTests(unittest.TestCase):
         self.assertEqual(outcome.trace.workflow_key, "structured-evidence")
         self.assertNotEqual(outcome.trace.execution_mode, "supervisor_delegation")
 
+    def test_delegated_product_query_records_the_actual_tool_name(self) -> None:
+        outcome = self._supervisor().run(
+            session_id="s-tool-trace",
+            question="查询 P1001 商品价格",
+        )
+
+        self.assertEqual(outcome.result.tool_name, "get_product")
+        self.assertEqual(outcome.trace.steps[0].step_key, "get_product")
+
+    def test_fixed_graph_is_recorded_once_when_called_through_supervisor(self) -> None:
+        registered_plane = LocalMultiAgentControlPlane(
+            agents=self.plane.list_agents(),
+            workflows=(_registered(self.plane, "structured-evidence"),),
+        )
+        recorder = _RunRecorder()
+        engine = SupervisorExecutionEngine(
+            control_plane=registered_plane,
+            fixed_engine=FixedGraphExecutionEngine(
+                control_plane=registered_plane,
+                structured_metrics=_MetricsStub(),
+                authorized_rag=None,
+                memory=self.memory,
+                run_recorder=recorder,
+            ),
+            tool_registry=_ProductRegistry(),
+            memory=self.memory,
+            recorder=recorder,
+        )
+
+        outcome = engine.run(session_id="s1", question="比较 2026-01-14 与 2026-01-15 的销售额")
+
+        self.assertEqual(outcome.trace.execution_mode, "fixed_graph")
+        self.assertEqual(len(recorder.outcomes), 1)
+
     def test_unregistered_product_domain_delegates_to_registered_agent(self) -> None:
         outcome = self._supervisor().run(session_id="s1", question="P1001 多少钱？")
 
         self.assertEqual(outcome.result.answer_mode, "supervised_tool")
-        self.assertIn("product-catalog", outcome.result.answer)
+        self.assertIn("product-evidence", outcome.result.answer)
         self.assertIn("合成马克杯", outcome.result.answer)
         self.assertEqual(outcome.trace.execution_mode, "supervisor_delegation")
-        self.assertEqual(outcome.trace.steps[0].agent_key, "product-catalog")
+        self.assertEqual(outcome.trace.steps[0].agent_key, "product-evidence")
+
+    def test_inventory_list_delegates_without_requiring_a_product_id(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "QA_CORE_ENV": "pilot",
+                "QA_CORE_PILOT_MOCK_TOOLS_ENABLED": "true",
+            },
+            clear=True,
+        ):
+            outcome = self._supervisor().run(
+                session_id="s-inventory", question="库存还剩哪些商品？"
+            )
+
+        self.assertEqual(outcome.result.answer_mode, "supervised_tool")
+        self.assertEqual(outcome.result.tool_name, "list_inventory")
+        self.assertIn("P1001 合成马克杯（库存 12）", outcome.result.answer)
+        self.assertEqual(outcome.trace.steps[0].agent_key, "product-evidence")
+
+    def test_product_analysis_runs_two_tools_and_resolves_follow_up_context(self) -> None:
+        engine = self._supervisor()
+        engine.run(session_id="s1", question="P1001 多少钱？")
+
+        outcome = engine.run(session_id="s1", question="帮我分析一下这个商品怎么卖得更好")
+
+        self.assertEqual(outcome.result.answer_mode, "product_analysis")
+        self.assertEqual(outcome.result.tool_names, ("get_product", "get_product_performance"))
+        self.assertIn("P1001", outcome.result.resolved_question)
+        self.assertEqual(outcome.trace.execution_mode, "supervisor_delegation")
+        self.assertEqual(
+            [step.step_key for step in outcome.trace.steps], list(outcome.result.tool_names)
+        )
+        self.assertTrue(all(step.agent_key == "product-evidence" for step in outcome.trace.steps))
 
     def test_missing_delegation_agent_raises_not_delegable(self) -> None:
         plane_without_agent = LocalMultiAgentControlPlane(
-            agents=build_default_control_plane().list_agents(),
+            agents=tuple(
+                agent
+                for agent in build_default_control_plane().list_agents()
+                if agent.agent_key != "product-evidence"
+            ),
             workflows=build_default_control_plane().list_workflows(),
         )
         engine = SupervisorExecutionEngine(
@@ -200,9 +313,9 @@ class SupervisorExecutionEngineTests(unittest.TestCase):
         outcome = engine.run(session_id="s1", question="报销单 EXP-10001 的进度")
 
         self.assertEqual(outcome.result.answer_mode, "supervised_tool")
-        self.assertIn("expense-evidence", outcome.result.answer)
+        self.assertIn("finance-evidence", outcome.result.answer)
         self.assertIn("报销单快照", outcome.result.answer)
-        self.assertEqual(outcome.trace.steps[0].agent_key, "expense-evidence")
+        self.assertEqual(outcome.trace.steps[0].agent_key, "finance-evidence")
 
     def test_domain_snapshot_without_matching_number_is_not_delegable(self) -> None:
         # 无单据编号的问题不会命中域查询意图（回退知识问答域），委派不可达。
@@ -217,19 +330,19 @@ class SupervisorExecutionEngineTests(unittest.TestCase):
     def _snapshot_supervisor(
         self, tool_name: str
     ) -> tuple[LocalMultiAgentControlPlane, SupervisorExecutionEngine]:
-        agent = AgentDefinition(
-            "expense-evidence",
-            "报销单证据 Agent",
-            "按编号读取受控报销单快照字段。",
-            AgentRole.EVIDENCE_SPECIALIST,
-            "v1",
-            DefinitionState.REGISTERED,
-            tool_names=(tool_name,),
-            model_policy=ModelPolicy.DETERMINISTIC_ONLY,
+        default_plane = build_default_control_plane()
+        default_agent = next(
+            agent for agent in default_plane.list_agents() if agent.agent_key == "finance-evidence"
         )
+        # 保持同一个有运行时 Skill 的已注册 Agent，只替换测试用快照工具；
+        # 不能把相同 agent_key 再次注册进控制面。
+        agent = replace(default_agent, tool_names=(tool_name,))
         plane = LocalMultiAgentControlPlane(
-            agents=build_default_control_plane().list_agents() + (agent,),
-            workflows=build_default_control_plane().list_workflows(),
+            agents=tuple(
+                agent if item.agent_key == agent.agent_key else item
+                for item in default_plane.list_agents()
+            ),
+            workflows=default_plane.list_workflows(),
         )
         fixed_engine = FixedGraphExecutionEngine(
             control_plane=plane,

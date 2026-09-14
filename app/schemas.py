@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DocumentResponse(BaseModel):
@@ -15,6 +15,16 @@ class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1_000, description="要向知识库提问的问题")
     session_id: str = Field(
         default="demo-session", min_length=1, max_length=80, description="用于隔离上下文的会话编号"
+    )
+
+
+class ChatStreamRequest(ChatRequest):
+    """流式会话只携带客户端生成的随机轮次引用，不携带额外正文。"""
+
+    client_turn_id: str = Field(
+        min_length=36,
+        max_length=36,
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
     )
 
 
@@ -44,10 +54,20 @@ class RagEvidenceResponse(BaseModel):
     retrieval_mode: str
 
 
+class SessionContextResponse(BaseModel):
+    """可显示的会话承接状态；不包含问题、回答或任何业务数值。"""
+
+    active_intent: str | None = None
+    entity_type: str | None = None
+    entity_id: str | None = None
+    tool_names: list[str] = Field(default_factory=list)
+
+
 class ChatResponse(BaseModel):
     answer: str
     sources: list[SourceResponse]
     tool_name: str | None = None
+    tool_names: list[str] = Field(default_factory=list)
     tool_argument: str | None = None
     session_id: str = "demo-session"
     intent: str = "knowledge_qa"
@@ -57,6 +77,7 @@ class ChatResponse(BaseModel):
     answer_mode: str = "local_tool"
     needs_human_confirmation: bool = False
     memory_facts: dict[str, str] = Field(default_factory=dict)
+    session_context: SessionContextResponse = Field(default_factory=SessionContextResponse)
     retrieval_mode: str = "not_applicable"
     rerank_applied: bool = False
     degraded_reason: str | None = None
@@ -64,6 +85,46 @@ class ChatResponse(BaseModel):
     rag_evidence: RagEvidenceResponse | None = None
     agent_runtime: str = "qa_core"
     agent_runtime_ref: str = "qa-core-native-v1"
+    execution_id: str | None = None
+    agent_run_id: str | None = None
+
+
+class FeedbackSubmitRequest(BaseModel):
+    """反馈只接收分类与安全引用，禁止问题、答案或任意自由文本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1, max_length=80)
+    feedback_kind: str = Field(pattern=r"^(helpful|needs_improvement)$")
+    category: str = Field(
+        default="other",
+        pattern=r"^(answer_quality|routing|evidence|data_freshness|ui|other)$",
+    )
+    agent_run_id: str | None = Field(default=None, min_length=1, max_length=36)
+    execution_id: str | None = Field(default=None, min_length=1, max_length=36)
+
+
+class FeedbackStatusUpdateRequest(BaseModel):
+    status: str = Field(pattern=r"^(open|in_review|resolved|dismissed)$")
+    expected_row_version: int = Field(ge=1)
+    resolution_code: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class FeedbackResponse(BaseModel):
+    feedback_id: str
+    session_id: str
+    agent_run_id: str | None = None
+    execution_id: str | None = None
+    feedback_kind: str
+    category: str
+    status: str
+    created_by_username: str
+    assigned_to_username: str | None = None
+    resolution_code: str | None = None
+    row_version: int
+    created_at: datetime
+    updated_at: datetime
+    persistence: str
 
 
 class MemoryClearResponse(BaseModel):
@@ -188,6 +249,52 @@ class AiMetricsSnapshotResponse(BaseModel):
     cache_by_kind: dict[str, dict[str, int]]
 
 
+class OperationalTrendPointResponse(BaseModel):
+    observed_hour: datetime
+    metric_key: str
+    metric_value: int
+
+
+class OperationalAlertResponse(BaseModel):
+    alert_id: str
+    alert_key: str
+    dimension_type: str
+    dimension_key: str
+    rule_key: str
+    severity: str
+    status: str
+    occurrence_count: int
+    first_seen_at: datetime
+    last_seen_at: datetime
+    recovered_at: datetime | None = None
+    acknowledged_by_username: str | None = None
+    row_version: int
+
+
+class OperationalAlertAcknowledgeRequest(BaseModel):
+    expected_row_version: int = Field(ge=1)
+
+
+class ImprovementCandidateResponse(BaseModel):
+    candidate_id: str
+    source_kind: str
+    source_ref: str
+    category: str
+    regression_tag: str
+    release_risk: str
+    status: str
+    approved_by_username: str | None = None
+    baseline_ref: str | None = None
+    row_version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ImprovementCandidateActionRequest(BaseModel):
+    action: str = Field(pattern=r"^(approve|dismiss|include_in_baseline)$")
+    expected_row_version: int = Field(ge=1)
+
+
 class SystemStatusResponse(BaseModel):
     """供 Web 页面展示的当前数据与降级边界，不包含业务明细。"""
 
@@ -198,8 +305,18 @@ class SystemStatusResponse(BaseModel):
     degradation_reason: str
 
 
+class AgentSkillResponse(BaseModel):
+    """Studio 可展示的 Agent Skill 摘要，不返回正文。"""
+
+    name: str
+    title: str
+    description: str
+    source_path: str
+    revision: str
+
+
 class AgentDefinitionResponse(BaseModel):
-    """公开的 Agent 版本与最小权限合同。"""
+    """公开的 Agent 版本、最小权限和 Skill 维护摘要。"""
 
     agent_key: str
     display_name: str
@@ -207,8 +324,11 @@ class AgentDefinitionResponse(BaseModel):
     role: str
     version: str
     state: str
+    row_version: int | None = None
     domain: str
     tool_names: list[str]
+    skill_names: list[str]
+    skills: list[AgentSkillResponse]
     model_policy: str
     can_delegate: bool
     can_write: bool
@@ -220,6 +340,7 @@ class WorkflowStepResponse(BaseModel):
     depends_on: list[str]
     required: bool
     timeout_ms: int
+    max_attempts: int
 
 
 class WorkflowDefinitionResponse(BaseModel):
@@ -231,6 +352,7 @@ class WorkflowDefinitionResponse(BaseModel):
     version: str
     state: str
     domain: str
+    row_version: int | None = None
     route_intents: list[str]
     execution_mode: str
     steps: list[WorkflowStepResponse]
@@ -252,6 +374,144 @@ class AgentEvalBaselineResponse(BaseModel):
 class WorkflowPublishResponse(BaseModel):
     workflow_key: str
     state: str
+    version: str | None = None
+    row_version: int | None = None
+
+
+class WorkflowPublishRequest(BaseModel):
+    """发布时携带页面读取到的版本，避免并发覆盖。"""
+
+    expected_row_version: int | None = Field(default=None, ge=1)
+
+
+class ReleaseBaselineRequest(BaseModel):
+    """把治理启用前的已发布版本显式登记为可回滚基线。"""
+
+    workflow_version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    expected_workflow_row_version: int = Field(ge=1)
+
+
+class ReleaseCandidateCreateRequest(BaseModel):
+    """候选只引用已保存草稿；门禁结果不可由客户端提交。"""
+
+    workflow_version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    expected_workflow_row_version: int = Field(ge=1)
+
+
+class ReleaseActionRequest(BaseModel):
+    expected_row_version: int = Field(ge=1)
+
+
+class ReleaseRolloutRequest(ReleaseActionRequest):
+    percent: int = Field(ge=10, le=100)
+
+
+class ReleaseHealthRequest(BaseModel):
+    """健康信号只接受布尔结果与固定原因码，不接受运行正文。"""
+
+    healthy: bool
+    reason_code: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{2,80}$")
+
+
+class ReleaseEventResponse(BaseModel):
+    event_id: str
+    event_type: str
+    reason_code: str | None = None
+    metadata: dict[str, object]
+    created_at: datetime
+
+
+class ReleaseCandidateResponse(BaseModel):
+    release_id: str
+    workflow_key: str
+    workflow_version: str
+    workflow_row_version: int
+    state: str
+    baseline_ref: str
+    reviewed_contract_ref: str | None = None
+    effective_from: datetime | None = None
+    gate_summary: dict[str, object]
+    approved_by_username: str | None = None
+    approved_at: datetime | None = None
+    rollout_percent: int
+    stable_release_id: str | None = None
+    rollback_reason: str | None = None
+    health_failure_count: int
+    row_version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReleaseCandidateDetailResponse(ReleaseCandidateResponse):
+    events: list[ReleaseEventResponse]
+
+
+class WorkflowDraftCreateRequest(BaseModel):
+    """基于既有版本创建元数据草稿；执行图和权限保持从来源版本继承。"""
+
+    source_version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    display_name: str = Field(min_length=1, max_length=128)
+    description: str = Field(min_length=1, max_length=512)
+
+
+class AgentDraftCreateRequest(BaseModel):
+    """Agent 在线草稿只维护展示字段；能力字段不能由网页提交。"""
+
+    source_version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    display_name: str = Field(min_length=1, max_length=128)
+    description: str = Field(min_length=1, max_length=512)
+
+
+class AgentLifecycleCandidateCreateRequest(BaseModel):
+    agent_version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    expected_agent_row_version: int = Field(ge=1)
+    effective_from: datetime
+
+
+class AgentLifecycleBaselineRequest(BaseModel):
+    agent_version: str = Field(pattern=r"^v[1-9][0-9]*$")
+    expected_agent_row_version: int = Field(ge=1)
+
+
+class AgentValidationResponse(BaseModel):
+    agent_key: str
+    version: str
+    valid: bool
+    checks: list[str]
+
+
+class WriteOperationPreviewRequest(BaseModel):
+    """未来写操作只允许请求固定动作标识和客户端幂等 UUID，不收业务参数。"""
+
+    operation_key: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    idempotency_key: str
+
+
+class WriteOperationPreviewResponse(BaseModel):
+    operation_key: str
+    idempotency_ref: str
+    execution_allowed: bool
+    reason_code: str
+    required_checkpoints: list[str]
+    compensation_contract_required: bool
+    contract_version: str
+
+
+class WorkflowValidationResponse(BaseModel):
+    workflow_key: str
+    version: str
+    valid: bool
+    checks: list[str]
+
+
+class WorkflowDiffResponse(BaseModel):
+    workflow_key: str
+    from_version: str
+    to_version: str
+    changed_fields: list[str]
+    execution_graph_changed: bool
 
 
 class AgentRunStepResponse(BaseModel):
@@ -260,6 +520,8 @@ class AgentRunStepResponse(BaseModel):
     step_state: str
     elapsed_ms: int
     reason_code: str | None = None
+    tool_name: str | None = None
+    retry_count: int
 
 
 class AgentRunSummaryResponse(BaseModel):
@@ -274,6 +536,18 @@ class AgentRunSummaryResponse(BaseModel):
     total_elapsed_ms: int
     model_called: bool
     created_at: datetime
+    parent_run_id: str | None = None
+    idempotency_ref: str | None = None
+    release_ref: str | None = None
+    execution_agent_key: str | None = None
+    policy_ref: str | None = None
+    skill_revisions: list[str]
+    tool_elapsed_ms: int
+    retry_count: int
+    model_latency_ms: int | None = None
+    token_status: str
+    cost_status: str
+    degraded_path: str | None = None
 
 
 class AgentRunDetailResponse(AgentRunSummaryResponse):
@@ -292,8 +566,14 @@ class MultiAgentPlatformStatusResponse(BaseModel):
     registry_contract_version: str
     control_plane_state: str
     workflow_execution_state: str
+    active_runtime: str
+    active_runtime_ref: str
+    run_recording_state: str
+    definition_store_state: str
     registered_agent_count: int
     registered_workflow_count: int
+    registered_skill_count: int
+    registered_tool_count: int
     domains: list[DomainStatusResponse]
 
 
@@ -330,6 +610,31 @@ class ImportAdmissionResponse(BaseModel):
     state: str
     dispatch_state: str
     reused: bool = False
+
+
+class ImportPreviewFileResponse(BaseModel):
+    entity_kind: str
+    expected_field_count: int
+    present_expected_field_count: int
+    missing_field_count: int
+    unexpected_field_count: int
+    sampled_row_count: int
+    content_truncated: bool
+    preview_state: str
+
+
+class ImportPreviewResponse(BaseModel):
+    valid: bool
+    dry_run: bool
+    file_results: list[ImportPreviewFileResponse]
+    quality_checks: list[str]
+    publish_checkpoint: str
+
+
+class ImportTaskActionResponse(BaseModel):
+    task_id: str
+    state: str
+    dispatch_state: str
 
 
 class KnowledgeDocumentPublishInput(BaseModel):
@@ -389,3 +694,5 @@ class ImportTaskStatusResponse(BaseModel):
     failed_step: str | None = None
     failure_message: str | None = None
     recommended_action: str | None = None
+    can_retry: bool = False
+    can_cancel: bool = False

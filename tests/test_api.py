@@ -1,13 +1,17 @@
+import asyncio
 import os
 import unittest
 from datetime import date
+from threading import Event
 from unittest.mock import patch
 
 os.environ["RAG_PROVIDER"] = "local"
 os.environ["QA_CORE_CATALOG_SOURCE"] = "bundled"
 
+import httpx
 from fastapi import HTTPException
 
+import app.main as main_module
 from app.authorized_rag import RagEvidence
 from app.knowledge_store import (
     KnowledgeBasePublication,
@@ -19,6 +23,7 @@ from app.main import (
     ai_metrics_snapshot,
     api_metrics_snapshot,
     app,
+    cancel_chat_stream,
     chat,
     clear_chat_memory,
     get_order,
@@ -56,6 +61,8 @@ class ApiTests(unittest.TestCase):
         self.assertIn("/api/v1/health/ready", paths)
         self.assertIn("/ready", paths)
         self.assertIn("/api/v1/chat", paths)
+        self.assertIn("/api/v1/chat/stream", paths)
+        self.assertIn("/api/v1/chat/streams/{client_turn_id}/cancel", paths)
         self.assertIn("/api/v1/knowledge-bases", paths)
         self.assertIn("/api/v1/agents/platform", paths)
         self.assertIn("/api/v1/agents", paths)
@@ -68,9 +75,25 @@ class ApiTests(unittest.TestCase):
         workflows = list_workflow_definitions()
 
         self.assertEqual(platform.control_plane_state, "ready")
-        self.assertEqual(platform.workflow_execution_state, "not_implemented")
-        self.assertEqual(len(agents), 12)
+        self.assertEqual(platform.workflow_execution_state, "disabled")
+        self.assertEqual(platform.active_runtime, "qa_core")
+        self.assertEqual(platform.run_recording_state, "disabled")
+        self.assertEqual(len(agents), 13)
         self.assertEqual(len(workflows), 9)
+        self.assertEqual(platform.registered_skill_count, 26)
+        self.assertEqual(platform.registered_tool_count, 11)
+        self.assertTrue(all(len(agent.skill_names) == 2 for agent in agents))
+        self.assertTrue(all(len(agent.skills) == 2 for agent in agents))
+        self.assertTrue(
+            all(agent.skill_names == [skill.name for skill in agent.skills] for agent in agents)
+        )
+        self.assertTrue(
+            all(
+                skill.source_path.startswith(f"agent_skills/{agent.agent_key}/")
+                for agent in agents
+                for skill in agent.skills
+            )
+        )
         serialized = "".join(item.model_dump_json() for item in (*agents, *workflows))
         self.assertNotIn("prompt", serialized.lower())
         self.assertNotIn("question", serialized.lower())
@@ -183,7 +206,7 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(response.llm_required)
 
     def test_liveness_only_reports_process_response(self) -> None:
-        response = health_live()
+        response = asyncio.run(health_live())
         self.assertEqual(response.status, "ok")
         self.assertEqual(response.service, "nes-ai-qa-core")
 
@@ -290,6 +313,47 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.components[2].state, "NOT_VERIFIED")
         self.assertEqual(response.components[3].name, "external_ai")
         self.assertEqual(response.components[3].state, "DISABLED_BY_POLICY")
+
+    def test_pilot_readiness_probes_database_and_redis_concurrently(self) -> None:
+        database_started = Event()
+        redis_started = Event()
+
+        def database_probe() -> DependencyStatusResponse:
+            database_started.set()
+            if not redis_started.wait(timeout=0.2):
+                return DependencyStatusResponse(
+                    name="database",
+                    state="UNAVAILABLE",
+                    required=True,
+                    reason="test probe ran serially",
+                )
+            return DependencyStatusResponse(
+                name="database", state="READY", required=True, reason="test database ready"
+            )
+
+        def redis_probe() -> DependencyStatusResponse:
+            redis_started.set()
+            if not database_started.wait(timeout=0.2):
+                return DependencyStatusResponse(
+                    name="redis",
+                    state="UNAVAILABLE",
+                    required=True,
+                    reason="test probe ran serially",
+                )
+            return DependencyStatusResponse(
+                name="redis", state="READY", required=True, reason="test redis ready"
+            )
+
+        with (
+            patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True),
+            patch("app.readiness._pilot_database_component", side_effect=database_probe),
+            patch("app.readiness._pilot_redis_component", side_effect=redis_probe),
+        ):
+            response = health_ready()
+        self.assertEqual(response.status, "ready")
+        self.assertEqual(
+            [component.state for component in response.components[:2]], ["READY", "READY"]
+        )
 
     def test_pilot_readiness_reports_approved_external_ai_without_calling_it(self) -> None:
         database = DependencyStatusResponse(
@@ -406,6 +470,65 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.tool_name, "get_product")
         self.assertEqual(response.agent_runtime, "qa_core")
         self.assertEqual(response.agent_runtime_ref, "qa-core-native-v1")
+
+    def test_chat_stream_returns_real_sse_status_and_safe_final_contract(self) -> None:
+        async def request_stream() -> httpx.Response:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://testserver"
+            ) as client:
+                return await client.post(
+                    "/api/v1/chat/stream",
+                    json={
+                        "question": "P1001 商品多少钱？",
+                        "session_id": "api-stream",
+                        "client_turn_id": "0cfdc8a6-d4b0-40ba-8e48-a3e7cc9edb2d",
+                    },
+                )
+
+        response = asyncio.run(request_stream())
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertIn("event: accepted", response.text)
+        self.assertIn("event: complete", response.text)
+        self.assertIn('"intent":"product_query"', response.text)
+        self.assertNotIn("思维链", response.text)
+
+    def test_chat_stream_cancel_is_idempotent_and_only_sets_in_memory_signal(self) -> None:
+        turn_id = "e4d68c18-3411-4212-8d0f-1d9d77d2ae5e"
+        cancellation = Event()
+        request = type("RequestStub", (), {"cookies": {}, "headers": {}})()
+        with main_module._active_chat_streams_lock:
+            main_module._active_chat_streams[turn_id] = cancellation
+        try:
+            with patch("app.main.auth_service", None):
+                response = cancel_chat_stream(turn_id, request)
+                repeated = cancel_chat_stream(turn_id, request)
+            self.assertEqual(response.status_code, 204)
+            self.assertEqual(repeated.status_code, 204)
+            self.assertTrue(cancellation.is_set())
+        finally:
+            with main_module._active_chat_streams_lock:
+                main_module._active_chat_streams.pop(turn_id, None)
+
+    def test_chat_exposes_safe_context_and_routes_product_analysis_followup(self) -> None:
+        first = chat(
+            ChatRequest(
+                session_id="api-product-analysis-context",
+                question="分析 P1001 怎么卖得更好",
+            )
+        )
+        second = chat(
+            ChatRequest(session_id="api-product-analysis-context", question="下一步怎么优化？")
+        )
+
+        self.assertEqual(first.intent, "product_analysis")
+        self.assertEqual(first.session_context.entity_id, "P1001")
+        self.assertEqual(first.session_context.active_intent, "product_analysis")
+        self.assertEqual(second.intent, "product_analysis")
+        self.assertIn("P1001", second.resolved_question)
+        self.assertEqual(second.session_context.entity_type, "product")
+        self.assertNotIn("sales", second.memory_facts)
 
     def test_clear_chat_memory_removes_only_short_term_context(self) -> None:
         chat(ChatRequest(session_id="memory-clear", question="查询 P1001"))
