@@ -11,6 +11,18 @@ LABEL_WEB="com.nes-ai.qa-core-pilot-web"
 USER_DOMAIN="gui/$(id -u)"
 REDIS_PORT="16379"
 
+wait_for_agent_unloaded() {
+  local label="$1"
+  for _ in {1..50}; do
+    if ! launchctl print "$USER_DOMAIN/$label" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  print -u2 "$label 未能在限定时间内退出。"
+  return 1
+}
+
 if [[ ! -x "$PYTHON" || ! -f "$PROJECT_ROOT/.env" ]]; then
   print -u2 "Pilot 导入运行时未安装：缺少 .venv 或本机 .env。"
   exit 2
@@ -27,8 +39,6 @@ from app.settings import load_dotenv
 load_dotenv()
 if os.getenv("QA_CORE_ENV", "").strip().lower() != "pilot":
     raise SystemExit("PILOT_ENVIRONMENT_REQUIRED")
-if os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "").strip().lower() != "false":
-    raise SystemExit("PILOT_EXTERNAL_AI_MUST_BE_DISABLED")
 private_root = Path(os.getenv("QA_CORE_PRIVATE_ROOT", "")).expanduser().resolve()
 redis_server = private_root / "runtime" / "redis-build" / "redis-7.4.2" / "src" / "redis-server"
 if not private_root.is_dir() or private_root.stat().st_mode & 0o077:
@@ -95,6 +105,7 @@ install_agent() {
   shift 3
   local agent_path="$HOME/Library/LaunchAgents/$label.plist"
   launchctl bootout "$USER_DOMAIN/$label" 2>/dev/null || true
+  wait_for_agent_unloaded "$label"
   rm -f "$agent_path"
   /usr/bin/plutil -create xml1 "$agent_path"
   /usr/libexec/PlistBuddy -c "Add :Label string $label" "$agent_path"
@@ -132,12 +143,13 @@ install_agent() {
 }
 
 install_agent "$LABEL_REDIS" "$REDIS_ROOT/launchd.stdout.log" "$REDIS_ROOT/launchd.stderr.log" "$REDIS_SERVER" "$REDIS_CONFIG"
-install_agent "$LABEL_WORKER" "$WORKER_ROOT/launchd.stdout.log" "$WORKER_ROOT/launchd.stderr.log" "$PYTHON" -m celery -A app.celery_worker:celery_app worker -Q qa_core.ingestion --loglevel=INFO --hostname=qa-core-pilot@%h
+install_agent "$LABEL_WORKER" "$WORKER_ROOT/launchd.stdout.log" "$WORKER_ROOT/launchd.stderr.log" "$PYTHON" -m celery -A app.celery_worker:celery_app worker -Q qa_core.ingestion --concurrency=1 --loglevel=INFO --hostname=qa-core-pilot@%h
 
 # 登录服务已存在时，仅替换其导入开关；不会改变地址、账号或数据库配置。
 WEB_AGENT_PATH="$HOME/Library/LaunchAgents/$LABEL_WEB.plist"
 if [[ -f "$WEB_AGENT_PATH" ]]; then
   launchctl bootout "$USER_DOMAIN/$LABEL_WEB" 2>/dev/null || true
+  wait_for_agent_unloaded "$LABEL_WEB"
   /usr/libexec/PlistBuddy -c "Delete :EnvironmentVariables:QA_CORE_ENABLE_WORKER" "$WEB_AGENT_PATH" 2>/dev/null || true
   /usr/libexec/PlistBuddy -c "Delete :EnvironmentVariables:QA_CORE_REDIS_URL" "$WEB_AGENT_PATH" 2>/dev/null || true
   /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:QA_CORE_ENABLE_WORKER string true" "$WEB_AGENT_PATH"

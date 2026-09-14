@@ -23,12 +23,19 @@ from app.settings import load_dotenv
 load_dotenv()
 if os.getenv("QA_CORE_ENV", "").strip().lower() != "pilot":
     raise SystemExit("PILOT_ENVIRONMENT_REQUIRED")
-if os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "false").strip().lower() == "true":
-    from app.settings import get_mixed_model_settings
+os.environ.update(
+    {
+        "QA_CORE_AGENT_RUNTIME": "pi",
+        "QA_CORE_EXTERNAL_AI_ENABLED": "true",
+        "QA_CORE_PI_EXTERNAL_MODEL_ENABLED": "true",
+        "QA_CORE_PI_MODEL_PROVIDER": "deepseek",
+        "QA_CORE_PI_MODEL_ID": "deepseek-v4-flash",
+    }
+)
+from app.pi_rpc_gateway import pi_external_model_config_from_environment
 
-    settings = get_mixed_model_settings()
-    if settings["MODEL_RUNTIME_MODE"] != "EXTERNAL_MODEL_APPROVED":
-        raise SystemExit("PILOT_EXTERNAL_AI_CONFIGURATION_INVALID")
+if pi_external_model_config_from_environment() is None:
+    raise SystemExit("PILOT_PI_MODEL_CONFIGURATION_INVALID")
 root = Path(os.getenv("QA_CORE_PRIVATE_ROOT", "")).expanduser().resolve()
 if not root.is_dir() or root.stat().st_mode & 0o077:
     raise SystemExit("PILOT_PRIVATE_ROOT_PERMISSION_INVALID")
@@ -62,6 +69,16 @@ cd "$PROJECT_ROOT"
 nohup env \
   QA_CORE_ENV=pilot \
   QA_CORE_TESTING=false \
+  QA_CORE_MULTI_AGENT_ENABLED=true \
+  QA_CORE_MULTI_AGENT_RECORDING_ENABLED=true \
+  QA_CORE_CONVERSATION_CONTEXT_PERSISTENCE_ENABLED=true \
+  QA_CORE_PILOT_MOCK_TOOLS_ENABLED=true \
+  QA_CORE_AGENT_RUNTIME=pi \
+  QA_CORE_EXTERNAL_AI_ENABLED=true \
+  QA_CORE_PI_EXTERNAL_MODEL_ENABLED=true \
+  QA_CORE_PI_MODEL_PROVIDER=deepseek \
+  QA_CORE_PI_MODEL_ID=deepseek-v4-flash \
+  QA_CORE_PI_TURN_TIMEOUT_SECONDS=35 \
   RAG_PROVIDER=local \
   QA_CORE_LOGGING_ENABLED=true \
   QA_CORE_LOG_ROOT="$PRIVATE_ROOT/logs/pilot-web" \
@@ -71,10 +88,10 @@ server_pid=$!
 print -r -- "$server_pid" >"$PID_FILE"
 chmod 600 "$PID_FILE" "$LOG_FILE"
 
-for _ in {1..30}; do
+for _ in {1..45}; do
   if kill -0 "$server_pid" 2>/dev/null && \
-    curl --fail --silent --show-error --connect-timeout 2 --max-time 2 \
-    "http://127.0.0.1:$PORT/api/v1/health/live" >/dev/null; then
+    curl --fail --silent --connect-timeout 2 --max-time 2 \
+    "http://127.0.0.1:$PORT/api/v1/health/live" >/dev/null 2>&1; then
     print "Pilot Web 已启动：PID $server_pid"
     print "打开：http://127.0.0.1:$PORT/"
     print "检查：curl http://127.0.0.1:$PORT/api/v1/health/live"

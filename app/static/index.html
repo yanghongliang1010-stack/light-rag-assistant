@@ -6,7 +6,7 @@
     <meta name="description" content="QA Core 零售运营智能问答系统" />
     <title>QA Core · 运营问答</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23cf5c2b'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Arial' font-size='34' font-weight='700' fill='white'%3EQ%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/static/styles.css?v=20260910-ui5" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260913-governance3" />
   </head>
   <body>
     <main class="shell">
@@ -63,7 +63,9 @@
               <textarea id="question-input" maxlength="1000" rows="2" placeholder="向 QA Core 提问…"></textarea>
               <div class="composer-actions">
                 <button class="composer-clear" id="clear-memory" type="button">新建会话</button>
+                <span class="helper-text" id="session-context-status">短期上下文：当前会话内生效</span>
                 <span class="helper-text"><span id="question-count">0</span>/1000</span>
+                <button class="outline-button" id="stop-question" type="button" hidden>停止</button>
                 <button class="primary-button send-button" id="ask-question" type="button">发送 <span aria-hidden="true">↵</span></button>
               </div>
             </footer>
@@ -114,11 +116,12 @@
               <label for="import-date-end">业务日期结束<input id="import-date-end" name="business_date_end" type="date" value="2009-12-01" /></label>
             </div>
             <div class="import-file-grid">
-              <label for="import-product-file">商品主表 <span class="required-mark">必填</span><input id="import-product-file" type="file" accept=".csv,.xlsx" required /></label>
-              <label for="import-order-file">订单明细 <span class="required-mark">必填</span><input id="import-order-file" type="file" accept=".csv,.xlsx" required /></label>
+              <label for="import-product-file">商品主表 <span class="required-mark">必填</span><input id="import-product-file" type="file" accept=".csv,text/csv" required /></label>
+              <label for="import-order-file">订单明细 <span class="required-mark">必填</span><input id="import-order-file" type="file" accept=".csv,text/csv" required /></label>
             </div>
-            <p class="helper-text">每日完整快照需选择同一业务日期的商品主表和订单明细。单文件不超过 100 MiB；不要上传姓名、手机号、地址、订单备注等第一版不需要的个人信息。</p>
-            <div class="form-actions"><button class="primary-button" id="submit-import" type="submit">提交并开始处理</button><span id="import-result" class="form-result" role="status"></span></div>
+            <p class="helper-text">当前导入只支持 UTF-8 CSV。先执行预检：它不保存文件，只显示字段映射与聚合质量结论。每日完整快照需选择同一业务日期的商品主表和订单明细；单文件不超过 100 MiB；不要上传姓名、手机号、地址、订单备注等第一版不需要的个人信息。</p>
+            <div class="form-actions"><button class="secondary-button" id="preview-import" type="button">预检映射与质量</button><button class="primary-button" id="submit-import" type="submit" disabled>预检后提交并开始处理</button><span id="import-result" class="form-result" role="status"></span></div>
+            <div id="import-preview-report" class="task-list" aria-live="polite"></div>
           </form><a class="inline-link" href="#tasks" data-view-link="tasks">查看本人导入任务状态 →</a></section>
         </section>
 
@@ -128,24 +131,29 @@
 
         <section class="view" id="studio-view" data-view-panel="studio">
           <div class="dashboard-header">
-            <div><p class="eyebrow">Agent Studio</p><h2>本地多 Agent 控制台</h2><p>查看版本化 Agent、工作流与运行轨迹；发布工作流草稿；评测与运行设置在配置后可用。</p></div>
+            <div><p class="eyebrow">Agent Studio</p><h2>本地多 Agent 控制台</h2><p>查看版本化 Agent、职责 Skill、工作流与运行轨迹；复制 Skill 路径后可在版本控制内维护规则。</p></div>
             <div class="dashboard-actions"><button class="outline-button" id="refresh-studio" type="button">刷新 Studio</button><span class="helper-text" id="studio-result" role="status"></span></div>
           </div>
           <section class="dashboard-section" aria-labelledby="studio-platform-title">
             <div class="section-heading"><div><p class="eyebrow">平台设置</p><h2 id="studio-platform-title">运行模式与状态</h2></div></div>
-            <div class="metric-grid metric-grid-wide" id="studio-platform-grid"><div class="metric-card"><p>平台状态</p><strong id="platform-state">—</strong><small>控制面 / 执行引擎</small></div><div class="metric-card"><p>执行引擎</p><strong id="execution-state">—</strong><small>固定图是否就绪</small></div><div class="metric-card"><p>已登记 Agent</p><strong id="agent-count">—</strong><small>版本化最小权限角色</small></div><div class="metric-card"><p>已登记工作流</p><strong id="workflow-count">—</strong><small>固定图定义</small></div><div class="metric-card"><p>默认运行时</p><strong id="runtime-mode">—</strong><small>未切换既有问答</small></div></div>
-            <p class="helper-text">业务域：<span id="studio-domain-list">—</span></p>
+            <div class="metric-grid metric-grid-wide" id="studio-platform-grid"><div class="metric-card"><p>平台状态</p><strong id="platform-state">—</strong><small>控制面是否可读取</small></div><div class="metric-card"><p>执行引擎</p><strong id="execution-state">—</strong><small>固定图是否可构建</small></div><div class="metric-card"><p>当前问答运行时</p><strong id="runtime-mode">—</strong><small id="runtime-mode-detail">读取实际选择结果</small></div><div class="metric-card"><p>运行轨迹</p><strong id="recording-mode">—</strong><small id="recording-mode-detail">读取记录持久化状态</small></div><div class="metric-card"><p>已登记 Agent</p><strong id="agent-count">—</strong><small>版本化最小权限角色</small></div><div class="metric-card"><p>已登记工作流</p><strong id="workflow-count">—</strong><small id="definition-store-detail">定义存储状态</small></div><div class="metric-card"><p>已编译 Skill</p><strong id="skill-count">—</strong><small>运行时职责规则</small></div><div class="metric-card"><p>只读 Tool 合同</p><strong id="tool-count">—</strong><small>执行前按策略白名单校验</small></div></div>
+            <div class="studio-domain-summary"><span>业务域</span><div id="studio-domain-list" aria-live="polite">—</div></div>
           </section>
           <section class="dashboard-section" aria-labelledby="studio-agents-title">
-            <div class="section-heading"><div><p class="eyebrow">Agent 目录</p><h2 id="studio-agents-title">注册 Agent 与权限</h2></div></div>
+            <div class="section-heading"><div><p class="eyebrow">Agent 目录</p><h2 id="studio-agents-title">注册 Agent、职责 Skill 与权限</h2></div></div>
             <div class="task-list" id="studio-agent-list" aria-live="polite"><p class="helper-text">正在读取 Agent 定义…</p></div>
           </section>
           <section class="dashboard-section" aria-labelledby="studio-workflows-title">
             <div class="section-heading"><div><p class="eyebrow">固定工作流</p><h2 id="studio-workflows-title">执行图与发布</h2></div></div>
             <div class="task-list" id="studio-workflow-list" aria-live="polite"><p class="helper-text">正在读取工作流定义…</p></div>
           </section>
+          <section class="dashboard-section" aria-labelledby="studio-release-title">
+            <div class="section-heading"><div><p class="eyebrow">发布治理</p><h2 id="studio-release-title">门禁、批准、灰度与回滚</h2></div><span class="helper-text" id="studio-release-hint">正在读取发布状态…</span></div>
+            <p class="helper-text">旧直接发布已停用。稳定基线、候选、G1–G4、管理员批准与 10/25/50/100 灰度均在此留下安全元数据。</p>
+            <div class="task-list" id="studio-release-list" aria-live="polite"><p class="helper-text">正在读取发布候选…</p></div>
+          </section>
           <section class="dashboard-section" aria-labelledby="studio-runs-title">
-            <div class="section-heading"><div><p class="eyebrow">运行记录</p><h2 id="studio-runs-title">执行轨迹</h2></div><span class="helper-text">记录服务未启用时显示 503</span></div>
+            <div class="section-heading"><div><p class="eyebrow">运行记录</p><h2 id="studio-runs-title">执行轨迹</h2></div><span class="helper-text" id="studio-runs-hint">正在读取记录状态</span></div>
             <div class="task-list" id="studio-run-list" aria-live="polite"><p class="helper-text">正在读取运行记录…</p></div>
           </section>
           <section class="dashboard-section" aria-labelledby="studio-eval-title">
@@ -196,7 +204,7 @@
         </section>
 
         <section class="view" id="feedback-view" data-view-panel="feedback">
-          <section class="card page-card"><p class="eyebrow">反馈</p><h2>帮助 QA Core 持续改进</h2><p>记录回答中的问题或使用建议，帮助优化检索结果、数据口径和交互体验。</p><label for="feedback-input">你的反馈</label><textarea id="feedback-input" maxlength="1000" placeholder="例如：回答缺少数据日期、指标口径或来源说明。"></textarea><div class="form-actions"><button class="primary-button" id="send-feedback" type="button">提交反馈</button><span id="feedback-result" role="status"></span></div></section>
+          <section class="card page-card"><p class="eyebrow">反馈</p><h2>帮助 QA Core 持续改进</h2><p>反馈只保存受控分类与当前会话/运行引用，不会保存问题、回答或自由文本。管理员可在处理队列中关联评测与修复。</p><label for="feedback-category">问题分类</label><select id="feedback-category"><option value="answer_quality">回答质量</option><option value="routing">意图或上下文</option><option value="evidence">证据与来源</option><option value="data_freshness">数据时效</option><option value="ui">页面与交互</option><option value="other">其他</option></select><div class="form-actions"><button class="primary-button" id="send-feedback" type="button">提交“需改进”反馈</button><span id="feedback-result" role="status"></span></div></section>
         </section>
       </section>
     </main>
@@ -211,6 +219,6 @@
         <button class="primary-button full-width" type="button" id="login-submit">登录</button><p class="form-result" id="login-result" role="status"></p>
       </form>
     </dialog>
-    <script src="/static/app.js?v=20260910-ui5" defer></script>
+    <script src="/static/app.js?v=20260913-governance3" defer></script>
   </body>
 </html>

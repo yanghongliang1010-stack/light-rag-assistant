@@ -91,6 +91,13 @@ const getProduct = bridgeTool(
   Type.Object({ product_id: Type.String({ pattern: ID_PATTERN }) }),
 );
 
+const getProductPerformance = bridgeTool(
+  "get_product_performance",
+  "查询商品经营快照",
+  "按商品编号读取商品级销量、销售额、日期范围和数据版本；不返回访客、转化率、成本或订单明细。",
+  Type.Object({ product_id: Type.String({ pattern: ID_PATTERN }) }),
+);
+
 const getOrderSnapshot = bridgeTool(
   "get_order_snapshot",
   "查询订单处理快照",
@@ -125,6 +132,7 @@ export default function qaCoreToolsExtension(pi: ExtensionAPI) {
   pi.registerTool(queryCrmMetric);
   pi.registerTool(searchAuthorizedKnowledge);
   pi.registerTool(getProduct);
+  pi.registerTool(getProductPerformance);
   pi.registerTool(getOrderSnapshot);
   pi.registerTool(getExpenseSnapshot);
   pi.registerTool(getLeadSnapshot);

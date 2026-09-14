@@ -9,6 +9,17 @@ LABEL="com.nes-ai.qa-core-pilot-web"
 AGENT_PATH="$HOME/Library/LaunchAgents/$LABEL.plist"
 USER_DOMAIN="gui/$(id -u)"
 
+wait_for_agent_unloaded() {
+  for _ in {1..50}; do
+    if ! launchctl print "$USER_DOMAIN/$LABEL" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  print -u2 "Pilot Web 旧 LaunchAgent 未能在限定时间内退出。"
+  return 1
+}
+
 if [[ ! -x "$PYTHON" || ! -f "$PROJECT_ROOT/.env" ]]; then
   print -u2 "Pilot LaunchAgent 未安装：缺少 .venv 或本机 .env。"
   exit 2
@@ -25,12 +36,19 @@ from app.settings import load_dotenv
 load_dotenv()
 if os.getenv("QA_CORE_ENV", "").strip().lower() != "pilot":
     raise SystemExit("PILOT_ENVIRONMENT_REQUIRED")
-if os.getenv("QA_CORE_EXTERNAL_AI_ENABLED", "false").strip().lower() == "true":
-    from app.settings import get_mixed_model_settings
+os.environ.update(
+    {
+        "QA_CORE_AGENT_RUNTIME": "pi",
+        "QA_CORE_EXTERNAL_AI_ENABLED": "true",
+        "QA_CORE_PI_EXTERNAL_MODEL_ENABLED": "true",
+        "QA_CORE_PI_MODEL_PROVIDER": "deepseek",
+        "QA_CORE_PI_MODEL_ID": "deepseek-v4-flash",
+    }
+)
+from app.pi_rpc_gateway import pi_external_model_config_from_environment
 
-    settings = get_mixed_model_settings()
-    if settings["MODEL_RUNTIME_MODE"] != "EXTERNAL_MODEL_APPROVED":
-        raise SystemExit("PILOT_EXTERNAL_AI_CONFIGURATION_INVALID")
+if pi_external_model_config_from_environment() is None:
+    raise SystemExit("PILOT_PI_MODEL_CONFIGURATION_INVALID")
 root = Path(os.getenv("QA_CORE_PRIVATE_ROOT", "")).expanduser().resolve()
 if not root.is_dir() or root.stat().st_mode & 0o077:
     raise SystemExit("PILOT_PRIVATE_ROOT_PERMISSION_INVALID")
@@ -40,6 +58,15 @@ print(root)
 PY
 )
 
+# 先停止同名服务，允许重复执行安装脚本完成受控升级；随后仍拒绝接管其他进程。
+launchctl bootout "$USER_DOMAIN/$LABEL" 2>/dev/null || true
+wait_for_agent_unloaded
+for _ in {1..20}; do
+  if ! lsof -nP -iTCP:8011 -sTCP:LISTEN >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.1
+done
 if lsof -nP -iTCP:8011 -sTCP:LISTEN >/dev/null 2>&1; then
   print -u2 "127.0.0.1:8011 已被其他进程占用；不会覆盖或接管。"
   exit 1
@@ -50,7 +77,6 @@ LOG_ROOT="$PRIVATE_ROOT/logs/pilot-web"
 mkdir -p "$RUNTIME_DIR" "$LOG_ROOT"
 chmod 700 "$PRIVATE_ROOT/runtime" "$RUNTIME_DIR" "$PRIVATE_ROOT/logs" "$LOG_ROOT"
 
-launchctl bootout "$USER_DOMAIN/$LABEL" 2>/dev/null || true
 rm -f "$AGENT_PATH"
 /usr/bin/plutil -create xml1 "$AGENT_PATH"
 /usr/libexec/PlistBuddy -c "Add :Label string $LABEL" "$AGENT_PATH"
@@ -74,7 +100,16 @@ rm -f "$AGENT_PATH"
 for entry in \
   "QA_CORE_ENV pilot" \
   "QA_CORE_TESTING false" \
-  "QA_CORE_ENABLE_WORKER false" \
+  "QA_CORE_MULTI_AGENT_ENABLED true" \
+  "QA_CORE_MULTI_AGENT_RECORDING_ENABLED true" \
+  "QA_CORE_CONVERSATION_CONTEXT_PERSISTENCE_ENABLED true" \
+  "QA_CORE_PILOT_MOCK_TOOLS_ENABLED true" \
+  "QA_CORE_AGENT_RUNTIME pi" \
+  "QA_CORE_EXTERNAL_AI_ENABLED true" \
+  "QA_CORE_PI_EXTERNAL_MODEL_ENABLED true" \
+  "QA_CORE_PI_MODEL_PROVIDER deepseek" \
+  "QA_CORE_PI_MODEL_ID deepseek-v4-flash" \
+  "QA_CORE_PI_TURN_TIMEOUT_SECONDS 35" \
   "RAG_PROVIDER local" \
   "QA_CORE_LOGGING_ENABLED true" \
   "QA_CORE_LOG_ROOT $LOG_ROOT"; do
@@ -87,9 +122,9 @@ chmod 600 "$AGENT_PATH"
 launchctl bootstrap "$USER_DOMAIN" "$AGENT_PATH"
 launchctl kickstart -k "$USER_DOMAIN/$LABEL"
 
-for _ in {1..30}; do
-  if curl --fail --silent --show-error --connect-timeout 2 --max-time 2 \
-    http://127.0.0.1:8011/api/v1/health/live >/dev/null; then
+for _ in {1..45}; do
+  if curl --fail --silent --connect-timeout 2 --max-time 2 \
+    http://127.0.0.1:8011/api/v1/health/live >/dev/null 2>&1; then
     print "Pilot LaunchAgent 已启动：$LABEL"
     print "打开：http://127.0.0.1:8011/"
     print "停止：zsh scripts/stop_pilot_web.sh"

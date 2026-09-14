@@ -32,7 +32,6 @@ from app.import_admission import (  # noqa: E402
     PrivateImportStorage,
 )
 from app.ingestion_worker import IngestionWorker  # noqa: E402
-from app.multi_agent_store import MultiAgentDefinitionStore  # noqa: E402
 from app.runtime_reliability import create_runtime_engine  # noqa: E402
 from app.settings import load_dotenv  # noqa: E402
 
@@ -64,15 +63,6 @@ DOMAIN_FIXTURES = (
         "start": "2026-01-14",
         "end": "2026-01-16",
     },
-)
-
-WORKFLOW_KEYS_TO_PUBLISH = (
-    "finance-metric",
-    "finance-expense-query",
-    "crm-metric",
-    "crm-lead-query",
-    "refund-progress-query",
-    "trend-evidence",
 )
 
 
@@ -132,14 +122,12 @@ def _import_domain_fixture(engine, private_root: Path, fixture: dict, user_id: s
 
 
 def _publish_domain_workflows(engine) -> None:
-    store = MultiAgentDefinitionStore(engine)
-    store.ensure_seeded()
-    for workflow_key in WORKFLOW_KEYS_TO_PUBLISH:
-        try:
-            version = store.publish_workflow(workflow_key=workflow_key)
-            print(f"[workflow] {workflow_key} published -> {version}")
-        except Exception as error:  # WORKFLOW_NOT_FOUND / WORKFLOW_ALREADY_REGISTERED
-            print(f"[workflow] {workflow_key} skipped: {error}")
+    """阻止历史导入脚本绕过阶段 15 的 G1-G7 发布治理。"""
+    del engine
+    raise SystemExit(
+        "工作流直接发布已停用。请在 Agent Studio 依次登记稳定基线、创建候选、"
+        "执行 G1-G4、人工批准、灰度与推广。"
+    )
 
 
 def main() -> int:
@@ -148,7 +136,7 @@ def main() -> int:
     parser.add_argument(
         "--publish-workflows",
         action="store_true",
-        help="把六条新域工作流从 draft 发布为 registered",
+        help="已停用：工作流必须经 Agent Studio 发布治理链路。",
     )
     args = parser.parse_args()
     database_url = os.getenv("QA_CORE_DATABASE_URL", "").strip()
