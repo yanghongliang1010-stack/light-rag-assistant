@@ -733,3 +733,9 @@ Pi Agent DeepSeek 配置通道（2026-08-27）：新增双显式开关、精确`
 - 修复：新增只读`list_inventory`，固定返回最多 20 个公开合成的有库存商品及编号、名称、库存、状态、数据版本和来源；新增`INVENTORY_QUERY`路由、`product-evidence`最小权限、Connector 输出合同、Pi 工具白名单、Supervisor 摘要及独立的 Pi→Supervisor 回退回归。工具总数统一为 11；非 Mock/无库存快照场景仍保持拒答，不会把目录或 Memory 当库存事实。
 - 持久化定义：新增`0029_product_inventory_tool_registration`，只升级源码受控的`product-evidence@v1`基线工具清单为`get_product`、`list_inventory`、`get_product_performance`、`get_order_snapshot`，保留其他 Agent/版本不变。它解决了代码注册表与 Pilot PostgreSQL 既有定义不一致的问题。
 - 验证：相关单元/API/运行时回归 134 项通过；`0029_product_inventory_tool_registration`已实际应用到 Pilot PostgreSQL，随后只读核对`product-evidence@v1`的四项权限与`alembic current`头。完整`zsh scripts/run_stability_release_checks.sh`在迁移后再次成功（公开合成、外部模型关闭），其中 HTTP 冒烟已确认“库存还剩哪些商品？”实际调用`list_inventory`并返回 P1001 库存。8011 Pilot LaunchAgent 重装后监听 PID 与 LaunchAgent PID 一致，存活/就绪检查通过。未发起外部模型问答，也未完成负责人浏览器 Gate 4。
+
+## 2026-09-15：阶段 15 P0.8 负责人浏览器 Gate 4 验收完成
+
+- 负责人确认已在`http://127.0.0.1:8011/`的管理员 Pilot 浏览器会话完成：管理员登录、`查询 P1001 商品信息`→`继续分析一下怎么卖得更好`的连续追问、Studio 受控发布，以及反馈提交。
+- 证据归属必须区分：这是负责人 L5 手动浏览器验收；问答事实层继续使用公开合成 Mock Tool，运行/反馈/发布持久化环境为 Pilot PostgreSQL。Codex 当时没有可接管浏览器会话，未把负责人操作改写为自动化浏览器证据，也没有将截图、问题或回答正文写入仓库。
+- 同日只读存活/就绪检查返回`ok`/`ready`，数据库、Redis 与 Worker 均为`READY`；外部模型为`NOT_VERIFIED`，健康检查未发起调用。该记录不代表真实 Connector、真实业务数据、真实生产流量/SLA 或真实告警演练。
