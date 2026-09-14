@@ -1,5 +1,5 @@
 {
-  "measured_at": "2026-09-09T13:14:10.547458+00:00",
+  "measured_at": "2026-09-12T03:41:58.051184+00:00",
   "test_type": "bounded_concurrent_http_load",
   "environment": {
     "temporary_application": true,
@@ -19,14 +19,14 @@
   "results": {
     "requests_total": 120,
     "requests_succeeded": 120,
-    "elapsed_seconds": 1.166,
-    "throughput_requests_per_second": 102.91,
+    "elapsed_seconds": 0.595,
+    "throughput_requests_per_second": 201.8,
     "latency_ms": {
-      "mean": 76.07,
-      "p50": 58.01,
-      "p95": 196.03,
-      "p99": 235.33,
-      "max": 236.6
+      "mean": 38.68,
+      "p50": 32.21,
+      "p95": 72.29,
+      "p99": 92.65,
+      "max": 100.38
     }
   },
   "limitations": [

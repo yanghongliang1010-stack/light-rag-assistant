@@ -4,9 +4,9 @@
 
 Pi Agent 融合分支的完整专项实施规范见 [`PI_AGENT_PROJECT.md`](PI_AGENT_PROJECT.md)，融合现状、冲突项与改进顺序见 [`docs/project/PI_AGENT_FUSION_ASSESSMENT.md`](docs/project/PI_AGENT_FUSION_ASSESSMENT.md)。
 
-一个可在低配置 Mac 上运行的电商智能问答演示：用 FastAPI 提供接口，将问题路由到知识库、商品、订单、文档或人工确认流程，并以 `session_id` 隔离会话状态。
+用 FastAPI 提供接口，将问题路由到知识库、商品、订单、文档或人工确认流程，并以 `session_id` 隔离会话状态。
 
-> **来源说明：** 本仓库是 2026 年根据 NES-AI 前置问答阶段的能力边界重新整理的独立开源演示版。它不是 2025 年的原始生产代码仓库，也不以 Git 提交时间证明 2025 年项目历史。仓库只证明当前公开代码可运行、可测试的能力。
+> **来源说明：** 本仓库是 2026 年根据 NES-AI 前置问答阶段的能力边界重新整理的独立开源演示版。它不是 2025 年的原始生产代码仓库。仓库只证明当前公开代码可运行、可测试的能力。
 
 无需 Docker，无需本地大模型；没有 API Key 也能完成全部本地演示。配置阿里云百炼后，可选用 `text-embedding-v4` 做语义向量检索，再由 `qwen3-rerank` 重排候选片段。
 
@@ -19,12 +19,14 @@ Pi Agent 融合分支的完整专项实施规范见 [`PI_AGENT_PROJECT.md`](PI_A
 | 订单查询 | 订单号识别 + 本地只读订单工具 | `data/orders.json` 模拟数据，不按姓名或手机号查询 |
 | 文档管理 | 上传、列表、关键词搜索 | UTF-8 TXT，本地文件与 JSON 索引 |
 | 人工确认 | 退款、退货、取消、改地址等高风险动作拦截 | 只提示人工核验，绝不修改订单或资金状态 |
-| 会话状态 | `session_id`隔离的商品/订单编号与有限展示偏好；最多计数 8 次交互 | 不保存完整问答或业务事实；空闲 30 分钟或进程重启后清空，可在页面主动清除 |
+| 会话状态 | `session_id`隔离的实体、任务与有限偏好；Pilot 可将白名单上下文持久化到 PostgreSQL | 不保存完整问题、答案、Prompt、思维链或业务明细；支持 TTL 与主动清除 |
 | 指代消解 | 将“这个订单”“它的库存”等补全为最近实体编号 | 简单规则，不是通用语义指代模型 |
+| 本地多 Agent | Supervisor 按固定图编排 13 个版本化 Agent、9 条工作流、26 项运行时 Skill 与 10 个只读 Tool | 不允许 Agent 自由生成工具或越权写入；当前业务工具使用公开合成 Mock 数据 |
+| Agent Studio | 登录后查看 Agent、职责 Skill、工作流版本、运行轨迹和合成评测基线 | 浏览器视觉验收仍需负责人执行，不能据 API 回归宣称完整交互验收 |
 
 ## 明确未实现
 
-本仓库没有实现 Milvus、Java/Spring Boot、RocketMQ、多 Agent 协作、LoRA 微调、真实支付/订单写入、RBAC、多租户、生产级监控或生产 SLA。这些能力不能从本演示仓库推断出来。
+本仓库没有实现 Milvus、Java/Spring Boot、RocketMQ、LoRA 微调、真实支付/订单写入、完整 RBAC、多租户、生产级监控或生产 SLA。当前多 Agent 是本机固定图与最小权限实现，不是可任意扩展工具、跨租户调度或云端托管的 SaaS 平台。这些能力不能从本演示仓库推断出来。
 
 ## 请求流程
 
@@ -155,6 +157,11 @@ curl http://127.0.0.1:8010/api/v1/health/live
 | GET | `/api/v1/system/metrics/api` | 查看本进程 API 请求量、4xx/5xx 比例和延迟聚合；不返回请求或业务明细 |
 | GET | `/api/v1/system/metrics/imports` | 查看导入尝试成功/失败率、等待队列深度和最老等待时间；需配置任务数据库 |
 | GET | `/api/v1/system/metrics/ai` | 查看 RAG 无结果、降级、模型调用/Token 和 embedding 缓存聚合；不返回内容 |
+| POST | `/api/v1/auth/login` | 管理员登录并建立 HttpOnly Cookie 会话 |
+| GET | `/api/v1/agents/platform` | 查看多 Agent 执行引擎、运行时和持久化状态 |
+| GET | `/api/v1/agents` | 查看版本化 Agent、职责 Skill 与最小工具权限 |
+| GET | `/api/v1/workflows` | 查看固定工作流定义；草稿、校验、版本差异与发布另有受控接口 |
+| GET | `/api/v1/agent-runs` | 查看白名单运行摘要与步骤轨迹 |
 | POST | `/api/v1/chat` | 意图路由、问答和工具调用 |
 | POST | `/api/v1/documents` | 上传 UTF-8 TXT |
 | GET | `/api/v1/documents` | 查看文档 |
@@ -169,10 +176,13 @@ curl http://127.0.0.1:8010/api/v1/health/live
 运行自动检查：
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
+zsh scripts/run_stability_release_checks.sh
 ```
 
-当前 85 项 `unittest` 覆盖路由优先级、商品/订单只读查询、会话隔离、关键事实、指代消解、无 Key 兜底、百炼请求解析、批处理、缓存、重试、分级降级、来源字段、版本化接口、结构化日志和公开合成测试数据工厂。自动测试全部使用公开合成数据、临时目录或 Mock，不会调用真实百炼或消耗额度。
+该入口会显式覆盖本机 Pilot 的`.env`，以`test`公开合成配置（包括强制
+`QA_CORE_CATALOG_SOURCE=bundled`）执行全量回归、静态检查和 Mock Agent→Tool
+烟测；不会连接 Pilot PostgreSQL、调用 DeepSeek 或消耗额度。不要在已配置 Pilot
+的终端直接裸跑`unittest discover`，否则环境变量可能让隔离测试误用 Pilot 配置。
 
 运行本地基准：
 

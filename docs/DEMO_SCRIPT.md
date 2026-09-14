@@ -51,7 +51,7 @@
 展示以下命令及结果文件：
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
+zsh scripts/run_stability_release_checks.sh
 .venv/bin/python benchmarks/run_benchmark.py
 ```
 

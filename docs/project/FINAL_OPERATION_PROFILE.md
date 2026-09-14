@@ -18,13 +18,23 @@
 
 ```bash
 curl -fsS http://127.0.0.1:8011/api/v1/health/live
+curl -fsS http://127.0.0.1:8011/api/v1/health/ready
+curl -fsS http://127.0.0.1:8011/api/v1/system/metrics/imports
 ```
+
+`live=ok`只表示 Web 进程响应；`ready=ready`还应逐项确认 PostgreSQL、Redis 与
+Worker 状态。导入指标的`queue_depth`和`active_task_count`用于重启前确认没有进行中
+任务，但不等于 Redis broker 的精确队列长度。
 
 导入、问答、任务状态与运行指标均从 Web 入口使用；备份、恢复和告警按对应 Runbook 执行。
 
 ## 恢复入口
 
-当 Web 未响应时，依次重启 Redis、Worker 和 Web LaunchAgent，再执行存活检查。导入任务保持在数据库状态机中，恢复时按任务状态和 Checkpoint 继续处理，不手工修改任务或数据版本。
+当 Web 未响应时，先确认没有进行中导入，再依次执行
+`zsh scripts/install_pilot_import_runtime.sh`和
+`zsh scripts/install_pilot_web_launch_agent.sh`，随后重新检查`live`、`ready`与导入指标。
+导入任务保持在数据库状态机中，恢复时按任务状态和 Checkpoint 继续处理，不手工修改
+任务或数据版本。
 
 ## 访问扩展
 

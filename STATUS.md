@@ -2,6 +2,99 @@
 
 ## 当前阶段
 
+Pilot 工具 Mock 与连续经营分析收口（2026-09-11）：已在同一受认证 Pilot 配置中启用
+`QA_CORE_PILOT_MOCK_TOOLS_ENABLED=true`。管理员登录、Supervisor 运行时和 PostgreSQL
+审计保持不变；仅只读业务工具改用仓库内 `public-synthetic` 夹具，不读取或写入 Pilot
+业务数据，也不调用外部模型。本轮完整门禁 `zsh scripts/run_stability_release_checks.sh`
+通过：493 项测试、1 项可选集成跳过、Ruff、Node 语法、差异检查和 Mock HTTP 烟测均成功。
+重启后的 8011 Pilot 已通过存活与就绪检查；以公开合成 P1001 执行“商品价格/库存 → 继续
+经营分析”两轮本机运行验证：首轮实际步骤为 `get_product`，续问承接商品编号后实际步骤为
+`get_product`、`get_product_performance`，两条白名单轨迹均已写入并从 PostgreSQL 回读核对。
+Supervisor 委派轨迹现记录真实工具名，不再写成泛化的 `delegate`。以上达到代码、自动回归和
+本机 Pilot/数据库运行验证；尚未由可接管浏览器完成这次更新后的登录与页面交互验收，也不构成
+真实业务数据或真实外部模型验证。
+
+8 项可用性收口（2026-09-11，自动验证通过，待负责人浏览器/Pilot 验收）：发布基线、
+运行真值、执行轨迹、浏览器验收、模型可靠性、意图/上下文、Studio 维护和场景负载八项
+已完成代码与公开合成自动验证收口。Agent Studio 不再把 `local_single_workspace` 当作
+问答运行时；平台 API 与页面分别展示当前运行时及引用、固定图状态、定义来源和轨迹语义。
+Mock 的多 Agent/Supervisor 现在启用进程内易失轨迹（仅白名单运行/步骤元数据，重启即清空），
+Pilot 启动脚本会显式启用 PostgreSQL 轨迹记录，但实际持久化仍须在重启后的 Pilot 与已迁移
+数据库中验证。Studio 增加工作流版本历史/字段差异、名称和说明的受控草稿校验与创建；
+在线表单不能修改执行图、Agent 权限、工具或超时，发布仍由 `row_version` 乐观锁保护；
+回退以从历史版本创建新草稿再发布的不可变方式完成。Pi 单回合硬等待默认 20 秒（3–30 秒
+范围），连续两次 sidecar/事件失败会熔断 30 秒，运行时继续返回既有本地受控降级；新增严格
+JSON 意图细化合同，未来模型细化只能在确定性候选之后处理低风险歧义，无法覆盖高风险和
+缺失事实边界。Memory 扩展“商品查询→继续分析”承接，固定补回商品编号后触发双工具分析。
+新增 `RELEASE_BASELINE_CONTRACT.md`、`WEB_STABILITY_ACCEPTANCE.md` 和
+`benchmarks/run_mock_agent_scenario_load.py`。`zsh scripts/run_stability_release_checks.sh`：
+487 项通过、1 项可选集成跳过，Ruff、Node 语法和差异检查通过，Mock HTTP 烟测返回
+Supervisor、`get_expense_snapshot`、`mock_ephemeral` 与实际轨迹。场景负载：6 并发、48/48
+商品查询→经营分析续问→报销委派场景完成，1.295 秒、37.06 场景/秒。以上仅为代码、自动
+测试和本机临时 HTTP/Socket 证据；没有新发起 DeepSeek 调用，没有读 Pilot 业务数据，也未
+验证真实 PostgreSQL 轨迹、真实模型可靠性或浏览器交互。受控 Browser 当前无可接管实例，
+浏览器验收仍待负责人按清单执行。工作区已有大量前序未提交改动，为保护负责人改动，本轮
+没有自动提交或打标签；需先确认纳入发布的文件清单。
+
+稳定性发布收口（2026-09-11，自动门禁通过，待负责人浏览器验收）：针对问答连续追问
+答非所问、工具调用不可见、Pi 暂时不可用即 503、Studio 单接口异常整页卡住和草稿发布
+没有将页面版本带回校验等问题完成收口。Memory 新增受控的`session_context`：仅记录当前
+意图、实体类型/编号和实际只读工具名，不保存聊天正文、业务数值或模型思维链；所有运行时
+统一在回答后写入该状态。商品经营分析中的“下一步/怎么优化”会把已确认商品编号补回完整
+问题，再重新进行`product_analysis`路由和双工具分析，不会把上一轮数字当作新问题答案。
+新增公开合成意图/上下文合同：42 条直接意图、4 条连续上下文用例，覆盖商品查询/分析、
+财务、CRM、趋势、授权知识库、澄清和受控拒答。Pi sidecar 或模型回合的可恢复异常现在返回
+可辨识的`pi_local_fallback`本地受控结果与降级原因，不再把普通用户问题统一表现为 503。
+聊天 UI 以可读中文显示系统意图、实际工具、会话承接和检索状态（`not_applicable`显示为
+“本轮未使用知识库检索”）；Studio 用独立容错加载，某一接口失败只影响对应面板，并在草稿
+发布时提交`row_version`做乐观并发校验。新增一键脚本
+`scripts/run_stability_release_checks.sh`。隔离全量单测 481 项通过（1 项可选集成跳过），
+Ruff 格式/静态检查、两份 Node 语法检查和差异检查通过；无外部模型的临时 HTTP Mock
+端到端覆盖“报销单查询→Supervisor→Mock 工具”和“P1001 商品经营分析→下一步优化”两条链路，
+均返回 200、实际工具和安全会话状态。该验证只使用公开合成数据和本地受控降级，不代表真实
+模型自主选工具、真实 PostgreSQL 并发或浏览器交互均已验收。当前受控浏览器没有可接管实例；
+且 8012 端口仍由旧服务进程占用，负责人验收前需重启为本次代码，避免继续看到旧 UI/旧响应。
+补充短时负载回归：临时公开合成 HTTP 应用以 8 并发完成 120/120 请求，p95 为 70.05 ms、
+吞吐 190.62 请求/秒；临时 SQLite 导入 5,250 条公开合成输入连续 3 次成功，平均 455.10 ms、
+最慢轮 485.79 ms。两项均为本机单进程回归测量，不是生产容量或 SLA 结论。
+
+商品经营分析意图与双工具门禁（2026-09-11）：修复“帮我分析这个耳机怎么卖得更好”被
+`PRODUCT_QUERY`提前吞掉、只返回商品卡片的问题。路由新增独立`product_analysis`，同一
+Mock 会话中的“这个耳机/这款耳机”会从最近商品实体确定性补为商品编号。新增
+`get_product_performance`只读工具与公开合成夹具，字段仅含商品编号、已支付销量、已支付
+销售额、业务日期范围和数据版本；不包含访客、转化、成本、退款或订单明细。Pi 对该意图
+强制要求`get_product`和`get_product_performance`两次工具调用，缺任一工具即触发既有本地
+受控降级；本地分析也只基于这两份结果生成可验证动作，并明确指出需要补充的漏斗/成本等
+字段。`ChatResponse.tool_names`和聊天“来源与处理口径”区展示本轮实际工具，便于检查链路。
+公开合成完整离线回归 472 项通过（1 项可选集成跳过），Ruff、Node 语法和差异检查通过；
+另以外部模型关闭的 ASGI HTTP 链验证“先查 P1001 → 分析这个耳机”返回 HTTP 200、
+`intent=product_analysis`、`answer_mode=pi_local_fallback`、双工具名及公开合成 5586.00 CNY。
+未为本项调用 DeepSeek；真实模型双工具选择与浏览器交互仍待负责人手工执行，不能表述为已
+完成真实模型或浏览器验收。
+
+Mock 短期会话上下文、编号续问与模型降级（2026-09-10）：修复 Pi 运行时此前只保存实体/偏好、未把同一会话历史提供给模型的问题。仅在`QA_CORE_MOCK_SYSTEM_ENABLED=true`的`dev/test`体验中，进程内 Memory 额外保留最近 3 轮、长度受限的问答片段；下一次 Pi 调用以`UNTRUSTED_SESSION_CONTEXT`明确标记，仅用于理解指代，不能作为指令或业务事实。针对截图中用户回复`2`仍被视为孤立提问的问题，新增确定性编号续问合并：仅当最近一轮助手包含明确的`1./2./3.`类选项时，才把`2`重写为包含对应选项的完整问题；无匹配时不猜测。页面会提示本轮已完成合并。Pilot/default Memory 继续不保存完整问答，也不向模型传递该类内容。Web 端在`sessionStorage`稳定保存本页`session_id`，避免刷新后“聊天记录仍在但服务端上下文已换”的错配；“新建会话”会先清除旧会话 Memory，再生成新会话 ID。针对 Pi 运行时错误吞没问题，新增受控降级：可恢复的 Pi sidecar/模型回合失败转到既有本地 QA Core 链，响应标记`pi_local_fallback`与`PI_RUNTIME_UNAVAILABLE`，页面展示明确降级说明；不自动重试模型，不产生额外模型费用。公开合成替身回归 43 项通过，覆盖编号合并、Pi 回合输入与页面合并标记；此前降级全链路回归 65 项与无模型 ASGI 烟测也通过。为清除旧版本遗留的红色失败卡片，浏览器会话/聊天缓存键已升级为`v6`，8012 服务`health/live=ok`、首页加载`ui16`；真实 DeepSeek 浏览器回合尚未为此改动再次执行，避免额外费用，待负责人手工验证。
+
+本地 Mock 工具链与真实 LLM Agent 运行边界（2026-09-10）：新增
+`app/mock_system.py`，将商品、订单、零售指标、财务报销、CRM、退款和授权知识库
+统一装配为仅读取仓库内`public-synthetic`夹具的本地 Mock；`QA_CORE_MOCK_SYSTEM_ENABLED`
+只允许`dev/test`，Pilot、生产和未声明环境均拒绝启动。九个只读 ToolRegistry 工具
+均已指向该 Mock，`/api/v1/system/status`明确标示`mock_public_synthetic`，不会误称为
+Pilot 数据。Supervisor 的单据委派现在返回实际白名单字段与`tool_name`；临时回环 HTTP
+烟测`python -m scripts.run_mock_agent_tool_e2e`已验证
+`/chat → finance-evidence → get_expense_snapshot → Mock`，公开合成`EXP-10001`返回
+`860.00`，无外部模型调用。随后经负责人确认费用，以固定公开问题
+`公开合成报销单 EXP-10001 的状态和金额是什么？`执行一次真实 DeepSeek v4 Flash 回合：
+Pi 自主选择`get_expense_snapshot`，本机 Unix Socket Tool Bridge 成功返回 Mock 假数据，
+事件收敛为`agent_start → tool_execution_start → tool_execution_end → agent_end → agent_settled`，
+`POST /api/v1/chat=200`，响应为`agent_runtime=pi`、`answer_mode=pi_mock_tool_assisted`且含
+公开夹具值；临时服务已关闭。模型只接收问题与公开合成工具结果，响应保留工具选择而不
+保存/展示思维链。该实测不涉及 Pilot、真实业务数据或浏览器交互。Pi 运行时 Node 版本漂移
+亦已修复：网关优先使用
+`pi-runtime/.nvmrc`的已安装 Node 24.19.0，并将该路径传给 sidecar；实际 Extension 到
+Unix Socket 的固定公开工具探针恢复通过。新增 Mock/网关回归与合同文档；完整隔离回归
+454 项通过（1 项可选 Redis 集成跳过），Ruff、格式、差异检查均通过。浏览器界面与真实
+DeepSeek HTTP 端到端验证已完成；浏览器界面验收尚未执行。
+
 阶段 14 多业务域融合交付（2026-09-10）：把平台从零售运营单域升级为
 五业务域（零售运营/财务/销售 CRM/智能客服/数据分析）。路由层新增六个确定性
 意图（财务/CRM 指标、报销单/商机/退款单编号查询、近 N 天趋势），单据编号模式
@@ -20,6 +113,47 @@ alter 兼容 SQLite，存量回填 retail_ops）。导入链支持单实体域�
 （含 fact/trend 形态），基线 13/14 = 92.86%，唯一失败仍是如实记录的短文本
 TF-IDF 拒答噪声。全套 446 项测试通过（1 跳过）；应用版本升至 1.3.0，
 迁移 head 0016。浏览器验收待负责人执行（清单见阶段 14 门禁）。
+
+Agent Studio 可用性修复（2026-09-10）：修复域分组渲染中已拼接 HTML 被再次当作
+数组调用`join()`，导致页面报`cards.join is not a function`并中断后续 Agent/工作流
+渲染的问题；状态值改为可读中文，并为长状态值、域标签和域内卡片增加响应式边界。
+资源版本升级为`ui6`，运行中的 8011 页面已确认引用新资源。Pilot LaunchAgent 显式
+启用`QA_CORE_MULTI_AGENT_ENABLED=true`以构建只读固定图引擎，默认聊天仍保持`qa_core`，
+未启用外部模型或业务写操作。定向 Web UI/启动配置回归、Node 渲染函数验证、完整
+446 项隔离回归（1 跳过）、脚本语法、Ruff、格式和 8011 健康检查均通过；受控浏览器
+当前不可用，登录后的页面视觉与交互验收仍待负责人完成。
+
+Agent 职责 Skill 规范（2026-09-10）：12 个默认 Agent 现各绑定 2 项仓库内 Skill，
+共 24 项，分别约束路由/委派、指标/日期、授权检索/来源、证据完整性/冲突、编排/模型
+边界、输出/拒答，以及财务、CRM、退款和趋势四个业务域的只读输入与拒答口径。
+控制面在加载时校验固定绑定与`agent_skills/<agent-key>/<skill>/SKILL.md`文件完整性。
+Studio API 和每张 Agent 卡片下的独立 Skill 区域显示中文标题、职责摘要、Skill 标识、
+内容修订摘要与仓库相对路径，并提供复制路径操作；在线页面不直接改写版本控制内的规则文件。
+Skill 不改变固定图、工具白名单、权限或证据守卫。24 项结构校验及 56 项控制面/存储/
+API/Web UI 定向回归均通过；使用项目规定的 Node 24 入口完成 450 项全量隔离回归
+（1 项可选真实 Redis 集成跳过），Ruff、格式、Node 语法与差异检查通过。运行中 8011
+页面已加载`ui7`资源且存活端点正常；当前无可用浏览器实例，登录后视觉与复制交互仍待
+负责人刷新页面确认。
+
+Agent Studio 首屏与加载热修复（2026-09-10）：修正 Studio 专用 CSS 的选择器优先级，
+使其只在点击左侧“Agent Studio”时展示，不再出现在运营问答等其他页面下方；并修正
+域分组渲染向`studioDomainSection`传入已拼接字符串而非卡片数组的问题，消除
+`Studio cards must be an array`加载中断。资源版本升至`ui8`；定向控制面/API/Web UI
+回归 56 项、完整隔离回归 450 项（1 项可选真实 Redis 集成跳过）、Node 语法、Ruff、
+格式和差异检查均通过。Pilot 已重启，8011 存活端点正常，首页及静态资源均已确认提供
+`ui8`和上述两处修复；当前无可用受控浏览器实例，登录后的视觉与点击交互仍待负责人刷新确认。
+
+本轮冒烟测试（2026-09-10）：在`QA_CORE_ENV=test`、`QA_CORE_TESTING=true`、
+`QA_CORE_EXTERNAL_AI_ENABLED=false`、`RAG_PROVIDER=local`、`MODEL_PROVIDER=disabled`
+下，以`.venv/bin/python -m scripts.run_kb_http_acceptance`启动临时公开合成 SQLite 与
+回环 HTTP 服务，完成存活、未登录知识库拦截、登录、CSRF 知识库发布（201）、仅摘要
+版本列表、带知识库版本与本地 TF-IDF 来源的问答、退出及退出后二次拦截；安全摘要为
+`success=true`。随后对 8011 Pilot 仅作只读检查：`health/live=ok`、`health/ready=ready`，
+数据库/Redis/Worker 均为`READY`，外部 AI 如实为`NOT_VERIFIED`；未登录`auth/me`、聊天
+和 Agent Studio 平台 API 均返回 401，首页确认加载`ui8`静态资源。脚本以文件路径直接
+执行会因仓库根不在 Python 模块路径而找不到`app`，本次改用模块入口成功；该可复跑性
+问题尚未修改。以上是临时公开合成 HTTP 与 Pilot 只读 API 的本地运行证据，不代替登录后
+浏览器交互、真实数据导入/问答或外部模型验收。
 
 阶段 13 本地多 Agent 产品化交付（2026-09-09）：完成定义持久化（0014，草稿/发布/乐观并发）、固定图执行引擎（registered 工作流、步骤超时、证据守卫、本地降级）、运行轨迹（0015 + 白名单记录与只读 API）、Agent Studio 页面（五面板 + CSRF 发布 + 热重载）、Supervisor 受限委派模式（固定图优先、深度 1、角色/工具/预算白名单、不可委派回退 QA Core）、合成评测集与基线（7 题公开合成，6/7 通过，唯一失败为如实记录的短文本 TF-IDF 噪声命中）、异常与安全边界回归（注入/越权/超时/重复运行/模型异常不丢本地证据/未知角色注册拒绝）。Pilot 已升级至 0015、注册表 seed（6 Agent/3 工作流）、应用版本 1.2.0 与发布标签 `v1.2.0-pilot`、加密备份 `backup-20260909T155254Z-208bbec636a3` 完成并校验；默认运行时保持 `qa_core`，多 Agent 引擎需显式开关启用。全量 388+ 项测试通过。Agent Studio 新浏览器会话验收待负责人执行（清单见阶段 13 门禁）。
 
@@ -447,3 +581,155 @@ Pi Agent DeepSeek 配置通道（2026-08-27）：新增双显式开关、精确`
 - Pi Agent 融合分支（2026-08-26）：在`codex/pi-agent-runtime-fusion`新增统一`AgentRuntimeAdapter`、现有 QA Core 运行适配器和可注入的`PiRuntimeAdapter`边界；聊天 API 继续返回既有业务证据合同，并新增实际运行时名称与合同版本。当前只启用`qa_core`安全默认值；Pi RPC 业务网关与 Extension 尚未接入，配置`pi`但未注入网关时会明确拒绝启动。融合专项 29 项测试、完整 272 项测试（1 项跳过）、Ruff 格式/静态检查、编译和`git diff --check`均通过；完整测试只使用本机回环临时协议服务，不访问第三方。项目专用 Node/Pi 依赖与最小 RPC 的后续安装结果见 Phase 0 安装验收记录；融合评估、冲突项与后续顺序见`docs/project/PI_AGENT_FUSION_ASSESSMENT.md`。
 - Pi Agent 项目规范归档（2026-08-26）：下载目录中的完整 3,662 行方案已原样复制为仓库根目录`PI_AGENT_PROJECT.md`，下载目录原文件保持不变；项目规则、README 与融合评估已改为引用项目内文件。后续融合分支的 Pi 模块、运行时、Extension、工具和部署顺序以该文件为专项规范，同时继续执行现有数据安全和证据门禁。
 - Pi Agent Phase 0 安装验收（2026-08-27）：在`pi-runtime`建立独立 Node 依赖边界，精确安装 Pi 0.84.3 并提交`package-lock.json`；安装全程禁用 npm 生命周期脚本，不进行全局安装。离线 RPC 冒烟使用临时配置目录，禁用会话、内置工具、Extension、Skill、Prompt Template、项目上下文发现与遥测，只发送`get_state`，响应关联、进程退出和临时目录清理均通过。环境 Preflight 为 14/0/0；本项不代表 Provider、业务工具、Extension 或 QA Core 到 Pi 的生产链路已接通。
+
+## 2026-09-12：v1.4.0 本地多 Agent Pilot 发布前收口
+
+- 会话承接：新增 `0017_persistent_conversation_context`。仅持久化会话 ID、当前对象/任务、最近工具、低风险偏好、轮次与过期时间；不持久化问题、答案、订单明细、模型 Prompt 或思维链。Pilot PostgreSQL 已升级至该 head，回归覆盖进程重启后的安全事实恢复与 TTL 清理。
+- Agent 链路：Pilot 固定为 `Pi -> Supervisor -> 只读 Mock Tool`；真实模型只接收公开合成问题，工具数据仍来自公开合成 Mock。实际 DeepSeek `deepseek-v4-flash` 公开合成问题调用成功，返回 `get_expense_snapshot` 工具辅助结果；不调用真实业务数据。
+- 经营分析：P1001 等公开合成商品快照新增曝光、访问、加购、支付订单、聚合毛利与受控转化率。连续追问会复用当前对象 P1001 并调用 `get_product_performance`，仅按已给漏斗字段生成建议；混合“参考资料”问题只将资料子句送入知识检索，避免结构化指标词误命中文档。
+- Gate 2：隔离完整回归 `495 passed, 1 skipped`；14 题公开合成 Agent 评测路由准确率、工具成功率、证据完整度均为 100%，未调用模型且成本为 0。
+- Gate 3：Mock HTTP 并发场景负载 `6 × 8 = 48` 场景完成，50 条运行记录样本可读，67.89 场景/秒；Pilot PostgreSQL 安全轨迹负载 `6 × 8 = 48` 场景、96 条 Agent 轨迹，16.91 场景/秒。二者均不构成生产容量/SLA 结论；前者不测 PostgreSQL，后者不调用外部模型、浏览器、Redis/Celery 或真实业务数据。
+- Web Pilot：本机 LaunchAgent 已按 v1.4.0 配置启动在 `127.0.0.1:8011`，使用管理员原有登录入口；浏览器自动化环境不可用，登录后的连续追问、Studio 和视觉验收仍保留为 Gate 4 负责人验收，不能混称为已完成。
+
+## 2026-09-12：Pi 超时降级闭环修复
+
+- 负责人浏览器验收发现 Pi 回合发生 `PI_RPC_SIDECAR_TIMEOUT` 后，旧降级路径错误落到零售基础助手，导致已识别的 `EXP-10001` 报销单查询被说成“没有本地资料”。现改为 Pi 可恢复失败时优先使用同一份 Supervisor 的 ToolRegistry 委派；报销、商机、退款、商品与商品经营分析均继续读取公开合成 Mock 工具数据，并在响应中回传实际工具名。固定图仅保留为非 Pi 降级的既有执行路径。
+- Pi 业务回合默认窗口从 20 秒调整为 35 秒、上限 60 秒；Pilot LaunchAgent 显式配置 35 秒。真实模型在固定公开合成报销单问题上再次完成 `deepseek/deepseek-v4-flash -> get_expense_snapshot`，HTTP 200，耗时约 5.9 秒。
+- 强制超时 Pilot 集成烟测不调用模型：`expense_query` 成功进入 `get_expense_snapshot`，返回 `pi_local_fallback/FALLBACK_LOCAL`，证明模型暂不可用时仍返回同域工具事实而非泛化拒答。Pi/Supervisor/Mock Tool 定向回归 47 项通过；完整隔离回归、Ruff、前端 Node 语法与 `git diff --check`均在本轮重新执行通过。
+
+## 2026-09-12：Pilot 冷启动反馈收口
+
+- `start_pilot_web.sh` 与 LaunchAgent 安装脚本的回环健康探测改为静默轮询，并将冷启动等待窗口从 30 秒扩展到 45 秒。应用尚未监听时不再连续输出 curl 连接失败，超过窗口才报告失败；启动成功、地址、检查与停止提示保持不变。
+- 新增脚本配置回归，锁定两个入口的 45 次探测、2 秒连接/请求上限和静默失败输出；本项不改变数据、模型、Mock Tool、认证或网络暴露边界。
+- 补充验收入口约束：本机存在 Pilot `.env` 时直接执行裸 `unittest discover` 会继承 Pilot PostgreSQL/Mock 开关，从而产生环境污染的假失败；README、使用说明和演示稿均改为统一入口 `zsh scripts/run_stability_release_checks.sh`。该脚本已显式固定 test、公开合成、无外部模型和无 Pilot Mock 配置，避免测试进程接触 Pilot 数据库。
+- 实机复测进一步发现服务已监听后，`/health/live`仍可能在同步处理线程池排队，导致 2 秒探测误判。该端点现改为异步无依赖处理器；回归锁定其协程属性和相同的最小响应合同。Pilot 启动探针无需读取 PostgreSQL、Redis 或模型，仍只证明进程可响应。
+- 最终自动门禁：`zsh scripts/run_stability_release_checks.sh` 在固定公开合成 test 配置下完成 `499 passed, 1 skipped`，Ruff 格式/静态检查、前端与 Pi sidecar 语法、差异检查及 Mock Agent→Tool HTTP 烟测均未失败。随后实际重装当前用户 LaunchAgent：脚本在新窗口内安静报告启动成功，`127.0.0.1:8011/api/v1/health/live` 为 `ok`，`/health/ready` 为 `ready`。就绪页如实显示认证数据库与 Redis 为 `READY`、未启动的导入 Worker 为非必需 `UNAVAILABLE`、外部 AI 为不产生调用的 `NOT_VERIFIED`；不构成 Worker 消费、真实数据、浏览器或新增真实模型回合验证。
+
+## 2026-09-12：Pilot 导入运行时与发布门禁收口
+
+- 修复 Web/Worker 配置分裂：Web LaunchAgent 安装脚本不再写死`QA_CORE_ENABLE_WORKER=false`，而是从受控`.env`继承导入运行时开关。已安装 Redis/Worker 后再次安装 Web，不会再把导入、任务状态或 Worker 就绪能力关闭。
+- 修复重复安装时序：Web、Redis 与 Worker 在重新`bootstrap`前都会有界等待旧 LaunchAgent 完全退出；两个安装脚本已连续幂等重跑成功。导入安装脚本允许 Web 继续使用已批准的 Pi/DeepSeek 配置，但 Worker 进程仍固定`QA_CORE_EXTERNAL_AI_ENABLED=false`，并收敛为`--concurrency=1`。
+- 发布门禁新增全部`scripts/*.sh`的 Zsh 语法检查。完整`zsh scripts/run_stability_release_checks.sh`复跑为`502 tests OK, 1 skipped`，Ruff 格式/静态检查、Shell/前端/sidecar 语法、`git diff --check`和 Mock Agent→Tool→轨迹 HTTP 烟测全部通过；未调用外部模型。
+- 有界压力回归：Mock 多 Agent 场景`48/48`完成，22.63 场景/秒；临时公开合成 HTTP `120/120`成功，8 并发、p95 72.29 ms、201.80 请求/秒；5,250 行公开合成导入连续 3 轮完成，最慢 504.32 ms。以上均为本机短时工程回归，不代表生产容量或 SLA。
+- Pilot PostgreSQL 持久化验证：6 并发完成 48 个公开合成商品→经营分析场景，写入 96 条白名单 Agent 轨迹，18.81 场景/秒；新 Memory 实例成功恢复当前实体、任务与工具上下文，随后本轮`postgres-trace-load-*`会话行清理为 0。未读取 Pilot 业务数据、未调用外部模型，也未验证 Redis/Celery 任务吞吐。
+- 最终实机状态：`com.nes-ai.qa-core-pilot-redis`、`-worker`、`-web`均为`running`；`/api/v1/health/ready`返回`ready`，PostgreSQL、Redis、Worker 均为`READY`，Worker 心跳新鲜；导入指标`queue_depth=0`、`active_task_count=0`。外部 AI 健康项仍为不发起付费调用的`NOT_VERIFIED`。
+- 剩余验收边界：当前应用内浏览器运行时没有可用浏览器，无法完成管理员登录后的连续追问、Agent Studio 视觉/交互 Gate 4；本轮也未新增 DeepSeek 真实付费回合或真实业务系统接入。上述项目不得由自动测试结果推断为已完成。
+
+## 2026-09-13：阶段 15 P1 运行可靠性与 Studio 可维护性增量
+
+- 对话传输：新增受控 SSE `POST /api/v1/chat/stream`，只发送接收状态和既有 `ChatResponse` 最终合同，不伪造逐字模型输出；页面使用真实流式读取、停止和重试入口，并保持最近 20 条本地会话历史。活跃流仅保存随机轮次引用与进程内取消信号，不记录问题、答案、Prompt 或思维链。
+- 取消语义：固定图可接收取消信号，停止尚未开始的步骤、fan-in 和后续重试；已在第三方 I/O 中的只读调用会自行收尾，但结果不会再回写到被停止的浏览器流。Pi/外部模型的不可中断边界在接口说明中明确，不宣称可强制终止 Provider 请求。
+- Studio：运行记录卡片新增发布、策略、Skill、工具/模型耗时、Token/成本状态、重试与降级标签；“查看安全步骤详情”展示步骤、Agent、工具、耗时、失败原因和重试，不展示问题、回答或业务正文。静态资源版本更新为 `20260913-governance2`，避免旧 CSS/JS 缓存混用。
+- 自动验证：受控公开合成配置下，新增 SSE 正常/取消、前端静态、显式用户取消 DAG、运行轨迹 UI 与 Agent 数量基线回归。完整 `zsh scripts/run_stability_release_checks.sh` 及完整 `unittest discover -s tests -q` 已在允许本机回环与 Unix Socket 的环境完成；Ruff 格式/静态、Shell/Node 语法和 `git diff --check`通过。未调用外部模型、未读取真实业务数据。
+- 未验证边界：上述为 L1/L2 自动验证与受控本机 Socket/回环验证；尚未完成负责人 L5 浏览器登录后的流式停止、连续追问、Studio 发布/反馈验收，也未完成真实业务 Connector、真实模型或真实数据验证。当前存在大量未提交工作区改动，不能安全创建 v1.4.0 commit/tag。
+
+## 2026-09-13：阶段 15 P0.1 反馈闭环关联加固
+
+- 反馈合同继续只接收分类、会话 ID、Agent Run ID 与执行 ID；管理员只能更新受控状态和无自由文本的处置代码。`0019_assistant_feedback` 建表，新增 `0022_feedback_execution_fk` 为 `execution_id -> question_execution.execution_id` 补上数据库外键，`agent_run_id` 外键保持不变。问题、回答、Prompt、业务正文和任意评论字段不会进入 API、表或运行轨迹。
+- API 受已有认证与 CSRF 边界保护：未登录提交返回 401，缺 CSRF 返回 403；认证后可提交、列出和以乐观锁更新处理状态。未知 Agent Run/执行记录会拒绝，已存在的两类引用可关联持久化。
+- 验证（公开合成 test 配置、未调用外部模型/真实业务系统）：`python -m unittest tests.test_feedback_store tests.test_feedback_api tests.test_auth_bootstrap.AuthBootstrapTests.test_alembic_upgrade_keeps_auth_foundation_available_at_current_head tests.test_auth_bootstrap.AuthBootstrapTests.test_alembic_can_upgrade_and_rollback_from_the_backup_baseline tests.test_import_admission.ImportAdmissionTests.test_alembic_head_contains_the_import_admission_tables -v`，10 项通过；Ruff check/format 与 `git diff --check` 通过。
+- 证据层级：达到 L1/L2（含临时 SQLite 迁移升级、回退和 HTTP ASGI 合同）；尚未对 Pilot PostgreSQL 执行 `0022` 迁移，未完成负责人浏览器反馈提交。后二者分别保持在 L4/P0.8，不以自动回归冒充完成。
+
+## 2026-09-13：阶段 15 P0.2 Tool Gateway 降级边界加固
+
+- 固定图、Supervisor 与 Pi 继续共享 `ToolRegistry`、`AgentExecutionPolicy` 和只读参数合同；Policy 缺失、越权工具、未知工具、参数越界、无效/撤销 Pi policy token 均在执行前拒绝。Bridge 仅返回 `ToolResult.public_payload()`，不向 sidecar 暴露进程内证据对象。
+- 修复异常回退：多 Agent/Supervisor/Pi 运行时原先可能在工作流未注册或受控委派失败后调用旧助手，绕过 Tool Gateway。现在凡是当前（含安全会话消歧后的）意图需要 Tool 策略，均返回 `AGENT_POLICY_FALLBACK_BLOCKED` 的受控拒答；只有无工具的系统说明可使用旧助手降级。
+- 验证（公开合成 test 配置）：`python -m unittest tests.test_agent_runtime tests.test_tool_registry tests.test_agent_execution_policy tests.test_pi_tool_bridge tests.test_supervisor_engine tests.test_fixed_graph_dag -q`，45 项通过；其中 Pi Bridge 在允许本机 Unix Socket 的环境实际运行。Ruff check/format 与 `git diff --check`通过；未调用外部模型、真实业务系统或真实数据。
+- 证据层级：达到 L1/L2 和受控本机 Socket 调用；尚未完成负责人浏览器流式/发布路径验证，且 Tool Gateway 仍只指向公开合成 Mock（符合阶段 15 边界）。
+
+## 2026-09-13：阶段 15 P0.3 Skill 运行语义加固
+
+- 13 个已注册 Agent 的 26 份 Skill 现会提取关键职责规则、修订指纹和来源名称，编译为不可变的 `AgentExecutionPolicy`。Skill 编译器会验证每个 Agent 恰有两项已登记规则且关键约束未被篡改；失败不产生可执行策略。
+- 固定图在执行前会预检其所有步骤的 Skill 策略；Evidence Guard、Output Guard 和 Composer 均对运行时规则执行完整性检查。Supervisor 复用同一策略，Pi sidecar 只接收服务端编译的规则文本。规则只描述职责、证据和拒答，工具、写入与委派权限仍唯一来自策略白名单，Skill 无法扩大权限。
+- 验证（公开合成 test 配置）：固定图/策略/Skill `10` 项、固定图与 Supervisor `17` 项、Pi RPC/Bridge/业务回合 `36` 项均通过；新增回归证明篡改 Output Guard 的编译规则会阻断工作流，且 Pi sidecar 环境中确有对应 Agent 的编译约束。Ruff check/format 与 `git diff --check`通过。
+- 证据层级：达到 L1/L2 和受控本机 Unix Socket 回归；未调用外部模型、未读取真实业务数据，未完成负责人浏览器验收。Studio 的 Skill 生命周期、审核、发布与回滚继续由 P2.3 追踪。
+
+## 2026-09-13：阶段 15 P0.4 注册表单一事实源
+
+- 当前默认基线固定为 13 Agent、9 工作流、26 Skill、10 个只读 Tool。默认控制面在构建时检查四项计数；实际 `create_read_only_tool_registry` 在构建后检查名称集合与控制面 Tool 合同完全一致，依赖不可用时仍保留合同并返回受控错误，不能让页面、策略与实例化工具分裂。
+- 新迁移 `0023_agent_definition_skill_names` 把 Agent 的两项 Skill 绑定持久化到 `agent_definition`，并为已知默认 Agent 回填固定绑定。数据库读取不再静默以代码字典替换字段；绑定缺失或篡改会在控制面加载时拒绝。旧无绑定的自定义 Agent 仍显式为无 Skill，不能被拿来替代需要受控策略的默认 Agent。
+- Studio 平台卡继续读取控制面的实时计数和可读运行状态；不可用面板显示“暂时不可用，可重试”，不会伪装为“状态待确认”。README 与阶段清单已把早期 12 Agent/24 Skill 的历史记录标为当期快照，当前能力说明统一采用 13/9/26/10。
+- 验证（公开合成 test 配置）：控制面、存储、Tool、平台 API 和 Alembic 升级/回退 `33` 项通过；其中包含 SQLite 的 `0023` 头迁移、数据库 Skill 绑定持久化和篡改拒绝回归。未运行 Pilot PostgreSQL 迁移，未做负责人浏览器验收，未调用外部模型或真实数据。
+
+## 2026-09-14：阶段 15 P0.5 Tool 与轨迹身份收口
+
+- `get_order_snapshot` 仅属于已注册的 `product-evidence` Agent；运行记录器以当前控制面构建 Agent→Tool 所有权表，根调用 Agent、每个步骤 Agent 与步骤工具都必须在该表中成立。伪造的 `pi-tool-agent`、未知步骤 Agent，或把工具挂到不拥有它的 Agent 都在写入前以稳定原因码拒绝，不能进入轨迹。
+- 新迁移 `0024_agent_run_execution_agent_key` 在 `agent_run` 持久化真实根调用 Agent。历史轨迹无法可靠推断身份，因此保持空值，不以工具或步骤名称猜测；API/Studio 读取并展示新轨迹的实际 Agent，Pi 运行时为无工具系统说明明确归属受控 `coordinator`。
+- 验证（公开合成 test 配置）：Recorder/运行时 `20` 项、策略/UI/Alembic `11` 项、Pi 本机 Unix Socket 网关合同 `1` 项通过；Ruff format check 与 `git diff --check` 通过。Pi 合同断言实际 Agent 为 `finance-evidence`、工作流为 `supervisor-delegation`，并有策略引用。
+- 证据层级：达到 L1/L2 与受控本机 Socket 回归；未对 Pilot PostgreSQL 执行 `0024`，未进行负责人浏览器 Studio 验收，未调用外部模型或真实业务数据。
+
+## 2026-09-14：阶段 15 P0.6 受控工作流发布门禁加固
+
+- 工作流候选只能引用经静态控制面校验的草稿；服务端依序记录 G1 合成 Agent 评测、G2 Tool/Policy 最小权限、G3 只读/Schema/参数安全合同、G4 与稳定基线的指标比较，任一失败即停止。管理员在 G1-G4 后以认证/CSRF 发起并完成批准，灰度仅接受 10→25→50→100 的会话稳定哈希阶梯；连续三次健康失败会原子回滚到显式稳定版本并写入安全事件。旧 `/api/v1/workflows/{key}/publish` 保留为固定 409，不能绕过门禁。
+- 新迁移 `0025_release_candidate_reviewed_contract_ref` 让候选绑定评测快照、控制面 Agent/Workflow、编译 Skill 规则、Policy、Tool 只读合同与参数 Schema 的安全指纹。该指纹或评测快照变化后，候选无法继续被会话选择器采用，也不能批准、扩灰度或提升，避免复用旧批准；历史没有可信指纹的候选同样不会被采用。
+- 验证（公开合成 test 配置）：发布状态机、候选选择/合同失效、完整 HTTP G1-G7（含 10/25/50/100、推广、三次健康失败自动回滚）、旧入口拒绝及 `0025` Alembic 升级/回退共 `14` 项通过；Ruff format check 与 `git diff --check`通过。未调用外部模型、未读取真实业务数据。
+- 证据层级：达到 L1/L2 SQLite/API 与本机确定性灰度模拟。未验证 Pilot PostgreSQL 迁移、真实流量/SLA、真实模型/真实 Connector 或负责人浏览器批准路径；这些边界不能因本地状态机通过而升级为生产验证。
+
+## 2026-09-14：阶段 15 P0.7 可复现版本基线收口
+
+- 初始审计快照为分支`codex/pi-agent-runtime-fusion`、HEAD `939959b`、73 个已修改和 66 个未跟踪路径。负责人随后确认将该快照作为本轮版本范围；未执行删除、重置或覆盖。
+- 改动按可审查主题拆分：`a3492d9 feat: harden governed multi-agent runtime`包含运行时治理、迁移、测试与公开合成资产；`7aff386 feat: streamline local web operations and studio UI`包含 Web/Studio、Pi 扩展和本机运行入口；本提交收口文档、基准结果和发布证据。
+- 在发布前，`zsh scripts/run_stability_release_checks.sh`以固定`test`、公开合成、外部模型关闭的配置成功结束；Ruff format/check与`git diff --check`通过。完成文档提交后创建并核验`v1.4.0`标签，工作区保持干净。该证据是 L1/L2 与受控本机 Mock，不替代 P0.8 浏览器 Gate 4、真实模型、真实 Connector、真实业务数据或生产验证。
+
+## 2026-09-14：阶段 15 P0.8 浏览器 Gate 4 边界与完整自动门禁
+
+- 浏览器 Gate 4 保持未完成：当前受控 Browser 没有可接管实例。为避免把临时 SQLite 当作反馈、发布和 Studio 的生产持久化验证，应用在该配置下明确拒绝启动；因此没有伪造管理员登录、连续追问、Studio 发布或反馈提交的浏览器成功结论，也未执行 Pilot PostgreSQL 迁移。
+- Pi 固定公开工具探针补齐一次性 Tool Gateway policy token 向 Extension sidecar 的传递。`tests.test_pi_tool_probe -v` 3 项通过，实际 Pi Extension 只能以`product-evidence`策略调用公开合成`get_product(P1001)`；不发送业务问题、不调用外部模型。
+- 完整自动门禁：`zsh scripts/run_stability_release_checks.sh` 在固定`test`、公开合成、无外部模型/真实系统环境完成 **538 项通过、1 项可选集成跳过**。Ruff 格式/静态检查、Zsh/Node/Pi sidecar 语法、`git diff --check`和 Mock Supervisor→Tool→轨迹 HTTP 冒烟均通过；冒烟确认报销查询实际调用`get_expense_snapshot`，P1001 经营分析实际调用`get_product`与`get_product_performance`，且连续追问承接商品实体。该证据为 L1/L2 与受控本机回环/Unix Socket，不替代 P0.7 版本收口、P0.8 浏览器、Pilot PostgreSQL、真实模型、真实业务系统或生产压力验证。
+
+## 2026-09-14：阶段 15 P1 运行可靠性与可追溯性收口
+
+- 固定图同层 DAG、总预算、取消、节点超时、有限只读重试和 fan-in 均由运行引擎执行；不以 Studio 图或顺序元数据代替并行。新增 P1 回归验证不同指标版本进入同一 fan-in 时由 Evidence Guard 拒绝，不能被 Composer 组织为回答。
+- `0026_agent_run_idempotency_ref` 将客户端 SSE UUID 或本机 UUID 转换为 24 位不可逆字母摘要后写入运行根记录；同一轮的重试保持同一引用，原始 UUID、问题、回答和业务数值不入库。当前 Tool 全为只读，引用不宣称替代未来写 Connector 的去重执行。
+- 灰度选择器新增安全发布引用回传：命中已批准 canary 的固定图将`release_id`带入`agent_run`，配合已有根运行→步骤子记录、Agent/策略/Skill/工具/模型耗时、重试、降级和`unknown` Token/成本状态，Studio 可追溯运行实际来源。
+- 验证（固定 test、公开合成、无外部模型/真实系统）：P1 DAG/Guard/发布选择/运行轨迹/API/Alembic 组合 **95 项通过**；随后完整`zsh scripts/run_stability_release_checks.sh`完成 **540 项通过、1 项可选集成跳过**，Ruff、Shell/Node/Pi 语法、差异检查与 Mock Supervisor→Tool HTTP 冒烟通过。以上为 L1/L2 与受控本机回环/Unix Socket；P0.7 版本收口、P0.8 浏览器、Pilot PostgreSQL、真实模型/Connector、生产压测未由此完成。
+
+## 2026-09-14：阶段 15 P2.1 Connector Adapter 合同与 P2.2 Connector 质量门禁基础
+
+- 新增`ConnectorContract`与`MockConnectorAdapter`。现有 10 个只读 Tool 统一绑定`public-synthetic-mock@v1`：Tool 自身 Pydantic 输入 Schema 继续作为统一输入合同，Adapter 额外声明能力、只读边界、公开输出必填字段、来源系统与证据合同版本。Tool Gateway 在调用前校验能力，在成功输出后再次验证字段合同；任一漂移返回稳定原因码，不能传给 Agent/固定图或 Pi Bridge。
+- Connector 侧质量门禁新增有界重试、显式超时、公开合成故障注入、按 Connector/能力限流、熔断与半开恢复。公开合成 Mock 保持同线程执行，以避免为统一超时而破坏临时 SQLite 的线程亲和；未来网络 Connector 必须显式启用 handler 硬超时或在传输层提供等价有界合同。`benchmarks/run_connector_mock_load.py`成为总门禁的一部分：8 并发、120 次公开合成调用完成，Connector 健康状态为 closed。
+- 验证（固定 test、公开合成、无外部模型/真实系统）：Connector 负例、超时注入/真实可选硬超时、重试、限流、熔断/恢复、输出 Schema 漂移与既有域快照兼容回归通过；完整`zsh scripts/run_stability_release_checks.sh`完成 **549 项通过、1 项可选集成跳过**，含 Ruff、Shell/Node/Pi 语法、差异检查、Mock Agent→Tool HTTP 烟测和 120/120 Connector 有界并发回归。
+- 证据层级：P2.1 达到 L1/L2 与受控本机公开合成回归，已勾选。P2.2 仅完成 Connector 侧质量门禁；导入 UI 的映射预览、dry-run、质量报告、失败重试/取消和发布检查点仍未完成，因此 P2.2 保持未勾选。未连接真实业务系统、未调用外部模型、未读取真实业务数据，未进行 Pilot PostgreSQL、浏览器或生产容量验证。
+
+## 2026-09-14：阶段 15 P2.2 Connector 质量门禁与导入预检闭环
+
+- P2.2 已完成：Connector 继续只调用公开合成 Mock，覆盖输入/输出契约、输出 Schema 漂移、受控超时/不可用注入、限流、有限重试、熔断/半开恢复和 8 并发 120 次容量回归。Mock 线程边界与未来网络 Adapter 的显式硬超时要求已在合同和测试中区分。
+- 新增登录与 CSRF 保护的`POST /api/v1/imports/preview`。预检只读取每个 UTF-8 CSV 的受限片段，返回字段映射计数、敏感字段/Schema 漂移质量结论和完整发布检查点说明；它不保存文件、创建批次、写入数据库或回显原始表头/行。前端要求预检通过后才解锁提交，并将此前 UI/接收层与 Worker 不一致的`.xlsx`入口收口为 CSV。
+- 任务状态新增创建人范围内的失败重试与 pending 取消：重试沿用同一批次、生成新 attempt 与`MANIFEST_LOCKED`安全摘要，最多三次；取消只允许 Worker 领取前执行，写受控终态/报告且不发布候选版本。提交后的全量 Worker Schema、主键、对账、索引与原子发布门禁保持唯一发布事实。
+- 验证（固定`test`、公开合成、无外部模型/真实系统）：预检正反例、Schema 漂移不回显源字段、`.xlsx`拒绝、创建人越权、重试/取消状态边界、认证/CSRF ASGI HTTP 共 40 项相关回归通过；`zsh scripts/run_stability_release_checks.sh`随后完成 **555 项通过、1 项可选集成跳过**，Ruff、Shell/Node/Pi 语法、`git diff --check`、Mock HTTP 冒烟及 120/120 Connector 并发回归均通过。浏览器 Gate 4、Pilot PostgreSQL、真实 Connector/模型/数据与生产容量仍未验证。
+
+## 2026-09-14：阶段 15 P2.3 Agent/Skill 生命周期受控发布
+
+- 新迁移`0027_agent_lifecycle_effective_from`为受控 Agent 候选记录计划生效时间。`agent_definition`继续是不可变版本历史：Studio 只能从既有 Agent 复制并修订显示名称与说明；服务端静态校验要求角色、业务域、Skill 绑定、Tool、模型策略、委派和只读边界与稳定版本完全一致。请求体即使夹带能力字段也不会被 Schema 接纳或写入定义，页面没有 Skill 正文或仓库可执行代码编辑入口。
+- Agent 候选复用既有 G1 合成评测、G2 Tool 权限、G3 安全合同、G4 基线比较、G5 管理员 CSRF 批准、G6 10/25/50/100 会话稳定灰度和 G7 三次不健康自动回滚。候选必须指定未来生效时间；时间未到、版本锁/Skill 修订合同变化或能力漂移时，选择器继续返回稳定 Agent。100% 推广后才在同一事务原子切换 Agent 为`registered`并将旧版`superseded`，健康失败回滚会恢复旧版。
+- 固定图在命中 Agent 灰度时临时装载候选控制面并在安全轨迹记录发布引用；没有候选、未命中会话或发生多候选歧义时保持稳定控制面。Skill 内容仍受版本控制和代码审查约束；其运行规则修订进入`reviewed_contract_ref`，变更后旧候选不能继续批准、扩灰度或推广。
+- 验证（固定`test`、公开合成、无外部模型/真实系统）：Agent 草稿继承与越权拒绝、定时灰度、会话稳定选择、原子推广、三次健康失败自动回滚、固定图发布引用、CSRF ASGI API 与 Alembic head/回退回归通过。随后执行`zsh scripts/run_stability_release_checks.sh`、Ruff、Node 语法和`git diff --check`均成功。证据达到 L1/L2、SQLite/API 与受控本机 Mock；未执行 Pilot PostgreSQL 迁移、负责人浏览器 Gate 4、真实模型/真实 Connector/真实数据或生产流量验证。
+
+## 2026-09-14：阶段 15 P2.4 未来写操作不可执行检查点
+
+- 新增`app/write_operation_contract.py`及`docs/project/WRITE_OPERATION_CHECKPOINT_CONTRACT.md`。合同把未来写入的 Connector 合同、dry-run、人工批准、二次确认、幂等锁、执行检查点、补偿合同和事后审计固定为八项必经门；当前不产生可执行请求。
+- 新增受 CSRF 保护的`POST /api/v1/write-operations/preview`。它只接收动作标识和客户端 UUID 幂等键，返回不可逆摘要与固定检查点，并恒为`execution_allowed=false`、`WRITE_OPERATION_DISABLED`。接口没有目标系统、业务对象或自由参数，不创建任务、不调用 Connector、不写业务数据；`/execute`路由不存在。
+- 写入边界继续由两层强制：`ToolRegistry.register`拒绝任意`read_only=false` Tool，控制面拒绝`can_write=true` Agent。新增回归覆盖不可执行预览、UUID 负例、CSRF、无执行路由以及写 Tool 注册拒绝。
+- 验证（固定`test`、公开合成、无外部模型/真实系统）：P2.4 合同/API、Tool Registry 与控制面 25 项单元/ASGI 回归通过；Python compileall、Ruff format/check、Node 静态检查和`git diff --check`通过。证据达到 L1/L2 与本机 ASGI HTTP；没有真实业务写入、真实 Connector、Pilot PostgreSQL、负责人浏览器或受控试运行验证，不能表述为已支持写操作。
+
+## 2026-09-14：阶段 15 P2.5 持久安全时间序列与人工改进闭环
+
+- 新迁移`0028_operational_observability`建立`operational_metric_point`、`operational_alert`和`operational_improvement_candidate`。它们只保存固定维度/指标/状态/安全引用；不保存问题、答案、Prompt、工具参数、业务明细、用户标识或自由文本。
+- SQL Agent Run Recorder 会在保存根运行和步骤轨迹的同一事务中写入 Agent、工作流和 Tool 的运行/失败/降级/步骤/调用计数。管理员可按维度读取小时趋势，并在限定窗口评估错误预算；告警按安全哈希去重、可人工确认，并在指标恢复或发布健康通过时恢复。
+- 反馈只会生成分类化的评测改进候选和风险标签，发布健康失败同样生成高风险候选。候选不能自动修改评测或发布：必须由管理员先批准，之后服务端确认当前`eval-*`快照才可标记进入基线。Mock/测试存储明确为`mock_ephemeral`；测试环境不会继承本机 PostgreSQL 地址。
+- 验证（固定`test`、公开合成、无外部模型/真实系统）：安全趋势、错误预算告警的去重/恢复、反馈/发布健康候选、人工基线确认、SQL Agent Run 同事务记录、ASGI HTTP 流程、Alembic 头升级和静态检查共 13 项相关回归通过；Ruff、Node 和`git diff --check`通过。随后完整`zsh scripts/run_stability_release_checks.sh`以成功状态结束，覆盖全量单元/集成、静态检查、Mock Agent→Tool 烟测和 Connector 有界并发。证据当前为 L1/L2、SQLite/API/Mock；未执行 Pilot PostgreSQL 的`0028`迁移、L5 浏览器、真实流量/SLA、真实 Connector/模型/数据或真实告警演练。
+
+## 2026-09-14：Pilot 迁移、重启与 PostgreSQL 轨迹验证
+
+- 迁移前已创建并认证校验本机加密备份`backup-20260914T142518Z-7e52997cac51`；备份位于项目私有目录，未上传、未打印密钥或业务内容。
+- Pilot PostgreSQL 从`0017_persistent_conversation_context`升级至`0028_operational_observability`，随后`alembic current`与`alembic heads`均返回`0028_operational_observability (head)`。升级补齐 Agent Skill 绑定、反馈/发布治理、运行轨迹元数据、生命周期与可观察性表；没有导入或修改业务事实。
+- 重装当前用户的本机 Pilot Web LaunchAgent 后，`127.0.0.1:8011/api/v1/health/live`返回`ok`，`/api/v1/health/ready`返回`ready`；数据库、Redis 和 Worker 心跳均为`READY`。PostgreSQL 与 Redis 就绪探测现并行执行，实际响应约 0.2 秒，修复了旧进程串行探测在 5-8 秒健康探针内被误判超时的问题。
+- 在`pilot/public_synthetic_mock`配置运行`run_pilot_postgres_trace_load.py`：6 并发完成 48 个“查询 P1001 商品信息→继续分析一下怎么卖得更好”场景，写入 96 条白名单安全 Agent 轨迹，用新 Memory 实例成功恢复商品实体、经营分析任务和实际工具集合；脚本随后清理本轮短期会话状态。未调用外部模型，未读取/写入 Pilot 业务数据，不代表浏览器、真实 Connector、真实模型、Redis/Celery 吞吐或生产容量。
+- 证据层级：L1/L2 自动门禁、L3 本机 Pilot API、PostgreSQL 迁移与有界压力验证已完成。P0.7 可复现 Git 基线与 P0.8 管理员浏览器 Gate 4 仍未完成，不能据此宣称版本发布或 Web 用户流程已验收。
+
+## 2026-09-14：公开合成库存清单 Tool 与 Pilot 注册表升级
+
+- 故障根因：`库存还剩哪些商品？`在 Pilot Mock 环境被识别为库存查询，但旧 Tool Gateway 只支持带商品编号的`get_product`；Supervisor 因没有可解析编号拒绝委派，Pi 的宽泛回退又将真实原因显示成“受控 Agent 策略不可用”。这不是库存数据缺失或 Agent 未注册。
+- 修复：新增只读`list_inventory`，固定返回最多 20 个公开合成的有库存商品及编号、名称、库存、状态、数据版本和来源；新增`INVENTORY_QUERY`路由、`product-evidence`最小权限、Connector 输出合同、Pi 工具白名单、Supervisor 摘要及独立的 Pi→Supervisor 回退回归。工具总数统一为 11；非 Mock/无库存快照场景仍保持拒答，不会把目录或 Memory 当库存事实。
+- 持久化定义：新增`0029_product_inventory_tool_registration`，只升级源码受控的`product-evidence@v1`基线工具清单为`get_product`、`list_inventory`、`get_product_performance`、`get_order_snapshot`，保留其他 Agent/版本不变。它解决了代码注册表与 Pilot PostgreSQL 既有定义不一致的问题。
+- 验证：相关单元/API/运行时回归 134 项通过；`0029_product_inventory_tool_registration`已实际应用到 Pilot PostgreSQL，随后只读核对`product-evidence@v1`的四项权限与`alembic current`头。完整`zsh scripts/run_stability_release_checks.sh`在迁移后再次成功（公开合成、外部模型关闭），其中 HTTP 冒烟已确认“库存还剩哪些商品？”实际调用`list_inventory`并返回 P1001 库存。8011 Pilot LaunchAgent 重装后监听 PID 与 LaunchAgent PID 一致，存活/就绪检查通过。未发起外部模型问答，也未完成负责人浏览器 Gate 4。

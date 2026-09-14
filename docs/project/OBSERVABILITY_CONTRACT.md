@@ -1,6 +1,6 @@
 # QA Core 可观察性合同：日志、指标与告警
 
-> 状态：`0.7-implemented-synthetic-verified`（结构化白名单、文件轮转、API/导入/AI 运行时指标、最小 Web Dashboard 与默认关闭的 macOS 告警通道已通过合成自动测试；未创建真实 Pilot 日志目录、未接入持久监控/告警、未发出测试告警）
+> 状态：`0.8-governed-time-series-synthetic-verified`（结构化白名单、文件轮转、API/导入/AI 运行时指标、最小 Web Dashboard、默认关闭的 macOS 告警通道，以及 P2.5 的 PostgreSQL 安全时间序列/去重告警/人工改进候选均有公开合成自动回归；未执行 Pilot PostgreSQL 迁移、浏览器验收、真实流量或真实告警演练）
 >
 > 确认日期：2026-08-23
 >
@@ -113,6 +113,18 @@ AI 指标快照不返回问题、答案、文档片段、缓存键、请求/关�
 Web 页面`/#dashboard`提供服务总览、数据导入和 AI 质量三个手动刷新的最小面板；它们只读取本节前三个既有快照接口和健康接口。没有时间序列或持久化数据时，页面不绘制趋势图，也不会用“0”代替无样本/未配置；导入数据库缺失时显示“未配置”，向量缓存无访问时显示“暂无访问”。页面不写入业务数据、不轮询、不连接外部可视化服务，也不创建告警。
 
 三类看板的字段来源、分母、空状态、禁止字段与使用顺序见 [DASHBOARD_CONTRACT.md](DASHBOARD_CONTRACT.md)。当前只有静态/合成自动验证，浏览器流程仍需在本机原生环境复验。
+
+### 4.5 P2.5 持久安全时间序列与人工闭环
+
+`0028_operational_observability`新增三张只保存受控元数据的表：
+
+- `operational_metric_point`：Agent、工作流、Tool、发布或系统维度的固定计数；SQL Agent 运行记录与这些计数同一事务写入。允许的指标仅包括运行/失败/降级/步骤/工具调用、反馈分类和发布健康计数。
+- `operational_alert`：固定规则`ERROR_BUDGET_EXHAUSTED`与`RELEASE_HEALTH_FAILED`的去重键、状态、计数、确认人与恢复时间。告警没有问题、业务对象或工具参数。
+- `operational_improvement_candidate`：反馈或发布健康生成的分类候选、回归标签、发布风险与人工状态。它不保存反馈正文，也不生成评测题或修改发布版本。
+
+管理员端点为`/api/v1/admin/observability/*`：趋势读取、错误预算评估、告警确认、候选查看和状态流转。`include_in_baseline`只在候选已经人工`approve`后由服务端装载当前`eval-*`引用完成；客户端不能提供或伪造基线引用。该动作只记录“已确认进入哪个基线”，实际评测样例仍必须通过代码审查和既有 G1-G7 门禁。
+
+当配置 PostgreSQL 并完成`0028`迁移时，持久化实现标记为`postgresql_persisted`；`QA_CORE_TESTING=true`和无数据库的 Mock 明确使用`mock_ephemeral`，进程重启即清空。不能把 SQLite 测试、Mock 或本机 API 回归描述为 Pilot PostgreSQL、生产监控、SLA、真实流量或真实告警演练。
 
 ## 5. 告警规则与初始阈值
 

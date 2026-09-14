@@ -18,7 +18,7 @@
 
 控制面把 Agent 和固定工作流从聊天实现中分离出来，提供版本、角色、业务域、
 模型策略、只读工具权限、委派权限、步骤依赖、可选步骤和超时的统一定义。
-定义持久化到 PostgreSQL（草稿/发布 + 乐观并发，`0016_multi_domain_fusion`），
+定义持久化到 PostgreSQL（草稿/发布 + 乐观并发，`0021_agent_run_trace_metadata`），
 启动时按 `(key, version)` 增量补齐缺失默认行，绝不覆盖既有注册定义。
 
 默认注册十二个角色（六零售 + 六域证据），全部 `can_write=false`：
@@ -33,6 +33,12 @@
   （`get_lead_snapshot`）：CRM 指标与商机快照。
 - `refund-evidence`（`get_refund_snapshot`）：退款单进度快照。
 - `data-analysis-evidence`（`query_metric`）：近 N 天趋势。
+
+每个默认 Agent 同时绑定两项仓库内职责 Skill，存放在`agent_skills/<agent-key>/`。
+控制面装载时校验绑定键、声明名称、UTF-8 内容和`SKILL.md`文件完整性；Studio 只展示
+Skill 的中文标题、首条职责摘要、标识、内容修订摘要与仓库相对路径，不返回或展示完整正文。管理员可复制路径后在
+版本控制内维护，当前页面不直接写入运行规则。Skill 细化职责、输入边界和拒答口径，
+不能放宽固定图、工具白名单、权限或证据守卫；这些代码合同仍是实际执行约束。
 
 注册表拒绝未知工具、非协调器委派、重复键、未知步骤依赖、自依赖、循环依赖、
 越界超时和未知业务域。
@@ -63,6 +69,7 @@
 | `GET /api/v1/agents/platform` | 控制面和执行面真实状态 | 否 |
 | `GET /api/v1/agents` | Agent 版本与权限摘要 | 否 |
 | `GET /api/v1/workflows` | 固定工作流和依赖图 | 否 |
+| `POST /api/v1/workflows/{workflow_key}/publish` | 将 PostgreSQL 草稿提升为已发布版本；可携带页面读取的 `expected_row_version` | 是 |
 | `POST /api/v1/agent-plans/preview` | 根据现有路由预览执行图 | 否 |
 
 计划预览请求只接收 1 至 1000 字符的 `question`。响应不会回显问题，不包含 Prompt、
@@ -85,12 +92,16 @@
 实际响应的 `steps` 会包含步骤键、Agent 键、依赖、是否必需和超时；上例省略它们仅
 用于突出顶层合同。
 
+发布端点要求登录与 CSRF。页面从工作流定义读取 `row_version` 后会将其作为
+`expected_row_version` 回传；若同时有其他管理员动作更新了该草稿，存储层返回冲突而不覆盖。
+未配置 PostgreSQL 的本机演示会明确返回“定义存储尚未配置”，不会假装草稿已经发布。
+
 ## 4. 安全与观测边界
 
 - 配置认证后，四个控制面端点全部受现有登录中间件保护。
 - API 指标只记录固定的 `agents` 端点组，不把 Agent 键、工作流键、问题或步骤作为标签。
-- 当前接口不会执行任何工作流，所以不会产生工具调用、模型费用或业务数据访问。
-- 控制面定义来自代码内版本化默认注册表，尚未接入 PostgreSQL 草稿/发布、乐观锁或 UI 编辑。
+- 控制面 API 本身不会执行任何工作流；只有聊天运行时显式切换到固定图或 Supervisor 后，已发布工作流才会产生只读工具调用、运行轨迹或可选模型组织。
+- 定义持久化使用 PostgreSQL 草稿/发布与行版本乐观锁。Studio 可以查看当前版本、状态、依赖图与 Skill 摘要，并可发布合格草稿；Skill 正文仍在仓库版本控制中维护，页面不直接写入运行规则。
 - 后续执行器必须继续使用现有只读 `ToolRegistry`，不得从控制面定义绕过工具白名单。
 
 ## 5. 后续验收门槛
