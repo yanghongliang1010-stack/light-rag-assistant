@@ -5,10 +5,18 @@
 最小连通性证据，不替代真实混合问答或浏览器验收。
 """
 
+# ruff: noqa: E402  # 独立脚本先注册项目根目录，再导入应用模块。
+
 from __future__ import annotations
 
 import argparse
 import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from app.llm_provider import LLMProviderRequest, configured_llm_provider
 from app.settings import get_mixed_model_settings

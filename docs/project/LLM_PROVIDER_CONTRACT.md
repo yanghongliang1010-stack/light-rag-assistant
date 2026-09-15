@@ -51,4 +51,6 @@ AgentRuntimeAdapter (qa_core 默认)
 - `tests.test_agent_runtime`验证 QA Core/Pi 运行时选择和 Pi 传输失败映射。
 - `tests.test_local_protocol_integration.LocalProtocolIntegrationTests.test_rag_and_llm_provider_exchange_json_with_a_loopback_server`启动临时`127.0.0.1`公开合成服务，实际验证 JSON、认证头与模型响应映射；服务在测试结束后关闭。
 
-上述验证未配置外部地址或密钥，未启动 Pi Gateway、Extension 或业务工具。
+2026-09-15 经负责人明确确认后，`scripts/run_deepseek_mixed_synthetic_probe.py --confirm-external-call`完成一次受控 DeepSeek 调用。请求只含固定公开合成问题、两条确定性聚合值和公开 SOP 片段；返回`deepseek-v4-flash`、`EXTERNAL_MODEL_APPROVED`和非空响应确认，输入/输出 Token 为410/307。脚本不输出或保存模型正文、密钥、原始订单、个人信息、私有文件或真实业务问题；`LLM_MAX_RETRIES=0`确保本次最多发送一次请求。对应降级、错误脱敏和证据边界由本地公开合成回归覆盖，不能将这一次调用表述为真实业务数据或生产质量验证。
+
+除上述 2026-09-15 单次受控调用外，其余自动验证均未配置外部地址或密钥，且未启动 Pi Gateway、Extension 或业务工具。

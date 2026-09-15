@@ -739,3 +739,9 @@ Pi Agent DeepSeek 配置通道（2026-08-27）：新增双显式开关、精确`
 - 负责人确认已在`http://127.0.0.1:8011/`的管理员 Pilot 浏览器会话完成：管理员登录、`查询 P1001 商品信息`→`继续分析一下怎么卖得更好`的连续追问、Studio 受控发布，以及反馈提交。
 - 证据归属必须区分：这是负责人 L5 手动浏览器验收；问答事实层继续使用公开合成 Mock Tool，运行/反馈/发布持久化环境为 Pilot PostgreSQL。Codex 当时没有可接管浏览器会话，未把负责人操作改写为自动化浏览器证据，也没有将截图、问题或回答正文写入仓库。
 - 同日只读存活/就绪检查返回`ok`/`ready`，数据库、Redis 与 Worker 均为`READY`；外部模型为`NOT_VERIFIED`，健康检查未发起调用。该记录不代表真实 Connector、真实业务数据、真实生产流量/SLA 或真实告警演练。
+
+## 2026-09-15：阶段 12 DeepSeek 公开合成混合问答验证
+
+- 经负责人明确确认，执行一次`LLM_MAX_RETRIES=0 .venv/bin/python scripts/run_deepseek_mixed_synthetic_probe.py --confirm-external-call`。它只发送固定公开合成问题、两条确定性销售额和公开 SOP 片段；结果为`deepseek-v4-flash`、`EXTERNAL_MODEL_APPROVED`、非空响应确认，输入/输出 Token 为410/307。模型正文、密钥、原始订单、个人信息、私有文件和真实业务问题均未输出或写入仓库。
+- 发现并修复两个外部探针直接按文件执行时缺少项目根路径的问题；现在无确认参数会稳定返回`EXTERNAL_CALL_CONFIRMATION_REQUIRED`，不会发起网络调用。`tests.test_mixed_analysis`、`tests.test_service`、`tests.test_llm_provider`与`tests.test_settings`共52项公开合成回归通过，覆盖混合证据、受控降级、错误脱敏和配置门禁；Ruff format/check与`git diff --check`通过。
+- 证据层级：一次真实外部 Provider 连通/混合组织调用，加上 L1/L2 公开合成回归与既有负责人 L5 浏览器验收。它不代表真实业务数据已获云端处理授权、真实 Connector、生产质量、费用上限或 SLA；后续真实数据外发仍需逐次书面确认。

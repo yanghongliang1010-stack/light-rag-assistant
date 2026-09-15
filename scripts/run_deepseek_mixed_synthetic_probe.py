@@ -5,12 +5,20 @@
 会话或业务问题；输出也不包含模型正文、密钥或请求内容。
 """
 
+# ruff: noqa: E402  # 独立脚本先注册项目根目录，再导入应用模块。
+
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from app.authorized_rag import AuthorizedRagResult, RagEvidence
 from app.mixed_analysis import (

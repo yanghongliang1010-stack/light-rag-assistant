@@ -388,7 +388,7 @@
 - [x] 建立授权知识文档、版本、成员关系和原子发布基础，并接入 RAG 路由开关。
 - [x] 建立登录后的知识文档上传、授权登记、发布和版本查看流程。（2026-09-08 代码与受控本机 HTTP 全流程验收；2026-09-09 负责人浏览器完成粘贴正文与 .txt 文件选择两种路径的发布、版本记录查看，验收通过。）
 - [x] 用负责人确认的商品资料、规则、FAQ 和 SOP 完成首次知识库发布与浏览器回归。（`kb-operations-v3` 已包含售后规则与运营 SOP；2026-09-09 浏览器回归：售后规则问答返回授权来源、版本记录只显示登记摘要、分润问题稳定拒答、退出拦截正常。）
-- [ ] 接入经负责人批准的 DeepSeek API，并验证“结构化结果 + 授权证据”的混合回答及降级。（2026-09-09 负责人确认允许仅向`deepseek-v4-flash`发送用户问题、确定性聚合指标和已授权知识库命中片段，不发送原始订单、个人信息或完整私有文件；真实公开合成连通性探针与生产混合组织器探针均返回`EXTERNAL_MODEL_APPROVED`，降级由`tests/test_mixed_analysis.py`与`tests/test_service.py`网络替身回归覆盖。当前环境无可用浏览器，未做登录后真实业务问答 Web 验收，故保持未完成；不得将公开合成结果表述为真实业务数据验证。）
+- [x] 接入经负责人批准的 DeepSeek API，并验证“结构化结果 + 授权证据”的混合回答及降级。（2026-09-15：经负责人本轮明确确认，`run_deepseek_mixed_synthetic_probe.py`向`deepseek-v4-flash`发送一次固定公开合成问题、两条确定性聚合值和公开 SOP 片段，返回`EXTERNAL_MODEL_APPROVED`与响应确认；输入/输出 Token 为410/307，模型正文未输出或保存。降级由本地`tests.test_mixed_analysis`、`tests.test_service`、`tests.test_llm_provider`与`tests.test_settings`共52项回归覆盖。P0.8 的负责人 L5 浏览器验收已另行完成；本项不发送原始订单、个人信息、私有文件或真实业务问题，也不代表真实业务数据验证。）
 - [x] 补齐库存快照、售后、退款、成本和分润的导入合同与受控分析。（2026-09-09：接收层白名单收口为`ORDER_DETAIL`/`PRODUCT_MASTER`，移除 Web 页库存/售后"可选"必然失败入口；新增`MISSING_COST_FACTS`、`MISSING_SHARE_SETTLEMENT_FACTS`、`MISSING_AFTERSALE_FACTS`三个专属拒答码并落地 Q017`MISSING_AUTHORIZED_AFTERSALES_RULES`（此前只有死文案）；`DATA_IMPORT_CONTRACT`新增 §8.1 五类文件级导入合同（未启用语义、启用前置条件、原因码）。回归 325 项通过。启用任意类型仍需数据源授权与负责人确认。）
 - [x] 将就绪检查、告警、缓存和每日使用记录调整为当前 Pilot 运行配置。（2026-09-09：就绪检查从`pilot_login_only`演进为`pilot_operations`，对数据库与本机 Redis 做有界只读探测，Worker 因无心跳如实报`NOT_VERIFIED`；Pilot 重启后真实输出验证通过。告警继续由显式环境开关驱动、缓存维持合同级（无 Redis 缓存实现）、每日使用记录已按负责人确认收尾，均复核为无需额外调整。）
 
