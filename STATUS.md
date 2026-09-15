@@ -751,3 +751,13 @@ Pi Agent DeepSeek 配置通道（2026-08-27）：新增双显式开关、精确`
 - 负责人确认已在管理员浏览器会话内完成 Agent Studio 域分组验收：五个业务域“零售运营 / 财务 / 销售 CRM / 智能客服 / 数据分析”均可见，Agent 和工作流均按所属域分组展示；未见“暂时不可用”、长期加载或`cards.join`类页面错误。
 - 此项是负责人 L5 手动浏览器验收。Codex 当时没有可接管的浏览器连接，仅执行了与之对应的 L1/L2 自动回归：`tests.test_web_ui.WebUiTests.test_studio_ui_exposes_domain_grouping_and_labels`、`tests.test_web_ui.WebUiTests.test_studio_page_renders_platform_agents_workflows_runs_and_publish`通过，另有`node --check app/static/app.js`与`git diff --check`通过。
 - 验收范围仅为本机登录保护的 Studio 呈现与分组交互，不代表真实业务数据、真实 Connector、外部模型、生产流量、SLA 或公网部署已验证。
+
+## 2026-09-15：五轮发布前本机验证
+
+- 第 1 轮全量门禁：`zsh scripts/run_stability_release_checks.sh`最终完成`575`项单元/集成回归（`1`项可选跳过）、Ruff format/check、Shell/Node/Pi sidecar 语法和差异检查；Mock Supervisor→Tool HTTP 烟测验证报销快照、库存清单、商品经营分析及连续追问均实际走受控 Tool。Connector 8 并发`120/120`调用完成，p95 为`0.08ms`（本机公开合成夹具）。
+- 第 2 轮安全与发布治理：认证、CSRF、最小权限、Agent/工作流草稿保护、G1-G7 评测/权限/安全/回归/人工批准/灰度/回滚、反馈闭环与授权 RAG 共`42`项回归通过；未认证、越权、旧发布入口与非法反馈分别被预期拒绝。
+- 第 3 轮核心业务与故障路径：路由、短期上下文、Supervisor、固定图 DAG、Tool Gateway、证据边界、混合证据、模型降级和运行可靠性共`135`项回归通过，覆盖商品/库存/订单/五业务域、超时、有限重试、未知 Tool、策略拒绝与数据不足拒答。
+- 第 4 轮导入与有界并发：导入受理/预检/任务状态/Worker 心跳、Connector 契约漂移/限流/熔断和可观察性共`55`项通过；6 并发多 Agent 场景完成`48/48`，本机临时 HTTP 8 并发`120/120`成功，p95 为`53ms`。结果只反映当前机器上的临时公开合成应用。
+- 第 5 轮 Pilot：`127.0.0.1:8011`存活/就绪检查返回`ok`/`ready`，数据库、Redis 和 Worker 为`READY`；公开合成 Mock 的 PostgreSQL 轨迹负载以6并发完成48个“商品查询→经营分析”场景，写入96条白名单轨迹、进程重建后的会话承接校验成功，耗时`3.338s`。外部模型关闭，未读取或修改真实业务事实。
+- 本轮先后发现并修复三项**测试基线**问题：`product-evidence`草稿断言遗漏`list_inventory`、编号选择“库存情况”的 Pi 事件夹具错误声明`get_product`、运行指标脱敏断言把随机 UUID 当业务文本匹配造成偶发误报。修复后受影响专项回归和全量门禁均通过。
+- 证据范围：达到 L1/L2、临时本机 HTTP/Socket、以及 L3 本机 Pilot PostgreSQL 公开合成轨迹验证；不代表真实业务数据、真实 Connector、真实模型业务问答、Redis/Celery 吞吐、浏览器性能、多进程/公网部署、真实流量或生产 SLA 已验证。

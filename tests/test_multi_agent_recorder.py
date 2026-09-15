@@ -162,10 +162,17 @@ class MultiAgentRunRecorderTests(unittest.TestCase):
             metric_rows = connection.execute(operational_metric_point.select()).mappings().all()
         body_text = " ".join(str(value) for value in raw.values())
         step_text = " ".join(str(value) for value in step_row.values())
+        # point_id 是随机 UUID；不能把它当作业务文本参与子串断言，避免偶发
+        # 命中业务数字。指标表唯一允许承载文本的字段必须始终不含正文。
+        metric_text = " ".join(
+            str(row[field])
+            for row in metric_rows
+            for field in ("dimension_type", "dimension_key", "metric_key", "source_kind")
+        )
         for forbidden in ("销售额", "190", "比较 2026", "结构化事实"):
             self.assertNotIn(forbidden, body_text)
             self.assertNotIn(forbidden, step_text)
-            self.assertTrue(all(forbidden not in str(row) for row in metric_rows))
+            self.assertNotIn(forbidden, metric_text)
         self.assertTrue(
             any(
                 row["dimension_type"] == "workflow"

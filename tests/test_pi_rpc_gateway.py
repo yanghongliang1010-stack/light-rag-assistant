@@ -616,12 +616,12 @@ class PiRpcGatewayTests(unittest.TestCase):
                         {"type": "agent_start"},
                         {
                             "type": "tool_execution_start",
-                            "toolName": "get_product",
+                            "toolName": "list_inventory",
                             "toolCallId": "call-1",
                         },
                         {
                             "type": "tool_execution_end",
-                            "toolName": "get_product",
+                            "toolName": "list_inventory",
                             "toolCallId": "call-1",
                             "isError": False,
                         },
@@ -666,6 +666,7 @@ class PiRpcGatewayTests(unittest.TestCase):
         sidecar_request = json.loads(str(captured["input"]))
         self.assertIn("用户选择第 2 项：库存情况", sidecar_request["question"])
         self.assertIn("用户选择第 2 项：库存情况", result.resolved_question)
+        self.assertEqual(result.tool_name, "list_inventory")
 
     def test_mock_runtime_still_rejects_business_facts_without_mock_tool(self) -> None:
         def runner(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:

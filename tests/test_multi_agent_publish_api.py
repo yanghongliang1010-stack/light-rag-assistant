@@ -199,7 +199,12 @@ class WorkflowPublishApiTests(unittest.TestCase):
                 self.assertEqual(draft["state"], "draft")
                 self.assertEqual(
                     draft["tool_names"],
-                    ["get_product", "get_product_performance", "get_order_snapshot"],
+                    [
+                        "get_product",
+                        "list_inventory",
+                        "get_product_performance",
+                        "get_order_snapshot",
+                    ],
                 )
                 self.assertFalse(draft["can_write"])
 
