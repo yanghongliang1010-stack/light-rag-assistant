@@ -745,3 +745,9 @@ Pi Agent DeepSeek 配置通道（2026-08-27）：新增双显式开关、精确`
 - 经负责人明确确认，执行一次`LLM_MAX_RETRIES=0 .venv/bin/python scripts/run_deepseek_mixed_synthetic_probe.py --confirm-external-call`。它只发送固定公开合成问题、两条确定性销售额和公开 SOP 片段；结果为`deepseek-v4-flash`、`EXTERNAL_MODEL_APPROVED`、非空响应确认，输入/输出 Token 为410/307。模型正文、密钥、原始订单、个人信息、私有文件和真实业务问题均未输出或写入仓库。
 - 发现并修复两个外部探针直接按文件执行时缺少项目根路径的问题；现在无确认参数会稳定返回`EXTERNAL_CALL_CONFIRMATION_REQUIRED`，不会发起网络调用。`tests.test_mixed_analysis`、`tests.test_service`、`tests.test_llm_provider`与`tests.test_settings`共52项公开合成回归通过，覆盖混合证据、受控降级、错误脱敏和配置门禁；Ruff format/check与`git diff --check`通过。
 - 证据层级：一次真实外部 Provider 连通/混合组织调用，加上 L1/L2 公开合成回归与既有负责人 L5 浏览器验收。它不代表真实业务数据已获云端处理授权、真实 Connector、生产质量、费用上限或 SLA；后续真实数据外发仍需逐次书面确认。
+
+## 2026-09-15：阶段 14 Agent Studio 域分组浏览器验收完成
+
+- 负责人确认已在管理员浏览器会话内完成 Agent Studio 域分组验收：五个业务域“零售运营 / 财务 / 销售 CRM / 智能客服 / 数据分析”均可见，Agent 和工作流均按所属域分组展示；未见“暂时不可用”、长期加载或`cards.join`类页面错误。
+- 此项是负责人 L5 手动浏览器验收。Codex 当时没有可接管的浏览器连接，仅执行了与之对应的 L1/L2 自动回归：`tests.test_web_ui.WebUiTests.test_studio_ui_exposes_domain_grouping_and_labels`、`tests.test_web_ui.WebUiTests.test_studio_page_renders_platform_agents_workflows_runs_and_publish`通过，另有`node --check app/static/app.js`与`git diff --check`通过。
+- 验收范围仅为本机登录保护的 Studio 呈现与分组交互，不代表真实业务数据、真实 Connector、外部模型、生产流量、SLA 或公网部署已验证。
