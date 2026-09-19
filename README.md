@@ -255,12 +255,27 @@ data/
 ├── products.json
 ├── orders.json
 └── ecommerce_faq.txt
+frontend/            # 运营控制台源码（Vue 3 + Vite）
+├── src/             # 视图、组件、设计令牌与 API 客户端
+└── vite.config.js   # 构建产物直接写入 app/static/
 benchmarks/          # 固定本地回归口径
 scripts/             # 百炼最小连通性验证
 docs/                # 使用说明与架构演进边界
 tests/               # unittest 自动检查
 ecommerce_demo.py    # 无 Key 多轮演示
 ```
+
+### 运营控制台（前端）
+
+页面由 `app/static/` 下的构建产物直接提供，**运行时不需要 Node 或 npm**。
+只有修改界面时才需要重建：
+
+```bash
+cd frontend && npm install && npm run build   # 产物写入 app/static/
+```
+
+前端技术栈、设计令牌、交互约定与验收清单见
+[`docs/project/FRONTEND_CONSOLE.md`](docs/project/FRONTEND_CONSOLE.md)。
 
 ## 为什么它是 NES-AI 的“前置演示”
 

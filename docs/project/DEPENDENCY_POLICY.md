@@ -46,6 +46,22 @@
 - 一旦首次安装验证完成，应从该受控环境导出完整传递依赖和适用于目标 macOS/Python 的哈希清单；在此之前不得把当前文件称为“供应链可复现的最终锁文件”。
 - `ruff`已由代码质量任务选型并纳入锁定范围；其他测试/CI 工具新增时仍须先说明用途、影响和验证方式。
 
-## 6. 与环境合同的关系
+## 6. 前端构建依赖的独立边界
+
+控制台前端（`frontend/`，Vue 3 + Vite）的构建依赖**不进入** `requirements.lock`：
+
+| 类别 | 位置 | 说明 |
+| --- | --- | --- |
+| 运行时 | 无 | 构建产物已提交到 `app/static/`，Pilot 与演示环境不需要 Node |
+| 构建期 | `frontend/package.json` + `frontend/package-lock.json` | 仅 `vue`、`@vitejs/plugin-vue`、`vite` 三个直接依赖 |
+| 版本锁定 | `package-lock.json` 提交入库 | 锁定到精确版本，与 Python 侧同一纪律 |
+
+- 新增或升级前端依赖同样适用 §5：先说明业务用途、影响组件与回滚方式，再改 `package.json`；
+  升级后必须重新构建并让 `tests/test_web_ui.py` 与全量回归通过。
+- 构建产物属于交付物：只改源码不重新构建（或反之）视为不一致交付。
+- 前端不得引入任何运行时 CDN 或第三方接口地址；该约束由
+  `tests/test_web_ui.py::test_console_is_self_contained_without_external_origins` 断言。
+
+## 7. 与环境合同的关系
 
 依赖版本不会覆盖 [`ENVIRONMENT_CONTRACT.md`](ENVIRONMENT_CONTRACT.md) 的安全规则：`test` 不读私有根、不联网；`pilot` 仅监听 `127.0.0.1`，禁用外部 AI；真实连接串、密码和密钥只存在于未提交的本机配置中。依赖清单中出现 PostgreSQL/Redis 客户端不等于允许连接非本机服务。

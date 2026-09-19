@@ -1,0 +1,73 @@
+<script setup>
+/** 区块：页面内的次级标题层，带可选右侧状态与操作。 */
+import AppTag from "./AppTag.vue";
+
+defineProps({
+  eyebrow: { type: String, default: "" },
+  title: { type: String, required: true },
+  status: { type: String, default: "" },
+  statusTone: { type: String, default: "neutral" },
+  hint: { type: String, default: "" },
+});
+</script>
+
+<template>
+  <section class="section">
+    <header class="section__head">
+      <div class="section__heading">
+        <p v-if="eyebrow" class="eyebrow">{{ eyebrow }}</p>
+        <h2>{{ title }}</h2>
+        <p v-if="hint" class="section__hint">{{ hint }}</p>
+      </div>
+      <div class="section__aside">
+        <AppTag v-if="status" :tone="statusTone">{{ status }}</AppTag>
+        <slot name="actions" />
+      </div>
+    </header>
+    <div class="section__body">
+      <slot />
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.section__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.section__heading {
+  min-width: 0;
+}
+
+.section__heading h2 {
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+}
+
+.section__hint {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.section__aside {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.section__body {
+  min-width: 0;
+}
+</style>

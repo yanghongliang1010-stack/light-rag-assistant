@@ -58,5 +58,7 @@
 | Prompt 合同 | `prompt-mixed-organizer-v1` |
 | 指标合同 | `metric-dataco-v0.3` 与多域指标白名单（零售/finance/crm 聚合映射） |
 | 外部商品目录格式 | `external_catalog_dummyjson_v1` |
+| 控制台前端 | Vue 3 + Vite（源码 `frontend/`，产物 `app/static/`，运行时零 Node 依赖；合同见 [FRONTEND_CONSOLE.md](FRONTEND_CONSOLE.md)） |
+| 控制台会话存储键 | `qa-core-chat-session-v7` 与 `qa-core-chat-turns-v7` |
 
 当前基线用于日后变更比较。下一次正式发布前，按本规则重新创建发布标签并完成版本一致性核对。

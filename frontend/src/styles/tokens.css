@@ -1,0 +1,123 @@
+/*
+ * QA Core 设计令牌（唯一来源）。
+ *
+ * 方向：暖米白纸感 + 陶土橙，去饱和、低对比装饰、无渐变无发光，
+ * 靠留白、细分隔线与字重层级建立“精装台账”的高级感。
+ * 任何组件只允许引用这里的令牌，不得写死颜色、字号或间距。
+ */
+
+:root {
+  /* —— 底色与面板：纸感层级，从上到下逐渐下沉 —— */
+  --canvas: #f6f1e7;
+  --canvas-deep: #efe7d9;
+  --surface: #fffdfa;
+  --surface-warm: #fbf7f0;
+  --surface-sunk: #f2eadc;
+  --surface-hover: #f7f0e4;
+
+  /* —— 文字：深咖啡，永远不用纯黑 —— */
+  --ink: #2a231d;
+  --ink-soft: #574a3f;
+  --ink-muted: #8a7a6b;
+  --ink-faint: #a89a8b;
+  --ink-inverse: #fdf8f0;
+
+  /* —— 分隔线与描边：暖灰亚麻色 —— */
+  --line: #e6dbc9;
+  --line-soft: #efe6d8;
+  --line-strong: #d5c4a9;
+
+  /* —— 主色：陶土橙（主要动作、当前项、强调） —— */
+  --clay: #c4653b;
+  --clay-deep: #a04f2b;
+  --clay-soft: #f5e4d8;
+  --clay-line: #e0bda6;
+
+  /* —— 语义色：橄榄绿 / 琥珀 / 砖红，全部去饱和 —— */
+  --olive: #6e7f52;
+  --olive-soft: #e9eddc;
+  --olive-line: #cbd4b4;
+  --amber: #a97a24;
+  --amber-soft: #f6ead1;
+  --amber-line: #e0c795;
+  --brick: #a8442f;
+  --brick-soft: #f6e0d8;
+  --brick-line: #e0b6a8;
+  --slate: #6b6f76;
+  --slate-soft: #ecebe8;
+
+  /* —— 图表与进度用的中性阶梯 —— */
+  --step-1: #c4653b;
+  --step-2: #d08a5f;
+  --step-3: #c9a173;
+  --step-4: #a9a487;
+  --step-5: #8d9184;
+
+  /* —— 字体：衬线用于标题与大数字，无衬线用于界面正文 —— */
+  --font-serif: "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, "Times New Roman", serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue",
+    "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-base: 13.5px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 21px;
+  --text-2xl: 27px;
+  --text-3xl: 34px;
+
+  --leading-tight: 1.28;
+  --leading-snug: 1.45;
+  --leading-normal: 1.62;
+  --leading-relaxed: 1.78;
+
+  --tracking-wide: 0.08em;
+  --tracking-tight: -0.01em;
+
+  /* —— 间距刻度 —— */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 56px;
+
+  /* —— 形状：克制圆角 + 暖色极浅阴影 —— */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --shadow-hair: 0 1px 2px rgba(74, 52, 34, 0.05);
+  --shadow-card: 0 1px 2px rgba(74, 52, 34, 0.05), 0 10px 28px -22px rgba(74, 52, 34, 0.5);
+  --shadow-pop: 0 2px 6px rgba(74, 52, 34, 0.08), 0 22px 48px -26px rgba(74, 52, 34, 0.55);
+
+  /* —— 动效：短、稳、无弹跳 —— */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur: 170ms;
+  --dur-slow: 260ms;
+
+  /* —— 布局刻度 —— */
+  --rail-width: 232px;
+  --rail-width-compact: 68px;
+  --aside-width: 272px;
+  --topbar-height: 62px;
+  --content-max: 1560px;
+
+  /* —— 可访问性 —— */
+  --focus-ring: 0 0 0 3px rgba(196, 101, 59, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+    --dur-slow: 0ms;
+  }
+}

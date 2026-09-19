@@ -1,13 +1,68 @@
+"""运营控制台前端契约：SPA 外壳、构建产物、API 覆盖与自包含性。
+
+前端源码在 frontend/（Vue 3 + Vite），构建产物提交到 app/static/，
+由 FastAPI 直接提供；运行时不需要 Node，因此测试只断言“构建产物存在且
+契约完整”，不在此处执行打包。文本标签经编译后位于 JS 产物中。
+"""
+
+from __future__ import annotations
+
 import asyncio
 import os
+import re
 import unittest
+from pathlib import Path
 
 import httpx
 
+os.environ.setdefault("QA_CORE_AGENT_RUNTIME", "qa_core")
 os.environ["RAG_PROVIDER"] = "local"
 os.environ["QA_CORE_CATALOG_SOURCE"] = "bundled"
 
-from app.main import app
+from app.main import app  # noqa: E402
+
+STATIC_DIR = Path(__file__).resolve().parents[1] / "app" / "static"
+FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
+
+# 控制台必须覆盖的 API 端点（与 frontend/src/api/client.js 一一对应）。
+REQUIRED_API_PATHS = (
+    "/api/v1/auth/login",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/me",
+    "/api/v1/chat/stream",
+    "/api/v1/chat/streams/",
+    "/api/v1/chat/sessions/",
+    "/api/v1/products",
+    "/api/v1/knowledge-bases",
+    "/api/v1/imports",
+    "/api/v1/imports/preview",
+    "/api/v1/imports/tasks",
+    "/api/v1/health/ready",
+    "/api/v1/system/status",
+    "/api/v1/system/metrics/api",
+    "/api/v1/system/metrics/imports",
+    "/api/v1/system/metrics/ai",
+    "/api/v1/agents",
+    "/api/v1/agents/platform",
+    "/api/v1/agents/eval-baseline",
+    "/api/v1/agent-runs",
+    "/api/v1/workflows",
+    "/api/v1/releases",
+    "/api/v1/feedback",
+)
+
+REQUIRED_VIEW_LABELS = (
+    "智能问答",
+    "商品与库存",
+    "知识库",
+    "数据导入",
+    "任务中心",
+    "智能体中心",
+    "运行监控",
+    "反馈与设置",
+)
+
+ASSET_PATTERN = re.compile(r"/static/assets/[A-Za-z0-9._-]+")
 
 
 class WebUiTests(unittest.TestCase):
@@ -21,134 +76,110 @@ class WebUiTests(unittest.TestCase):
 
         return asyncio.run(send_request())
 
-    def test_home_serves_minimal_web_surface(self) -> None:
+    def _bundle(self) -> tuple[str, str]:
+        home = self.get_asgi("/")
+        assets = ASSET_PATTERN.findall(home.text)
+        script = next((item for item in assets if item.endswith(".js")), "")
+        stylesheet = next((item for item in assets if item.endswith(".css")), "")
+        self.assertTrue(script, "首页必须引用构建后的 JS 产物")
+        self.assertTrue(stylesheet, "首页必须引用构建后的 CSS 产物")
+        return self.get_asgi(script).text, self.get_asgi(stylesheet).text
+
+    def test_home_serves_built_spa_shell(self) -> None:
         response = self.get_asgi("/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-cache")
-        self.assertIn("/static/styles.css?v=20260913-governance3", response.text)
-        self.assertIn("/static/app.js?v=20260913-governance3", response.text)
-        for label in (
-            "运营问答",
-            "数据导入",
-            "任务状态",
-            "系统看板",
-            "服务总览",
-            "导入质量与等待状态",
-            "RAG、降级、模型与缓存",
-            "刷新 Dashboard",
-            "管理员登录",
-            "新建会话",
-            "短期上下文：当前会话内生效",
-            "受控运营会话",
-            "只基于当前授权的数据与知识回答",
-            "当前会话边界",
-            "chat-workspace",
-            "商品主表",
-            "订单明细",
-            "授权登记编号",
-            "Agent Studio",
-            "本地多 Agent 控制台",
-            "注册 Agent、职责 Skill 与权限",
-            "执行图与发布",
-            "执行轨迹",
-            "评测基线",
-            "平台设置",
+        self.assertIn('lang="zh-CN"', response.text)
+        self.assertIn('<div id="app">', response.text)
+        self.assertIn("QA Core", response.text)
+        assets = ASSET_PATTERN.findall(response.text)
+        self.assertTrue(any(item.endswith(".js") for item in assets))
+        self.assertTrue(any(item.endswith(".css") for item in assets))
+        # 不允许内联脚本：入口只能是构建产物模块。
+        self.assertNotIn("<script>", response.text)
+
+    def test_build_assets_are_served_with_content(self) -> None:
+        home = self.get_asgi("/")
+        for asset in ASSET_PATTERN.findall(home.text):
+            with self.subTest(asset=asset):
+                response = self.get_asgi(asset)
+                self.assertEqual(response.status_code, 200)
+                self.assertGreater(len(response.content), 0)
+
+    def test_bundle_covers_every_console_api_endpoint(self) -> None:
+        script, _ = self._bundle()
+        for path in REQUIRED_API_PATHS:
+            with self.subTest(path=path):
+                self.assertIn(path, script)
+
+    def test_bundle_covers_all_eight_views(self) -> None:
+        script, _ = self._bundle()
+        for label in REQUIRED_VIEW_LABELS:
+            with self.subTest(label=label):
+                self.assertIn(label, script)
+
+    def test_bundle_keeps_streaming_and_evidence_contracts(self) -> None:
+        script, _ = self._bundle()
+        # 只断言字符串常量与属性键：压缩后局部函数名会被改写。
+        for contract in (
+            "qa_core_csrf",
+            "X-CSRF-Token",
+            "CHAT_STREAM_UNSUPPORTED",
+            "client_turn_id",
+            "answer_mode",
+            "session_context",
+            "agent_run_id",
+            "controlled_fact",
+            "controlled_trend",
+            "qa-core-chat-session-v7",
+            "qa-core-chat-turns-v7",
+            "mock-local-experience",
+            "检索状态",
+            "缓存状态",
+            "本轮实际调用",
+            "查看本次依据",
         ):
-            self.assertIn(label, response.text)
+            with self.subTest(contract=contract):
+                self.assertIn(contract, script)
 
-    def test_web_assets_are_available(self) -> None:
-        self.assertEqual(self.get_asgi("/static/styles.css").status_code, 200)
-        script = self.get_asgi("/static/app.js")
-        self.assertEqual(script.status_code, 200)
-        self.assertIn("/api/v1/chat", script.text)
-        self.assertIn("/api/v1/system/status", script.text)
-        self.assertIn("/api/v1/auth/logout", script.text)
-        self.assertIn("/api/v1/imports/tasks", script.text)
-        self.assertIn("/api/v1/imports", script.text)
-        self.assertIn("/api/v1/chat/sessions/", script.text)
-        self.assertIn("/api/v1/system/metrics/api", script.text)
-        self.assertIn("/api/v1/system/metrics/imports", script.text)
-        self.assertIn("/api/v1/system/metrics/ai", script.text)
-        self.assertIn("完成进度", script.text)
-        self.assertIn("submitImport", script.text)
-        self.assertIn("handleAuthenticationRequired", script.text)
-        self.assertIn("renderChatHistory", script.text)
-        self.assertIn("/api/v1/chat/stream", script.text)
-        self.assertIn("readChatEventStream", script.text)
-        self.assertIn("stop-question", script.text)
-        self.assertIn("retry-turn", script.text)
-        self.assertIn("qa-core-chat-turns-v7", script.text)
-        self.assertIn("qa-core-chat-session-v7", script.text)
-        self.assertIn("startNewChatSession", script.text)
-        self.assertIn("contextMerged", script.text)
-        self.assertIn("session_context", script.text)
-        self.assertIn("sessionContextSummary", script.text)
-        self.assertIn("retrievalModeLabels", script.text)
-        self.assertIn("检索状态", script.text)
-        self.assertIn("pi_general_chat", script.text)
-        self.assertIn("pi_local_fallback", script.text)
-        self.assertIn("product_analysis", script.text)
-        self.assertIn("toolNames", script.text)
-        self.assertIn("本轮实际调用", script.text)
-        self.assertIn("degradationLabels", script.text)
-        self.assertIn("mock-local-experience", script.text)
-        self.assertIn("Mock 体验中", script.text)
-
-    def test_knowledge_page_supports_multi_document_text_file_loading(self) -> None:
-        page = self.get_asgi("/")
-        script = self.get_asgi("/static/app.js")
-
-        self.assertIn('data-knowledge-file type="file" accept=".txt,text/plain"', page.text)
-        self.assertIn('id="add-knowledge-document"', page.text)
-        self.assertIn("MAX_KNOWLEDGE_FILE_BYTES", script.text)
-        self.assertIn("loadKnowledgeFile", script.text)
-
-    def test_studio_page_renders_platform_agents_workflows_runs_and_publish(self) -> None:
-        page = self.get_asgi("/")
-        script = self.get_asgi("/static/app.js")
-
-        self.assertIn('data-view="studio"', page.text)
-        self.assertIn('id="studio-view"', page.text)
-        self.assertIn("/api/v1/agents/platform", script.text)
-        self.assertIn("/api/v1/agent-runs", script.text)
-        self.assertIn("createReleaseCandidate", script.text)
-        self.assertIn("renderStudioReleases", script.text)
-        self.assertIn("/api/v1/releases", script.text)
-        self.assertIn("renderStudioRuns", script.text)
-        self.assertIn("loadStudio", script.text)
-        self.assertIn("validateWorkflowDraft", script.text)
-        self.assertIn("showWorkflowHistory", script.text)
-
-    def test_studio_ui_exposes_domain_grouping_and_labels(self) -> None:
-        page = self.get_asgi("/")
-        script = self.get_asgi("/static/app.js")
-        styles = self.get_asgi("/static/styles.css")
-
-        self.assertIn('id="studio-domain-list"', page.text)
-        self.assertIn("renderStudioDomains", script.text)
-        self.assertIn("studioGroupedByDomain", script.text)
-        self.assertIn("agent.skills", script.text)
-        self.assertIn("规范 Skills", script.text)
-        self.assertIn("data-skill-path", script.text)
-        self.assertIn("复制路径", script.text)
-        self.assertIn("copyStudioText", script.text)
-        self.assertIn("内容版本", script.text)
-        self.assertIn("agent-skill-item", script.text)
-        self.assertIn("20260913-governance3", page.text)
-        self.assertIn("DOMAIN_LABELS", script.text)
-        self.assertIn('customer_service: "智能客服"', script.text)
-        self.assertIn("domainLabel", script.text)
-        self.assertIn("studioStateLabel", script.text)
-        self.assertIn("Promise.allSettled", script.text)
-        self.assertIn("renderStudioUnavailable", script.text)
-        self.assertIn("safeCards.join", script.text)
-        self.assertIn('studioDomainSection("域内 Agent", domain, items.map((agent) =>', script.text)
-        self.assertIn(
-            'studioDomainSection("域内工作流", domain, items.map((workflow) =>', script.text
+    def test_console_is_self_contained_without_external_origins(self) -> None:
+        home = self.get_asgi("/")
+        script, stylesheet = self._bundle()
+        # 允许项仅限：本机地址、XML 命名空间（w3.org）与 Vue 运行时的
+        # 告警文档链接（纯字符串，不产生网络请求）。任何 CDN 或第三方
+        # 接口地址都必须被这条断言拦住。
+        allowed = (
+            "http://127.0.0.1",
+            "https://127.0.0.1",
+            "www.w3.org",
+            "vuejs.org/error-reference",
         )
-        self.assertIn("#studio-view.view { display:none; gap:16px; }", styles.text)
-        self.assertIn("#studio-view.view.is-visible { display:grid; }", styles.text)
-        self.assertNotIn("#studio-view { display:grid; gap:16px; }", styles.text)
+        for name, body in (("home", home.text), ("bundle", script), ("stylesheet", stylesheet)):
+            with self.subTest(part=name):
+                for match in re.findall(r"https?://[^\s\"')]+", body):
+                    self.assertTrue(
+                        any(match.startswith(prefix) or prefix in match for prefix in allowed),
+                        f"{name} 不应引用外部来源：{match}",
+                    )
+
+    def test_build_output_lives_in_static_dir_without_legacy_assets(self) -> None:
+        self.assertTrue((STATIC_DIR / "index.html").is_file())
+        assets_dir = STATIC_DIR / "assets"
+        self.assertTrue(assets_dir.is_dir(), "构建产物必须落在 app/static/assets/")
+        self.assertTrue(any(assets_dir.glob("app.*.js")))
+        self.assertTrue(any(assets_dir.glob("*.css")))
+        # 旧的零框架产物必须已经移除，避免两套前端并存。
+        self.assertFalse((STATIC_DIR / "app.js").exists())
+        self.assertFalse((STATIC_DIR / "styles.css").exists())
+
+    def test_frontend_sources_are_present_for_rebuild(self) -> None:
+        self.assertTrue((FRONTEND_DIR / "package.json").is_file())
+        self.assertTrue((FRONTEND_DIR / "vite.config.js").is_file())
+        self.assertTrue((FRONTEND_DIR / "src" / "App.vue").is_file())
+        self.assertTrue((FRONTEND_DIR / "src" / "main.js").is_file())
+        config = (FRONTEND_DIR / "vite.config.js").read_text(encoding="utf-8")
+        self.assertIn('outDir: "../app/static"', config)
+        self.assertIn('base: "/static/"', config)
 
 
 if __name__ == "__main__":

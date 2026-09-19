@@ -1,0 +1,19 @@
+{
+  "name": "qa-core-console",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "QA Core 运营控制台前端（Vue 3 + Vite）。源码在此，构建产物提交到 app/static/，运行时不需要 Node。",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.7"
+  }
+}
