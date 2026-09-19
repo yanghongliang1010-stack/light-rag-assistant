@@ -8,6 +8,7 @@ import { AGENT_ROLE_LABELS, DOMAIN_ORDER, domainLabel, studioStateLabel, toolLab
 import AppButton from "../ui/AppButton.vue";
 import AppEmpty from "../ui/AppEmpty.vue";
 import AppField from "../ui/AppField.vue";
+import AppSplit from "../ui/AppSplit.vue";
 import AppTag from "../ui/AppTag.vue";
 
 const props = defineProps({
@@ -210,7 +211,16 @@ async function createCandidate(version, rowVersion) {
       description="控制面为空时不会展示任何角色；请检查定义存储与迁移状态。"
     />
 
-    <div v-else class="agents__layout">
+    <AppSplit
+      v-else
+      direction="horizontal"
+      storage-key="studio:agents"
+      :initial="240"
+      :min="184"
+      :max="360"
+      :stack-below="1080"
+    >
+      <template #first>
       <aside class="agents__directory">
         <label class="sr-only" for="agent-filter">搜索智能体</label>
         <input id="agent-filter" v-model="filter" type="search" placeholder="搜索智能体…" autocomplete="off" />
@@ -232,7 +242,9 @@ async function createCandidate(version, rowVersion) {
           <p v-if="!grouped.length" class="helper-text">没有匹配的智能体。</p>
         </div>
       </aside>
+      </template>
 
+      <template #second>
       <article v-if="selected" class="agents__detail">
         <header class="agents__detail-head">
           <div>
@@ -386,18 +398,12 @@ async function createCandidate(version, rowVersion) {
           }}
         </p>
       </article>
-    </div>
+      </template>
+    </AppSplit>
   </div>
 </template>
 
 <style scoped>
-.agents__layout {
-  display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
-}
-
 .agents__directory {
   position: sticky;
   top: calc(var(--topbar-height) + var(--space-5));
@@ -624,13 +630,4 @@ async function createCandidate(version, rowVersion) {
   color: var(--brick);
 }
 
-@media (max-width: 1080px) {
-  .agents__layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .agents__directory {
-    position: static;
-  }
-}
 </style>

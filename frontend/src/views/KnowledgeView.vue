@@ -11,6 +11,7 @@ import AppCard from "../components/ui/AppCard.vue";
 import AppEmpty from "../components/ui/AppEmpty.vue";
 import AppField from "../components/ui/AppField.vue";
 import AppIcon from "../components/ui/AppIcon.vue";
+import AppSplit from "../components/ui/AppSplit.vue";
 import AppTag from "../components/ui/AppTag.vue";
 
 const MAX_KNOWLEDGE_FILE_BYTES = 200000;
@@ -26,8 +27,19 @@ const versionsLoading = ref(false);
 const versionsMessage = ref("");
 const versionsError = ref("");
 
+/** 拖动排序：按住手柄才能拖动，避免误触正文输入。 */
+const dragIndex = ref(-1);
+const dragOverIndex = ref(-1);
+
 function emptyDocument() {
-  return { source_name: "", document_kind: "POLICY", authorization_scope_ref: "", text: "" };
+  return {
+    id: crypto.randomUUID(),
+    collapsed: false,
+    source_name: "",
+    document_kind: "POLICY",
+    authorization_scope_ref: "",
+    text: "",
+  };
 }
 
 const summary = computed(() => {
@@ -47,6 +59,49 @@ function removeDocument(index) {
     return;
   }
   documents.value = documents.value.filter((_, position) => position !== index);
+}
+
+/** 上下调序：父级版本内调整子资料的排列，发布时按当前顺序提交。 */
+function moveDocument(index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= documents.value.length) return;
+  const next = [...documents.value];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved);
+  documents.value = next;
+}
+
+function onDragStart(index, event) {
+  dragIndex.value = index;
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer?.setData("text/plain", String(index));
+}
+
+function onDragOver(index) {
+  if (dragIndex.value === -1) return;
+  dragOverIndex.value = index;
+}
+
+function onDrop(index) {
+  const from = dragIndex.value;
+  dragIndex.value = -1;
+  dragOverIndex.value = -1;
+  if (from === -1 || from === index) return;
+  const next = [...documents.value];
+  const [moved] = next.splice(from, 1);
+  next.splice(index, 0, moved);
+  documents.value = next;
+}
+
+function onDragEnd() {
+  dragIndex.value = -1;
+  dragOverIndex.value = -1;
+}
+
+function documentSummary(document) {
+  const name = document.source_name.trim() || "未命名资料";
+  const body = document.text.trim();
+  return body ? `${name} · ${body.length} 字` : name;
 }
 
 function onFileSelected(index, file, error) {
@@ -151,7 +206,15 @@ defineExpose({ refreshVersions });
 
 <template>
   <div class="view-root">
-    <div class="grid-2">
+    <AppSplit
+      direction="horizontal"
+      storage-key="knowledge:split"
+      :initial="720"
+      :min="420"
+      :max="1100"
+      :stack-below="1180"
+    >
+      <template #first>
       <AppCard
         eyebrow="授权知识库"
         title="发布规则、常见问题与运营规范"
@@ -168,18 +231,66 @@ defineExpose({ refreshVersions });
             </template>
           </AppField>
 
-          <fieldset v-for="(document, index) in documents" :key="index" class="doc">
+          <fieldset
+            v-for="(document, index) in documents"
+            :key="document.id"
+            class="doc"
+            :class="{ 'is-collapsed': document.collapsed, 'is-dragging': dragIndex === index, 'is-drag-target': dragOverIndex === index && dragIndex !== index }"
+            :draggable="dragIndex === index"
+            @dragstart="onDragStart(index, $event)"
+            @dragover.prevent="onDragOver(index)"
+            @drop.prevent="onDrop(index)"
+            @dragend="onDragEnd"
+          >
             <legend>
-              <span>资料 {{ index + 1 }}</span>
-              <AppButton
-                v-if="documents.length > 1"
-                variant="quiet"
-                size="sm"
-                @click="removeDocument(index)"
+              <button
+                class="doc__toggle"
+                type="button"
+                :aria-expanded="!document.collapsed"
+                :title="document.collapsed ? '展开这份资料' : '收起这份资料'"
+                @click="document.collapsed = !document.collapsed"
               >
-                移除
-              </AppButton>
+                <AppIcon :name="document.collapsed ? 'chevronRight' : 'chevronDown'" :size="14" />
+              </button>
+              <span>资料 {{ index + 1 }}</span>
+              <span v-if="document.collapsed" class="doc__summary">{{ documentSummary(document) }}</span>
+              <span class="doc__legend-actions">
+                <button
+                  class="doc__handle"
+                  type="button"
+                  title="按住拖动可调整顺序"
+                  aria-label="拖动调整顺序"
+                  @mousedown="dragIndex = index"
+                  @mouseup="dragIndex = -1"
+                >
+                  <AppIcon name="grip" :size="14" />
+                </button>
+                <button
+                  class="doc__move"
+                  type="button"
+                  title="上移一位（父级版本内的顺序）"
+                  aria-label="上移"
+                  :disabled="index === 0"
+                  @click="moveDocument(index, -1)"
+                >
+                  <AppIcon name="moveUp" :size="14" />
+                </button>
+                <button
+                  class="doc__move"
+                  type="button"
+                  title="下移一位（父级版本内的顺序）"
+                  aria-label="下移"
+                  :disabled="index === documents.length - 1"
+                  @click="moveDocument(index, 1)"
+                >
+                  <AppIcon name="moveDown" :size="14" />
+                </button>
+                <AppButton v-if="documents.length > 1" variant="quiet" size="sm" @click="removeDocument(index)">
+                  移除
+                </AppButton>
+              </span>
             </legend>
+            <div v-show="!document.collapsed" class="doc__body">
             <div class="doc__grid">
               <AppField label="资料名称" required>
                 <template #default="{ id }">
@@ -234,6 +345,7 @@ defineExpose({ refreshVersions });
                 ></textarea>
               </template>
             </AppField>
+            </div>
           </fieldset>
 
           <div class="knowledge__actions">
@@ -253,7 +365,9 @@ defineExpose({ refreshVersions });
           </div>
         </form>
       </AppCard>
+      </template>
 
+      <template #second>
       <AppCard eyebrow="版本记录" title="查看当前知识库" description="只展示版本与资料登记信息，不展示资料正文。">
         <template #actions>
           <AppButton variant="outline" size="sm" :busy="versionsLoading" @click="refreshVersions">
@@ -291,7 +405,8 @@ defineExpose({ refreshVersions });
           :description="versionsError || '发布一次知识库版本后，这里会显示版本与资料登记信息。'"
         />
       </AppCard>
-    </div>
+      </template>
+    </AppSplit>
   </div>
 </template>
 
@@ -315,10 +430,73 @@ defineExpose({ refreshVersions });
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  width: 100%;
   padding: 0 var(--space-2);
   color: var(--ink-soft);
   font-size: var(--text-sm);
   font-weight: 600;
+}
+
+.doc__toggle,
+.doc__move,
+.doc__handle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+}
+
+.doc__toggle:hover,
+.doc__move:hover:not(:disabled),
+.doc__handle:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.doc__handle {
+  cursor: grab;
+}
+
+.doc__move:disabled {
+  opacity: 0.35;
+}
+
+.doc__summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc__legend-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.doc__body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.doc.is-collapsed {
+  padding-bottom: var(--space-2);
+}
+
+.doc.is-dragging {
+  opacity: 0.6;
+}
+
+.doc.is-drag-target {
+  border-color: var(--clay);
+  box-shadow: var(--focus-ring);
 }
 
 .doc__grid {

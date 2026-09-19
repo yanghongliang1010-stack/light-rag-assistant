@@ -142,6 +142,31 @@ class WebUiTests(unittest.TestCase):
             with self.subTest(contract=contract):
                 self.assertIn(contract, script)
 
+    def test_bundle_exposes_resizable_panels_and_collapse_controls(self) -> None:
+        """面板可折叠 / 分栏可拖动 / 知识库资料可调序的界面契约。"""
+        script, _ = self._bundle()
+        for contract in (
+            # 布局偏好持久化与分栏原语
+            "qa-core-layout-v1",
+            "split__divider",
+            "separator",
+            "拖动调整大小",
+            # 问答页：会话列表折叠、数据范围折叠、输入区高度可拖
+            "收起会话列表",
+            "数据范围与状态",
+            "chat:sessions",
+            "chat:composer",
+            # 知识库：分栏可拖 + 资料上下调序与折叠
+            "knowledge:split",
+            "上移一位（父级版本内的顺序）",
+            "下移一位（父级版本内的顺序）",
+            "按住拖动可调整顺序",
+            # 智能体中心：目录分栏可拖
+            "studio:agents",
+        ):
+            with self.subTest(contract=contract):
+                self.assertIn(contract, script)
+
     def test_console_is_self_contained_without_external_origins(self) -> None:
         home = self.get_asgi("/")
         script, stylesheet = self._bundle()

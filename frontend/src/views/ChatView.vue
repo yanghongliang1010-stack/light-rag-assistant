@@ -28,8 +28,10 @@ import {
   persistSessionId,
   persistTurns,
 } from "../state/session.js";
+import { loadFlag, saveFlag } from "../state/layout.js";
 import AppButton from "../components/ui/AppButton.vue";
 import AppIcon from "../components/ui/AppIcon.vue";
+import AppSplit from "../components/ui/AppSplit.vue";
 import AppTag from "../components/ui/AppTag.vue";
 
 const props = defineProps({
@@ -48,9 +50,15 @@ const turns = ref(loadTurns());
 const draft = ref("");
 const streaming = ref(false);
 const streamStatus = ref("");
-const contextOpen = ref(false);
 const historyEl = ref(null);
 const inputEl = ref(null);
+
+/** 面板折叠状态写入本机偏好：会话列表、数据范围面板各自独立记忆。 */
+const sessionsOpen = ref(loadFlag("chat:sessions-open", true));
+const contextOpen = ref(loadFlag("chat:scope-open", false));
+
+watch(sessionsOpen, (value) => saveFlag("chat:sessions-open", value));
+watch(contextOpen, (value) => saveFlag("chat:scope-open", value));
 
 let activeRequest = null;
 
@@ -80,6 +88,9 @@ const recentTurns = computed(() =>
     .slice(-6)
     .reverse(),
 );
+
+/** 折叠后仍显示一行摘要，避免面板“消失后找不回来”。 */
+const sessionsSummary = computed(() => `${recentTurns.value.length} 条最近提问`);
 
 function persist() {
   persistTurns(turns.value);
@@ -308,70 +319,118 @@ const scopeFacts = computed(() => [
 
 <template>
   <div class="chat">
-    <aside class="chat__sessions" aria-label="本次会话内容">
-      <div class="chat__sessions-head">
-        <span>本次会话</span>
-        <button
-          class="chat__icon-btn"
-          type="button"
-          title="清除当前会话的短期上下文并开始新对话"
-          aria-label="新建会话"
-          :disabled="streaming"
-          @click="startNewSession"
-        >
-          <AppIcon name="plus" :size="15" />
-        </button>
-      </div>
-      <div class="chat__session-list">
-        <button
-          v-for="(turn, index) in recentTurns"
-          :key="turn.id"
-          class="chat__session-item"
-          :class="{ 'is-current': index === 0 }"
-          type="button"
-          :title="turn.question"
-          @click="scrollToTurn(turn.id)"
-        >
-          {{ turn.question }}
-        </button>
-        <p v-if="!recentTurns.length" class="helper-text">在这里开始一段新的运营对话。</p>
-      </div>
-      <p v-if="contextSummary" class="chat__context-note">会话承接：{{ contextSummary }}</p>
-    </aside>
-
-    <section class="chat__main" aria-label="运营问答对话">
-      <header class="chat__head">
-        <div class="chat__identity">
-          <span class="chat__avatar">Q</span>
-          <div>
-            <h2>QA Core</h2>
-            <p><span class="chat__dot"></span>受控运营会话 · 只基于已授权的数据与知识回答</p>
+    <AppSplit
+      direction="horizontal"
+      storage-key="chat:sessions"
+      :initial="236"
+      :min="176"
+      :max="380"
+      :collapsed="!sessionsOpen"
+      :stack-below="1080"
+    >
+      <template #first>
+        <aside class="chat__sessions" aria-label="本次会话内容">
+          <div class="chat__sessions-head">
+            <span>本次会话</span>
+            <span class="chat__sessions-actions">
+              <button
+                class="chat__icon-btn"
+                type="button"
+                title="清除当前会话的短期上下文并开始新对话"
+                aria-label="新建会话"
+                :disabled="streaming"
+                @click="startNewSession"
+              >
+                <AppIcon name="plus" :size="15" />
+              </button>
+              <button
+                class="chat__icon-btn"
+                type="button"
+                title="收起会话列表（可在标题栏重新展开）"
+                aria-label="收起会话列表"
+                @click="sessionsOpen = false"
+              >
+                <AppIcon name="chevronLeft" :size="15" />
+              </button>
+            </span>
           </div>
-        </div>
-        <button
-          class="chat__scope-toggle"
-          type="button"
-          :aria-expanded="contextOpen"
-          title="查看本次会话的数据范围、状态与快捷键"
-          @click="contextOpen = !contextOpen"
-        >
-          <AppIcon :name="contextOpen ? 'close' : 'info'" :size="15" />
-          数据范围与状态
-        </button>
-      </header>
-
-      <aside v-if="contextOpen" class="chat__scope" aria-label="当前会话边界">
-        <dl class="chat__scope-grid">
-          <div v-for="fact in scopeFacts" :key="fact.label">
-            <dt>{{ fact.label }}</dt>
-            <dd>{{ fact.value }}</dd>
+          <div class="chat__session-list">
+            <button
+              v-for="(turn, index) in recentTurns"
+              :key="turn.id"
+              class="chat__session-item"
+              :class="{ 'is-current': index === 0 }"
+              type="button"
+              :title="turn.question"
+              @click="scrollToTurn(turn.id)"
+            >
+              {{ turn.question }}
+            </button>
+            <p v-if="!recentTurns.length" class="helper-text">在这里开始一段新的运营对话。</p>
           </div>
-        </dl>
-        <p class="helper-text">{{ systemStatus?.degradation_reason || "正在获取当前系统边界。" }}</p>
-        <p class="helper-text">Enter 发送 · Shift+Enter 换行 · Esc 停止本轮</p>
-      </aside>
+          <p v-if="contextSummary" class="chat__context-note">会话承接：{{ contextSummary }}</p>
+        </aside>
+      </template>
 
-      <div ref="historyEl" class="chat__history" aria-live="polite">
+      <template #second>
+        <section class="chat__main" aria-label="运营问答对话">
+          <header class="chat__head">
+            <div class="chat__identity">
+              <span class="chat__avatar">Q</span>
+              <div>
+                <h2>QA Core</h2>
+                <p><span class="chat__dot"></span>受控运营会话 · 只基于已授权的数据与知识回答</p>
+              </div>
+            </div>
+            <div class="chat__head-actions">
+              <button
+                v-if="!sessionsOpen"
+                class="chat__scope-toggle"
+                type="button"
+                :aria-expanded="sessionsOpen"
+                title="展开会话列表"
+                @click="sessionsOpen = true"
+              >
+                <AppIcon name="chevronRight" :size="15" />
+                会话列表
+                <span class="chat__toggle-summary">{{ sessionsSummary }}</span>
+              </button>
+              <button
+                class="chat__scope-toggle"
+                type="button"
+                :aria-expanded="contextOpen"
+                title="查看本次会话的数据范围、状态与快捷键"
+                @click="contextOpen = !contextOpen"
+              >
+                <AppIcon :name="contextOpen ? 'chevronUp' : 'info'" :size="15" />
+                数据范围与状态
+              </button>
+            </div>
+          </header>
+
+          <aside v-show="contextOpen" class="chat__scope" aria-label="当前会话边界">
+            <dl class="chat__scope-grid">
+              <div v-for="fact in scopeFacts" :key="fact.label">
+                <dt>{{ fact.label }}</dt>
+                <dd>{{ fact.value }}</dd>
+              </div>
+            </dl>
+            <p class="helper-text">{{ systemStatus?.degradation_reason || "正在获取当前系统边界。" }}</p>
+            <p class="helper-text">Enter 发送 · Shift+Enter 换行 · Esc 停止本轮</p>
+          </aside>
+
+          <AppSplit
+            class="chat__split"
+            direction="vertical"
+            storage-key="chat:composer"
+            :initial="156"
+            :min="104"
+            :max="420"
+            sized="second"
+            :stack-below="0"
+          >
+            <template #first>
+              <div ref="historyEl" class="chat__history" aria-live="polite">
         <article class="msg msg--assistant msg--welcome">
           <span class="msg__avatar">Q</span>
           <div class="msg__body">
@@ -500,9 +559,11 @@ const scopeFacts = computed(() => [
             </div>
           </article>
         </template>
-      </div>
+              </div>
+            </template>
 
-      <footer class="chat__composer">
+            <template #second>
+              <footer class="chat__composer">
         <label class="sr-only" for="question-input">输入你的问题</label>
         <textarea
           id="question-input"
@@ -532,17 +593,24 @@ const scopeFacts = computed(() => [
           </AppButton>
         </div>
         <p v-if="streaming" class="helper-text chat__stream-status">{{ streamStatus }}</p>
-      </footer>
-    </section>
+              </footer>
+            </template>
+          </AppSplit>
+        </section>
+      </template>
+    </AppSplit>
   </div>
 </template>
 
 <style scoped>
 .chat {
-  display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
+  display: block;
+  min-height: 0;
+}
+
+.chat__split {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .chat__sessions {
@@ -624,9 +692,10 @@ const scopeFacts = computed(() => [
 }
 
 .chat__main {
-  display: grid;
-  grid-template-rows: auto auto minmax(320px, 1fr) auto;
-  min-height: calc(100vh - var(--topbar-height) - var(--space-7));
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--topbar-height) - var(--space-7));
+  min-height: 420px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -681,6 +750,13 @@ const scopeFacts = computed(() => [
   background: var(--olive);
 }
 
+.chat__head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
 .chat__scope-toggle {
   display: inline-flex;
   align-items: center;
@@ -696,6 +772,17 @@ const scopeFacts = computed(() => [
 .chat__scope-toggle:hover {
   border-color: var(--clay-line);
   color: var(--ink);
+}
+
+.chat__toggle-summary {
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
+.chat__sessions-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .chat__scope {
