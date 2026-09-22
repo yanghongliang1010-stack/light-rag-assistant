@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/components/studio/StudioWorkflows.vue
+  模块职责：提供运营控制台可复用的展示或交互组件。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 工作流目录：按域分组、查看版本差异、维护草稿并登记发布候选。 */
 import { computed, reactive, ref } from "vue";

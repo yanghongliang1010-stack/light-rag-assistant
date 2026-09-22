@@ -1,5 +1,7 @@
 # QA Core 第一版最小正式架构与数据流
 
+> **当前实现核对（2026-09-15）：** 以下主体是阶段 3 的架构决策记录，保留当时的设计与取舍，不应再把其中“未实现”表述当作当前运行状态。当前 Pilot 已具备登录、PostgreSQL、Redis、Worker、导入、RAG、可观察性与本地多 Agent 控制面；实际运行范围、缓存和未验证边界以 [最终运行档案](FINAL_OPERATION_PROFILE.md)、[最终文档与数据验收](FINAL_DOCUMENTATION_AND_DATA_ACCEPTANCE.md) 和 `STATUS.md` 为准。
+
 ## 文档状态
 
 - 版本：`1.2-confirmed`

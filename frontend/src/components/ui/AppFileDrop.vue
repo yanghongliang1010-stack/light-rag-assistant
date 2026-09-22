@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/components/ui/AppFileDrop.vue
+  模块职责：提供运营控制台可复用的展示或交互组件。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 文件选择区：支持点击与拖放，展示已选文件名与大小，便于核对。 */
 import { ref } from "vue";

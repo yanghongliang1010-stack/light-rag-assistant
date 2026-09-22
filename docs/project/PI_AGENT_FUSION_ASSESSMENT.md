@@ -1,5 +1,7 @@
 # QA Core 与 Pi Agent 融合评估
 
+> **当前实现核对（2026-09-15）：** 本文保留融合前的评估与方案选择。Pi RPC transport、显式 Extension、Unix Socket 只读 Tool Bridge、受控业务单轮、Supervisor/固定 DAG、Guard 和 Tool Gateway 均已有后续实现；当前产品状态与边界以 [企业级执行基线](ENTERPRISE_MULTI_AGENT_EXECUTION_BASELINE.md)、[最终文档与数据验收](FINAL_DOCUMENTATION_AND_DATA_ACCEPTANCE.md) 和 `STATUS.md` 为准。
+
 本项目内完整实施规范为根目录[`PI_AGENT_PROJECT.md`](../../PI_AGENT_PROJECT.md)。后续 Pi Agent 相关开发不再依赖下载目录中的外部路径。
 
 ## 1. 本次结论

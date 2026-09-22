@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/views/ChatView.vue
+  模块职责：承载运营控制台的独立业务页面与用户操作流程。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /**
  * 智能问答工作台：会话内连续追问、流式受控回答、可溯源依据与逐条反馈。
@@ -430,7 +436,13 @@ const scopeFacts = computed(() => [
             :stack-below="0"
           >
             <template #first>
-              <div ref="historyEl" class="chat__history" aria-live="polite">
+              <div
+                ref="historyEl"
+                class="chat__history"
+                aria-live="polite"
+                aria-label="完整会话消息，可上下滚动查看"
+                tabindex="0"
+              >
         <article class="msg msg--assistant msg--welcome">
           <span class="msg__avatar">Q</span>
           <div class="msg__body">
@@ -813,10 +825,32 @@ const scopeFacts = computed(() => [
 }
 
 .chat__history {
+  height: 100%;
   min-height: 0;
-  overflow-y: auto;
+  box-sizing: border-box;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
   padding: var(--space-6) clamp(var(--space-4), 3vw, var(--space-8));
   background: linear-gradient(180deg, var(--surface), var(--surface-warm) 90%);
+}
+
+.chat__history::-webkit-scrollbar {
+  width: 12px;
+}
+
+.chat__history::-webkit-scrollbar-thumb {
+  min-height: 48px;
+  border: 4px solid transparent;
+  border-radius: var(--radius-pill);
+  background-clip: padding-box;
+  background-color: var(--line-strong);
+}
+
+.chat__history::-webkit-scrollbar-thumb:hover {
+  background-color: var(--clay);
 }
 
 .msg {

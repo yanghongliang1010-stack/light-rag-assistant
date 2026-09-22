@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/components/ui/AppTag.vue
+  模块职责：提供运营控制台可复用的展示或交互组件。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 状态标签：低饱和描边 + 淡底，用于枚举值而非装饰。 */
 defineProps({

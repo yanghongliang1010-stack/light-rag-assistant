@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/components/AppRail.vue
+  模块职责：提供运营控制台可复用的展示或交互组件。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 左侧导航：分组信息架构，可折叠为图标栏；底部显示本机与会话状态。 */
 import { appState, setView, toggleRail } from "../state/app.js";
@@ -48,6 +54,20 @@ import AppIcon from "./ui/AppIcon.vue";
       <span class="rail__dot" aria-hidden="true"></span>
       <span v-if="!appState.railCompact">本机安全会话</span>
     </div>
+    <button
+      class="rail__account"
+      :class="{ 'is-active': appState.view === 'profile' }"
+      type="button"
+      title="个人中心 · 查看账号资料、偏好与安全会话"
+      :aria-current="appState.view === 'profile' ? 'page' : undefined"
+      @click="setView('profile')"
+    >
+      <span class="rail__account-mark"><AppIcon name="user" :size="17" /></span>
+      <span v-if="!appState.railCompact" class="rail__account-copy">
+        <strong>个人中心</strong>
+        <small>账号与偏好</small>
+      </span>
+    </button>
   </aside>
 </template>
 
@@ -212,6 +232,67 @@ import AppIcon from "./ui/AppIcon.vue";
   font-size: var(--text-xs);
 }
 
+.rail__account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+  text-align: left;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.rail__account:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.rail__account.is-active {
+  border-color: var(--clay-line);
+  background: var(--clay-soft);
+  color: var(--clay-deep);
+}
+
+.rail__account-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--surface-sunk);
+}
+
+.rail__account.is-active .rail__account-mark {
+  background: color-mix(in srgb, var(--clay) 16%, var(--surface));
+}
+
+.rail__account-copy {
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.rail__account-copy strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.rail__account-copy small {
+  margin-top: 2px;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}
+
+.rail.is-compact .rail__account {
+  justify-content: center;
+  width: 40px;
+  padding: var(--space-1);
+}
+
 .rail.is-compact .rail__footer {
   justify-content: center;
 }
@@ -233,6 +314,7 @@ import AppIcon from "./ui/AppIcon.vue";
   .rail__brand-text,
   .rail__label,
   .rail__section,
+  .rail__account-copy,
   .rail__footer span:not(.rail__dot) {
     display: none;
   }

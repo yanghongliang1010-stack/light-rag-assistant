@@ -1,4 +1,10 @@
 /*
+ * QA Core 模块说明：frontend/src/styles/tokens.css
+ * 模块职责：承载运营控制台的应用装配、状态或样式逻辑。
+ * 主要流程：由前端或本地运行时装配并完成受控交互。
+ * 使用边界：不承载未授权的数据访问或业务决策。
+ */
+/*
  * QA Core 设计令牌（唯一来源）。
  *
  * 方向：暖米白纸感 + 陶土橙，去饱和、低对比装饰、无渐变无发光，
@@ -112,6 +118,39 @@
 
   /* —— 可访问性 —— */
   --focus-ring: 0 0 0 3px rgba(196, 101, 59, 0.28);
+}
+
+/* 个人中心保存为“深色”时仅切换设计令牌，不改变组件结构或业务数据。 */
+:root[data-theme="dark"] {
+  --canvas: #201d1a;
+  --canvas-deep: #29241f;
+  --surface: #2b2723;
+  --surface-warm: #302a25;
+  --surface-sunk: #201d1a;
+  --surface-hover: #393129;
+  --ink: #f2e9dc;
+  --ink-soft: #ddcfbf;
+  --ink-muted: #b5a594;
+  --ink-faint: #958574;
+  --ink-inverse: #2a231d;
+  --line: #4d4136;
+  --line-soft: #3b332c;
+  --line-strong: #6c5a49;
+  --clay: #d57a4f;
+  --clay-deep: #e7a078;
+  --clay-soft: #483329;
+  --clay-line: #895d47;
+  --olive: #b2c58e;
+  --olive-soft: #36402b;
+  --olive-line: #667653;
+  --amber: #e0b76b;
+  --amber-soft: #4b3c22;
+  --amber-line: #8a6a38;
+  --brick: #e18470;
+  --brick-soft: #4e2e29;
+  --brick-line: #8e5146;
+  --slate: #c0c4cc;
+  --slate-soft: #34363a;
 }
 
 @media (prefers-reduced-motion: reduce) {

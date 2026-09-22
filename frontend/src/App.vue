@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/App.vue
+  模块职责：承载运营控制台的应用装配、状态或样式逻辑。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 应用外壳：装配导航、顶栏、视图与全局快捷键。 */
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -16,6 +22,7 @@ import {
   setView,
   syncViewFromHash,
 } from "./state/app.js";
+import { applyThemePreference } from "./state/account-preferences.js";
 import { loadSessionId } from "./state/session.js";
 import CatalogView from "./views/CatalogView.vue";
 import ChatView from "./views/ChatView.vue";
@@ -23,6 +30,7 @@ import DashboardView from "./views/DashboardView.vue";
 import FeedbackView from "./views/FeedbackView.vue";
 import ImportView from "./views/ImportView.vue";
 import KnowledgeView from "./views/KnowledgeView.vue";
+import ProfileView from "./views/ProfileView.vue";
 import StudioView from "./views/StudioView.vue";
 import TasksView from "./views/TasksView.vue";
 
@@ -32,6 +40,7 @@ const knowledgeRef = ref(null);
 const dashboardRef = ref(null);
 const studioRef = ref(null);
 const catalogRef = ref(null);
+const profileRef = ref(null);
 
 const status = ref({ mode: "", date: "", batch: "", degraded: false, reason: "" });
 const ready = ref("checking");
@@ -60,6 +69,7 @@ watch(
     if (view === "dashboard") dashboardRef.value?.refresh?.();
     if (view === "studio") studioRef.value?.load?.();
     if (view === "catalog") catalogRef.value?.search?.();
+    if (view === "profile") profileRef.value?.refresh?.();
     if (view === "question") {
       refreshSystemStatus();
       chatRef.value?.refreshSystemStatus?.();
@@ -75,6 +85,7 @@ function onPaletteAction(action) {
     else if (view === "dashboard") dashboardRef.value?.refresh?.();
     else if (view === "studio") studioRef.value?.load?.();
     else if (view === "catalog") catalogRef.value?.search?.();
+    else if (view === "profile") profileRef.value?.refresh?.();
     else refreshSystemStatus();
     notify("已刷新当前视图。", "info");
   }
@@ -101,8 +112,8 @@ function onGlobalKeydown(event) {
     appState.paletteOpen = !appState.paletteOpen;
     return;
   }
-  if (event.altKey && /^[1-8]$/.test(event.key)) {
-    const order = ["question", "catalog", "knowledge", "import", "tasks", "studio", "dashboard", "feedback"];
+  if (event.altKey && /^[1-9]$/.test(event.key)) {
+    const order = ["question", "catalog", "knowledge", "import", "tasks", "studio", "dashboard", "feedback", "profile"];
     const target = order[Number(event.key) - 1];
     if (target) {
       event.preventDefault();
@@ -129,8 +140,17 @@ onMounted(() => {
     refreshSystemStatus();
     tasksRef.value?.refresh?.();
     knowledgeRef.value?.refreshVersions?.();
+    profileRef.value?.refresh?.();
   });
-  refreshLoginState();
+  refreshLoginState().then(async () => {
+    if (!appState.signedInUserId) return;
+    try {
+      const profile = await api.accountProfile();
+      applyThemePreference(profile.theme);
+    } catch {
+      // 个人中心单独显示读取错误；不能因偏好读取失败影响主工作台。
+    }
+  });
   refreshSystemStatus();
 });
 
@@ -171,6 +191,7 @@ onBeforeUnmount(() => {
           ref="dashboardRef"
         />
         <FeedbackView v-if="visited.has('feedback')" v-show="appState.view === 'feedback'" />
+        <ProfileView v-if="visited.has('profile')" v-show="appState.view === 'profile'" ref="profileRef" />
       </main>
     </div>
     <LoginDialog />

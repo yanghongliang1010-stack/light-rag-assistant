@@ -1,0 +1,26 @@
+{
+  "benchmark_type": "controlled_local_functional_benchmark",
+  "disclaimer": "固定本地样本，不代表生产准确率、用户满意度、并发能力、云端模型质量或 SLA。",
+  "retrieval": {
+    "case_count": 20,
+    "source_hit_at_1": 1.0,
+    "source_hit_at_3": 1.0,
+    "mrr_at_3": 1.0,
+    "latency_ms": {
+      "mean": 2.3033,
+      "p95": 6.0008
+    }
+  },
+  "intent_routing": {
+    "case_count": 25,
+    "fixed_case_accuracy": 1.0
+  },
+  "context_text_simulation": {
+    "turn_count": 30,
+    "tokenizer": "cl100k_base",
+    "full_history_tokens": 1500,
+    "summary_plus_last_6_turns_tokens": 330,
+    "input_token_reduction": 0.78,
+    "note": "模拟文本量对比；当前运行时代码只保留最近八轮和关键事实，不等同于云端模型账单。"
+  }
+}

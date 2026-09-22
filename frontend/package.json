@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "QA Core 运营控制台前端（Vue 3 + Vite）。源码在此，构建产物提交到 app/static/，运行时不需要 Node。",
+  "description": "QA Core 运营控制台前端（Vue 3 + Vite）。源码在此，构建产物提交到 backend/app/static/，运行时不需要 Node。",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

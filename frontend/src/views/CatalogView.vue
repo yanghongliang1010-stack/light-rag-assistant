@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/views/CatalogView.vue
+  模块职责：承载运营控制台的独立业务页面与用户操作流程。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 商品与库存：按编号或名称检索当前目录，只读展示价格、库存与状态。 */
 import { computed, onMounted, ref } from "vue";

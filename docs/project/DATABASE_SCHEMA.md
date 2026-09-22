@@ -1,5 +1,7 @@
 # QA Core 最小正式表结构合同
 
+> **当前实现核对（2026-09-21）：** 本文前半部分保留阶段 3 的表结构设计。当前迁移头已到`0035_import_connector_drafts`；早期“尚未实现”列表仅是历史缺口，不是当前运行结论。运行级事实以迁移文件、[最终运行档案](FINAL_OPERATION_PROFILE.md) 与 `STATUS.md` 为准。
+
 > 状态：`0.1-confirmed`（设计合同；未创建 PostgreSQL、未写迁移、未导入任何真实数据）
 >
 > 确认日期：2026-08-23
@@ -118,7 +120,26 @@ erDiagram
 
 导入任务过程状态不保存在批次表中，而是由`import_task`持久化。批次描述“提交了什么”，任务描述“某一次受控尝试处理到哪一步”；同一批次可保留多次按顺序发生的尝试，但同一时刻只能有一条活跃尝试。数据版本是否可查询仍由自身发布状态控制。
 
-### 4.4 `import_task`
+### 4.4 `import_connector_draft`
+
+`0035_import_connector_drafts`新增的本地连接计划。它只协助负责人从常见业务系统切换至受控 CSV
+上传，不是第三方账户、同步任务或凭据库。
+
+| 字段 | 类型/约束 | 用途与边界 |
+| --- | --- | --- |
+| `connector_draft_id` | `UUID`，主键 | 连接草稿身份，不用作外部系统标识 |
+| `created_by_user_id` | 外键 → `app_user`，非空 | 仅创建人可读取自己的草稿摘要 |
+| `connector_key` / `upload_profile_key` | `TEXT`，非空 | 受控目录中的来源和手动上传模板 |
+| `connection_name` | `TEXT`，非空 | 非敏感的人类可读名称 |
+| `sync_mode` / `authorization_method` / `schedule_key` | `TEXT`，受限枚举 | 已选接入计划；不代表连接已建立 |
+| `resource_reference` / `authorization_scope_ref` | `TEXT`，非空 | 资源名称/ID和授权登记引用；页面/API均不回显 |
+| `connection_state` | `TEXT`，受限枚举 | 仅`manual_export_ready`或`authorization_required`，不表示已连通 |
+| `created_at` / `updated_at` | `TIMESTAMPTZ` | 创建与修改审计 |
+
+该表绝不保存密码、Cookie、OAuth 回调、访问凭据、原始业务行、外部 URL 或同步结果；它与`import_batch`
+没有自动关联，真实上传仍须显式创建批次并经过预检、Worker 与发布门禁。
+
+### 4.5 `import_task`
 
 每条`import_task`都是一次首版`INGEST_AND_PUBLISH`尝试；`task_id`是未来 API、Redis 和 Worker 之间唯一传递的引用。失败恢复创建同批次的下一次受控尝试，不回写或重开已失败任务。
 
@@ -138,7 +159,7 @@ erDiagram
 
 约束还包括同一`batch_id`在`pending`、`validating`、`processing`、`indexing`状态下至多一条任务的部分唯一索引。状态转换、进入条件和发布门禁见 [IMPORT_TASK_STATE_MACHINE.md](IMPORT_TASK_STATE_MACHINE.md)。Checkpoint、幂等和恢复规则见 [IMPORT_RECOVERY_CONTRACT.md](IMPORT_RECOVERY_CONTRACT.md)。本表不保存队列消息正文、完整文件路径、原始行或密钥。
 
-### 4.5 `import_task_checkpoint`
+### 4.6 `import_task_checkpoint`
 
 每个有效 Checkpoint 都以追加式受控元数据记录；它只记录可恢复性判断所需的摘要，不保存原始文件、业务行、完整私有路径、密钥或队列消息正文。
 
@@ -155,7 +176,7 @@ erDiagram
 
 约束：同一`task_id`和`checkpoint_name`最多一条`valid`记录；恢复仅信任同一清单指纹、且早于失败时间的最后一个`valid` Checkpoint。字段字典、恢复入口和不可恢复情形见 [IMPORT_RECOVERY_CONTRACT.md](IMPORT_RECOVERY_CONTRACT.md)。
 
-### 4.6 `import_file`
+### 4.7 `import_file`
 
 一个批次可包含订单、商品等多个受控文件。原文件正文不进入该表。
 
@@ -174,7 +195,7 @@ erDiagram
 
 约束：同一批次内 `(entity_kind, file_sha256)` 唯一；已成功批次再次上传相同 `file_sha256` 时应返回既有结果，而不是再次写入业务事实。
 
-### 4.7 `import_failure_report`
+### 4.8 `import_failure_report`
 
 每个永久失败的任务至多保留一条面向用户的受控报告；它只记录错误代码、受控分类、可理解说明和下一步建议，不保存原始文件名、私有路径、原始行或堆栈。
 
@@ -187,7 +208,7 @@ erDiagram
 | `user_message` / `recommended_action` | `TEXT`，非空 | 不含原始输入内容的中文说明与处理建议 |
 | `created_at` | `TIMESTAMPTZ`，非空 | 报告创建审计 |
 
-### 4.8 `data_version`
+### 4.9 `data_version`
 
 一个批次完成全部校验后形成一个候选数据版本；只有发布的版本可供结构化问答读取。
 
@@ -340,13 +361,13 @@ erDiagram
 
 同一用户对同一执行最多一条当前反馈（`UNIQUE(execution_id, submitted_by_user_id)`），可更新评价但保留更新时间。第一版不保存自由文本意见；若未来确需备注，必须先定义敏感信息扫描、保留期和查看权限。
 
-## 8. 当前不创建的未来事实扩展合同
+## 8. 当前与未来事实扩展合同
 
-以下对象与项目目标有关，但 DataCo 没有对应事实。它们不进入当前最小迁移，也不能插入空行或默认 0；只有得到经过授权、字段齐全的数据源后才以新迁移引入。
+以下对象与项目目标有关。库存快照已由`0034_manual_inventory_snapshot_import`引入受控手动上传事实表；其余对象没有对应事实，不得插入空行或默认 0，只有得到经过授权、字段齐全的数据源后才以新迁移引入。
 
 | 未来表 | 最低字段 | 当前路由行为 |
 | --- | --- | --- |
-| `inventory_snapshot_fact` | `data_version_id`、`snapshot_at`、`product_key`、`available_stock`、`locked_stock`、`in_transit_stock` | `MISSING_INVENTORY_SNAPSHOT` |
+| `inventory_snapshot_fact`（已迁移） | `data_version_id`、`source_product_id`、`snapshot_at_local`、`business_date`、`available_stock`、`locked_stock`、`in_transit_stock`；唯一键 `(data_version_id, source_product_id)`，库存均非负 | 当前仅完成接收/版本发布；未接入查询时仍为 `MISSING_INVENTORY_SNAPSHOT` |
 | `refund_fact` | `data_version_id`、`refund_id`、`source_order_id`、`refund_status`、`refund_amount`、`refund_completed_at` | `MISSING_REFUND_FACTS` |
 | `cost_fact` | `data_version_id`、`source_order_detail_id`、`product_key`、`cost_amount`、`cost_effective_at` | 缺成本时不得把记录利润当毛利 |
 | `share_settlement_fact` | `data_version_id`、`settlement_id`、`source_order_detail_id`、`share_amount`、`settlement_status`、`settled_at`、`rule_version` | 缺结算事实时拒答分润 |

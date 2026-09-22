@@ -1,8 +1,9 @@
 # QA Core 受控多 Agent 设计
 
-> 状态：`d1_in_progress`（本地控制面基础建设中，执行引擎未启用）  
-> 更新日期：2026-09-09  
-> 默认运行时：保持 `qa_core`，不改变现有 `POST /api/v1/chat` 行为。
+> 状态：`d1-historical-design`（本文件保留 2026-09-09 的设计依据；当前实现与验证状态以 [企业级执行基线](ENTERPRISE_MULTI_AGENT_EXECUTION_BASELINE.md)、[最终文档与数据验收](FINAL_DOCUMENTATION_AND_DATA_ACCEPTANCE.md) 和 `STATUS.md` 为准）
+>
+> 最近核对：2026-09-15
+> 当前控制面：13 Agent / 9 工作流 / 26 Skill / 11 个只读 Tool；固定 DAG、Guard、受控 Composer、发布门禁与本机浏览器 Gate 4 均已有分层证据。默认运行时仍可由配置选择，任何真实业务数据外发仍须逐次批准。
 
 ## 1. 目标与非目标
 

@@ -36,4 +36,6 @@
 
 本合同已为 Pi 专项的 Phase 1/Phase 2 提供基础接口证据。专项下一阶段是 LLM Provider 与运行时接入策略。
 
+2026-09-15 核对：本机 Pilot 重启后，`/api/v1/health/live`返回`ok`，`/api/v1/health/ready`返回`ready`；数据库、Redis 与 Worker 为`READY`。外部 AI 在健康检查中仍为`NOT_VERIFIED`，因为该检查不发送模型请求。此记录仅是 L3 本机就绪证据，不代替真实 Connector、真实数据、浏览器性能或生产 SLA。
+
 2026-09-09 更新：Pilot profile 从`pilot_login_only`演进为`pilot_operations`，加入对本机回环 Redis 的有界 PING 探测（`READY`/`UNAVAILABLE`）以及 Worker 私有最小心跳（`READY`/`NOT_VERIFIED`/`UNAVAILABLE`）。公开合成回归覆盖数据库缺失、Redis 探测、心跳有效/缺失/过期与整体 ready/not_ready 判定；Pilot `/api/v1/health/ready` 仍须在 Worker 重启后复核。Redis 与心跳不代表消息投递、消费或导入正确；负责人批准的 DeepSeek 配置仅以只读状态报告`NOT_VERIFIED`，健康检查不会自行发起外部探测。

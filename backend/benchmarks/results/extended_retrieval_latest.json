@@ -1,0 +1,46 @@
+{
+  "measured_at": "2026-09-21T17:44:04.524204+00:00",
+  "test_type": "extended_fixed_sample_retrieval_regression",
+  "environment": {
+    "external_ai_enabled": false,
+    "production_or_pilot_data_used": false,
+    "public_synthetic_corpus": true
+  },
+  "results": {
+    "corpus_document_count": 58,
+    "case_count": 120,
+    "source_hit_at_1": 0.875,
+    "source_hit_at_3": 0.9833,
+    "mrr_at_3": 0.9278,
+    "latency_ms": {
+      "mean": 2.0375,
+      "p50": 1.6401,
+      "p95": 3.176
+    },
+    "misses": [
+      {
+        "question": "退货需要检查哪些内容？",
+        "expected": "returns_verify.txt",
+        "got": [
+          "service_record.txt",
+          "order_remark.txt",
+          "invoice_red.txt"
+        ]
+      },
+      {
+        "question": "退货要经过哪几步？",
+        "expected": "returns_process.txt",
+        "got": [
+          "returns_verify.txt",
+          "returns_seven_days.txt",
+          "metrics_real_time.txt"
+        ]
+      }
+    ]
+  },
+  "limitations": [
+    "这是固定样本上的本地功能回归，不是生产流量、线上准确率或 SLA 结论。",
+    "语料和问题均由项目自行编写，问题与文档一一标注，不代表真实用户提问分布。",
+    "只覆盖本地 TF-IDF 链路，不代表 Embedding、Rerank 或云端链路的检索质量。"
+  ]
+}

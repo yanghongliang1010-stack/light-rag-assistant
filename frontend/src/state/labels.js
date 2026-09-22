@@ -1,3 +1,9 @@
+/**
+ * QA Core 模块说明：frontend/src/state/labels.js
+ * 模块职责：承载运营控制台的应用装配、状态或样式逻辑。
+ * 主要流程：由前端或本地运行时装配并完成受控交互。
+ * 使用边界：不承载未授权的数据访问或业务决策。
+ */
 /** 全站文案映射：与后端返回的枚举值一一对应，避免在组件里散落字符串。 */
 
 export const VIEW_TITLES = {
@@ -9,6 +15,7 @@ export const VIEW_TITLES = {
   studio: "智能体中心",
   dashboard: "运行监控",
   feedback: "反馈与设置",
+  profile: "个人中心",
 };
 
 export const VIEW_EYEBROWS = {
@@ -20,6 +27,7 @@ export const VIEW_EYEBROWS = {
   studio: "智能体中心",
   dashboard: "运行监控",
   feedback: "反馈与设置",
+  profile: "账号与偏好",
 };
 
 /** 侧栏分组：与信息架构一致，业务数据在前、运行治理在后。 */

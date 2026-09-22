@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/components/CommandPalette.vue
+  模块职责：提供运营控制台可复用的展示或交互组件。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 命令面板（⌘K）：快速跳转视图与常用动作，键盘可达。 */
 import { computed, nextTick, ref, watch } from "vue";
@@ -25,6 +31,14 @@ const commands = computed(() => {
     })),
   );
   items.push(
+    {
+      id: "view:profile",
+      group: "账号",
+      label: "个人中心",
+      hint: "查看账号资料、偏好与安全会话",
+      icon: "user",
+      run: () => setView("profile"),
+    },
     {
       id: "action:refresh",
       group: "动作",

@@ -1,4 +1,10 @@
 /**
+ * QA Core 模块说明：frontend/src/api/client.js
+ * 模块职责：集中封装前端到后端 API 的受控请求契约。
+ * 主要流程：由前端或本地运行时装配并完成受控交互。
+ * 使用边界：不承载未授权的数据访问或业务决策。
+ */
+/**
  * 受控 API 客户端：统一 CSRF、错误映射、流式事件解析与鉴权失效处理。
  *
  * 规则：
@@ -196,6 +202,14 @@ export const api = {
       fallback: "登录失败。",
     }),
   logout: () => request("/api/v1/auth/logout", { method: "POST", fallback: "退出登录失败。" }),
+  accountProfile: () =>
+    request("/api/v1/auth/profile", { fallback: "个人中心资料暂时不可用。" }),
+  updateAccountPreferences: (payload) =>
+    request("/api/v1/auth/profile/preferences", {
+      method: "PUT",
+      body: payload,
+      fallback: "个人偏好保存失败。",
+    }),
 
   // 问答与上下文
   cancelStream: (turnId) =>
@@ -218,6 +232,12 @@ export const api = {
   // 知识库
   knowledgeBases: (limit = 20) =>
     request(`/api/v1/knowledge-bases?limit=${limit}`, { fallback: "知识库版本暂时不可用。" }),
+  checkKnowledgeDuplicates: (payload) =>
+    request("/api/v1/knowledge-bases/duplicates", {
+      method: "POST",
+      body: payload,
+      fallback: "资料去重检查暂时不可用。",
+    }),
   publishKnowledge: (payload) =>
     request("/api/v1/knowledge-bases", {
       method: "POST",
@@ -226,6 +246,18 @@ export const api = {
     }),
 
   // 数据导入
+  importCapabilities: () =>
+    request("/api/v1/imports/capabilities", { fallback: "导入入口目录暂时不可用。" }),
+  importConnectorDrafts: (limit = 20) =>
+    request(`/api/v1/imports/connector-drafts?limit=${limit}`, {
+      fallback: "连接草稿暂时不可用。",
+    }),
+  createImportConnectorDraft: (payload) =>
+    request("/api/v1/imports/connector-drafts", {
+      method: "POST",
+      body: payload,
+      fallback: "连接草稿无法保存。",
+    }),
   previewImport: (formData) =>
     request("/api/v1/imports/preview", {
       method: "POST",

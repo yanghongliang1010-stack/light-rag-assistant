@@ -1,9 +1,15 @@
+/**
+ * QA Core 模块说明：frontend/vite.config.js
+ * 模块职责：定义前端构建、静态产物和本地开发代理配置。
+ * 主要流程：由前端或本地运行时装配并完成受控交互。
+ * 使用边界：不承载未授权的数据访问或业务决策。
+ */
 import { fileURLToPath, URL } from "node:url";
 
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
-// 源码在 frontend/，构建产物直接落到后端静态目录 app/static/：
+// 源码在 frontend/，构建产物直接落到后端静态目录 backend/app/static/：
 // 运行时不需要 Node，保持“低配 Mac 直接跑”的部署约定。
 export default defineConfig({
   base: "/static/",
@@ -14,7 +20,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "../app/static",
+    outDir: "../backend/app/static",
     emptyOutDir: true,
     assetsDir: "assets",
     sourcemap: false,

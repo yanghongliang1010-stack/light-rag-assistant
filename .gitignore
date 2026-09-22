@@ -13,9 +13,14 @@ data/uploads/
 data/documents.json
 data/.cache/
 benchmarks/.cache/
+backend/data/uploads/
+backend/data/documents.json
+backend/data/.cache/
+backend/benchmarks/.cache/
 
 # Real business data and runtime artifacts must never enter the public repo.
 data/private/
+backend/data/private/
 runtime/
 private-data/
 backups/

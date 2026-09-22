@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/components/ui/AppMetric.vue
+  模块职责：提供运营控制台可复用的展示或交互组件。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 指标卡：衬线大数字 + 单位/说明分层，数字使用等宽数字对齐。 */
 import AppTag from "./AppTag.vue";
@@ -48,7 +54,7 @@ defineProps({
 
 .metric__label {
   margin: 0;
-  color: var(--ink-muted);
+  color: #75675a;
   font-size: var(--text-sm);
   font-weight: 600;
 }
@@ -63,8 +69,9 @@ defineProps({
 
 .metric__number {
   font-family: var(--font-serif);
-  font-size: var(--text-3xl);
-  font-weight: 600;
+  color: #241e19;
+  font-size: var(--text-xl);
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1.05;
   letter-spacing: -0.02em;

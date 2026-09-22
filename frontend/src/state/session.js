@@ -1,3 +1,9 @@
+/**
+ * QA Core 模块说明：frontend/src/state/session.js
+ * 模块职责：承载运营控制台的应用装配、状态或样式逻辑。
+ * 主要流程：由前端或本地运行时装配并完成受控交互。
+ * 使用边界：不承载未授权的数据访问或业务决策。
+ */
 /** 会话级持久化：仅保存本页会话标识与最近若干轮问答，不含业务正文之外的任何凭据。 */
 
 export const CHAT_SESSION_KEY = "qa-core-chat-session-v7";

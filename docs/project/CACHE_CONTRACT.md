@@ -1,8 +1,10 @@
 # QA Core 缓存合同
 
-> 状态：`0.1-partially-implemented-synthetic`（公开合成 SQLite 已验证发布提交后调用缓存清理接口及失败不回滚；未安装 Redis、未写入缓存或运行性能测试）
+> 状态：`0.2-partially-implemented-synthetic`（版本化 Redis/Connector 缓存仍未接入；已实现单进程短时响应缓存与同键并发合并，并以公开合成 HTTP 验收和有界并发回归验证）
 >
 > 确认日期：2026-08-23
+>
+> 最近实现/验证核对：2026-09-15
 >
 > 适用范围：当前 Mac、本机单负责人、单业务单元的第一版只读查询
 
@@ -88,6 +90,45 @@
 
 当前`ImportPublicationService`在数据版本事务提交后调用受控缓存清理接口；默认实现不连接 Redis，测试替身验证清理发生在提交之后，且接口失败只返回最佳努力失败状态、不回滚已发布版本。尚未安装 Redis、增加配置、创建 Key、写入缓存、读取真实数据或执行性能/真实故障测试，因此不能表述为缓存已启用、已加速或 Redis 已验证。
 
-## 9. 后续衔接
+## 9. 当前进程内短时响应缓存（已实现）
+
+为减少同一受认证主体重复提交**独立只读问题**时的等待和不必要的 Tool/模型轮次，
+API 额外提供 `QueryResponseCache`。它是当前单 Web 进程内的有界 LRU，不连接 Redis、
+不持久化、不跨重启或跨进程共享；进程退出即清空，业务事实和当前发布版本仍只能由
+PostgreSQL/授权知识库与受控 Tool Gateway 确认。
+
+| 项目 | 当前实现 |
+| --- | --- |
+| 启用/容量 | 默认开启；`QA_CORE_RESPONSE_CACHE_ENABLED`、TTL 45 秒、最多 512 项、同键等待上限 25 秒，均有严格范围校验 |
+| 缓存键 | 认证主体范围、运行时引用、当前发布数据/知识库版本摘要和 NFKC 规范化问题，经进程随机 HMAC-SHA-256 摘要后作为唯一内存键；不保留/输出原问题、用户标识或 Key |
+| 可缓存范围 | 仅独立只读成功结果；路由必须是已登记读取意图，解析后的问题必须与本轮输入一致 |
+| 明确绕过 | `它/下一步/编号选择`等会话承接、澄清/拒答/数据不足/降级、人工确认、错误及取消；不做负缓存 |
+| 并发控制 | 同键首请求为 leader；其余请求最多等待 leader 的安全结果，成功后返回`coalesced`或`hit`，leader 失败/不适合缓存/超时则各自按正常链路计算，绝不复用失败 |
+| 版本/主动失效 | 已发布数据版本、授权知识库版本和运行时引用进入键；数据发布后新版本自然不可命中旧键。资料上传、知识库发布、Agent/Skill/工作流激活会主动清空当前进程缓存 |
+| 审计/反馈 | 缓存命中不会复用旧`execution_id`或`agent_run_id`；只为当前会话恢复允许的实体/意图/最近工具状态。API/UI 只显示`miss/hit/coalesced/bypassed`，不显示 Key/TTL/其他用户信息 |
+
+缓存条目可能包含已经由当前认证范围允许返回的短时 API 回答和来源摘要，**仅驻留在
+当前进程内**，不会写入 Redis、PostgreSQL、日志、浏览器存储或监控指标。这个范围是
+为了避免 Redis 中存放完整回答而单独划定的；未来若启用共享 Redis，只能按第 3—6 节缓存
+已版本化的结构化结果或 RAG 候选引用，不能直接搬运本节的完整响应缓存。
+
+`GET /api/v1/system/metrics/ai`继续只返回低基数聚合。`query_response`与
+`embedding_vector`分别计数命中/未命中；缓存本身的`entries/in_flight/coalesced/evictions`
+仅供受控本机诊断，不能通过 API 读取问题、回答或键。
+
+### 9.1 已验证证据与未验证边界
+
+- 单元/API：覆盖相同问题命中、主体/版本隔离、TTL、LRU、失败/拒答不缓存、上下文绕过、
+  运行/反馈引用清除及 32 并发 single-flight。
+- 临时公开合成 HTTP：管理员登录后授权资料问答验证`miss → hit`；第二次使用不同会话
+  编号，仍不复用旧执行引用。
+- 有界高并发：`benchmarks/run_query_response_cache_load.py`以 48 并发、144 请求验证仅 1 次
+  真实运行时调用，其他请求均为命中或合并。它只使用临时公开合成应用、外部模型关闭。
+
+以上不代表 Redis、高可用多进程、多机共享缓存、真实业务数据、真实模型成本、生产吞吐、
+SLA 或浏览器性能。多进程部署前必须增加独立的版本化 Redis/Connector 缓存适配器、故障
+注入、跨进程 single-flight/锁、容量隔离与真实授权范围评审。
+
+## 10. 后续衔接
 
 日志字段、指标、告警阈值起点和处理人已固定在 [OBSERVABILITY_CONTRACT.md](OBSERVABILITY_CONTRACT.md)，依赖失败矩阵已固定在 [FAILURE_MATRIX.md](FAILURE_MATRIX.md)，版本合同已固定在 [VERSION_CONTRACT.md](VERSION_CONTRACT.md)，安全边界已固定在 [SECURITY_BOUNDARY.md](SECURITY_BOUNDARY.md)，部署/备份/恢复/回滚合同已固定在 [DEPLOYMENT_PLAN.md](DEPLOYMENT_PLAN.md)，环境隔离与安全模板已固定在 [ENVIRONMENT_CONTRACT.md](ENVIRONMENT_CONTRACT.md)。日志/指标可以记录受控的缓存事件类别、命中/未命中和耗时，但不能记录 Key 的原输入、缓存值、完整问题、文档片段或业务明细。下一项建立数据库迁移和初始化管理员方式。

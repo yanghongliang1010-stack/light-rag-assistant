@@ -6,14 +6,14 @@
 
 ## 当前实现
 
-- 表结构：`knowledge_document`、`knowledge_document_version`、`knowledge_base_version`、`knowledge_base_member`。
-- 发布：`KnowledgeBasePublisher.publish()` 先校验文档字段、授权引用、版本键和本地检索可构建性，再在同一事务中退役旧知识库并发布新版本。
-- 查询：`DatabaseAuthorizedRagService` 每次问答装载当前已发布知识库，以本地 TF-IDF 检索，返回知识库版本、文档版本、来源和分数。
+- 表结构：`knowledge_document`、`knowledge_document_version`、`knowledge_base_version`、`knowledge_base_member`、`knowledge_parent_chunk`、`knowledge_child_chunk`和`knowledge_vector_index`；`knowledge_document_version.content_md5`是本地精确内容去重索引，发布事务将切分配置、父子块和本地稀疏 TF-IDF 向量一并保存。
+- 发布：`KnowledgeBasePublisher.publish()` 先校验文档字段、授权引用、版本键、MD5 内容去重和本地检索可构建性，再在同一事务中退役旧知识库并发布新版本。重复内容不会进入切分、向量索引或发布切换。
+- 查询：`DatabaseAuthorizedRagService` 每次问答装载当前已发布知识库，读取发布时保存的本地稀疏 TF-IDF 子块向量并返回父块上下文，同时返回知识库版本、文档版本、来源、分数和块关联。
 - 接入：仅在`QA_CORE_KNOWLEDGE_RAG_ENABLED=true`且已配置数据库连接时接入聊天路由；结构化指标和混合分析继续使用各自受控路径。
 
 ## Web 发布入口
 
-登录管理员可通过“知识库”页面调用`POST /api/v1/knowledge-bases`提交一个版本和 1–20 份资料。该接口要求 CSRF 校验，响应只返回知识库版本 ID、版本键和资料数量，不返回正文、索引摘要或数据库内部错误。页面支持新增或移除资料条目；每份资料可单独填写名称、类型和授权登记编号，并可粘贴正文或选择 UTF-8 `.txt` 文件自动载入。单份资料上限为 200,000 个字符，文件内容不会显示在版本记录或日志中。
+登录管理员可通过“知识库”页面调用`POST /api/v1/knowledge-bases`提交一个版本和 1–20 份资料。提交前，页面会调用同样受 CSRF 保护的`POST /api/v1/knowledge-bases/duplicates`检查本次资料的 MD5 内容指纹；接口只返回本次命中的资料名称，页面提示“上传文件或内容已经存在”，不显示 MD5、既有资料名称或正文。正式发布接口仍会再次执行同一检查，以防绕过页面或并发提交。发布接口响应只返回知识库版本 ID、版本键、资料数量和受控切分配置，不返回正文、索引摘要或数据库内部错误。发布页通过滑杆和精确输入支持父块大小、子块大小与子块衔接；配置随版本保存并在版本记录中展示。每份资料可提供旧版纯文本，或通过 API 提交文本、表格文本、图片说明三类`content_blocks`；两者不可混用。图片块不上传二进制，必须提供已授权说明和受控素材引用。单份资料上限为 200,000 个字符，文件内容不会显示在版本记录或日志中。
 
 登录管理员可调用`GET /api/v1/knowledge-bases`查看当前与历史版本。返回字段只包含版本键、发布/退役状态和时间、资料名称、资料类型及授权登记编号；不返回资料正文、内容指纹、检索片段或内部数据库信息。
 

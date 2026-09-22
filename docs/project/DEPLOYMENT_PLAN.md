@@ -1,5 +1,7 @@
 # QA Core 本机 Pilot 部署、备份、恢复与回滚计划
 
+> **当前实现核对（2026-09-15）：** 本文早期章节保留部署设计过程。当前本机 Pilot 已运行在`127.0.0.1:8011`，并已验证 PostgreSQL、Redis、Worker 与浏览器 Gate 4；不得据此推断公网部署、HTTPS、真实 Connector、真实数据外发或生产 SLA。日常入口以 [最终运行档案](FINAL_OPERATION_PROFILE.md) 与 [最终操作手册](FINAL_HANDOFF.md) 为准。
+
 > 状态：`0.1-confirmed`（运维设计合同；未安装服务、未创建备份、未执行恢复、回滚或部署）
 > 确认日期：2026-08-23
 > 范围：一个负责人账号、一台当前 Mac、仅`127.0.0.1`、DataCo 私有数据不出本机

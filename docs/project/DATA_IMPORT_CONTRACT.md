@@ -2,8 +2,8 @@
 
 ## 文档状态
 
-- 版本：`0.3-confirmed`
-- 确认日期：2026-08-23；2026-09-09 补充 §8.1 缺失事实导入合同（库存/售后/退款/成本/分润均未启用，接收层统一拒绝）
+- 版本：`0.4-confirmed`
+- 确认日期：2026-08-23；2026-09-09 补充 §8.1 缺失事实导入合同；2026-09-21 启用受控手动库存快照导入与非敏感外部系统连接草稿，其他缺失事实仍由接收层统一拒绝
 - 适用范围：第一版本机单用户试运行，以及未来经登记的单店铺/单直播业务数据源
 - 当前证据：公开合成测试已验证接收、Worker 候选入库、Checkpoint、幂等、有限恢复、失败隔离，以及“只有正式版本可被查询解析”的门禁；`dataco-v1-processed`字段映射已实现并以公开合成夹具测试。DataCo 金额按来源最多 4 位小数保存，记录利润允许为负；正式发布仍须通过真实导入与对账。
 
@@ -188,30 +188,36 @@
 
 因此，当前阶段只能确认“未来如何安全导入”的规则，不能声称已经完成一次应用导入，更不能声称每日导入、自动恢复或真实业务实时更新已经验证。
 
-## 8.1 缺失事实的导入合同（未启用）
+## 8.1 缺失事实与手动库存快照导入合同
 
 > 2026-09-09 更新：库存快照与售后记录曾在 Web 上传页暴露为“可选”文件，但 Worker 校验只接受`PRODUCT_MASTER`+`ORDER_DETAIL` 组合，这类文件必然使整批失败并进入隔离。为消除“必然失败的入口”，接收层白名单已收口为`ORDER_DETAIL`、`PRODUCT_MASTER`两类，前端不再提供库存/售后上传控件；任何未启用事实类型的文件提交都会在接收阶段被明确拒绝（`UPLOAD_ENTITY_KIND_REJECTED`），不再进入 Worker。
 >
 > 2026-09-10 更新（阶段 14）：接收白名单扩为五类，其中退款事实以
 > `REFUND_DETAIL` 单实体域批次启用（受控快照查询，退款率/退款金额聚合仍拒答）；
 > 下表“退款事实”一行的接收行为与受控分析已按现状更新。
+>
+> 2026-09-21 更新：`INVENTORY_SNAPSHOT` 已作为**手动 CSV 的单日完整快照**启用，格式版本固定为
+> `qa-core-inventory-snapshot-v1`。Worker 校验精确表头、UTF-8、同日范围、唯一 `product_id`
+> 与非负库存；通过后写入候选 `data_version`、完成 `INVENTORY_FACTS_STAGED` Checkpoint 并原子发布。
+> 这不是飞书、CRM、ERP 或电商平台的实时直连，也不改变当前问答对库存事实缺失的受控拒答；查询接入
+> 需要在拥有真实授权来源、指标口径和浏览器/Pilot 验证后单独实施。
 
-以下四类事实当前仍**未启用导入**（退款事实已按 §10 域批次启用，但只做编号快照、
+以下三类事实当前仍**未启用导入**（退款事实已按 §10 域批次启用，但只做编号快照、
 不做金额聚合指标），各自的最小字段合同、拒答口径与未来表设计见
 [DATA_DICTIONARY.md](DATA_DICTIONARY.md) §7、[METRIC_DICTIONARY.md](METRIC_DICTIONARY.md)
 与 [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §8。启用任一类型前，必须同时满足：
 数据源用途登记与授权、稳定业务键、迁移建表、校验器 `entity_kind` 与表头白名单、
 文件级 schema 版本、完整快照或变更集语义声明、受控分析指标白名单，以及负责人确认。
 
-| 缺失事实 | 计划 `entity_kind` | 当前接收行为（2026-09-09 起） | 启用后的最小文件字段（详见数据字典 §7） | 启用后的受控分析 |
+| 事实 | `entity_kind` | 当前接收行为 | 最小文件字段（详见数据字典 §7） | 当前受控分析 |
 |---|---|---|---|---|
-| 库存快照 | `INVENTORY_SNAPSHOT` | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `snapshot_at`、`product_id`、`available_stock`、`locked_stock`、`in_transit_stock` | 库存查询从拒答转为只读该快照；仍禁止用销量或商品状态推断 |
+| 库存快照（手动上传） | `INVENTORY_SNAPSHOT` | 已启用：仅 `qa-core-inventory-snapshot-v1` + `DAILY_PARTITION_SNAPSHOT` + 单文件；失败会隔离，不会发布 | `snapshot_at`、`product_id`、`available_stock`、`locked_stock`、`in_transit_stock` | 快照已可受控接收、校验、版本化存储；当前问答仍保持 `MISSING_INVENTORY_SNAPSHOT`，不将未接入的事实误称可查询 |
 | 售后工单/记录 | `AFTER_SALE` | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `after_sale_id`、`order_id`、`product_id`、`reason_code`、`reason_text`、`status`、`occurred_at` | 售后处理进度可查；`reason_text` 必须先通过个人信息检查 |
 | 退款事实（阶段 14 已启用为快照） | `REFUND_DETAIL`（2026-09-10 起启用，见 §10） | 单实体域批次：表头/状态/原因代码/金额校验后发布为 `public-synthetic-refund` 版本 | 已启用最小字段：`refund_id`、`order_id`、`refund_status`、`refund_reason_code`、`applied_at`、`refund_amount` | 仅按退款单编号返回受控快照（`controlled_fact`）；净销售额/退款率/退款金额聚合仍未启用（拒答码 `MISSING_REFUND_FACTS`）；取消订单不等于退款 |
 | 成本 | `COST`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `order_detail_id`、`product_id`、`cost_amount`、`cost_effective_at` | 正式毛利/毛利率按已确认公式启用；不向后倒写既有记录利润 |
 | 分润/佣金结算 | `SETTLEMENT`（待加入） | 接收层拒绝：`UPLOAD_ENTITY_KIND_REJECTED` | `settlement_id`、`order_detail_id`、`share_amount`、`settlement_status`、`settled_at`、`rule_version` | 分润金额按结算事实聚合；比例规则仅用于核对，不代替结算记录 |
 
-在任一类型启用前，对应问题的受控行为均为稳定拒答，原因码固定为：`MISSING_INVENTORY_SNAPSHOT`、`MISSING_AFTERSALE_FACTS`、`MISSING_REFUND_FACTS`、`MISSING_COST_FACTS`、`MISSING_SHARE_SETTLEMENT_FACTS`；售后规则/政策文档类查询在无已授权文档时返回`MISSING_AUTHORIZED_AFTERSALES_RULES`（Q017）。
+未启用事实对应问题的受控行为仍为稳定拒答，原因码固定为：`MISSING_AFTERSALE_FACTS`、`MISSING_REFUND_FACTS`、`MISSING_COST_FACTS`、`MISSING_SHARE_SETTLEMENT_FACTS`；库存问答在快照查询链路尚未接入前也继续返回`MISSING_INVENTORY_SNAPSHOT`，避免把“可上传”误表述成“已可回答”。售后规则/政策文档类查询在无已授权文档时返回`MISSING_AUTHORIZED_AFTERSALES_RULES`（Q017）。
 
 ## 9. 第一版用户操作流程
 
@@ -275,3 +281,18 @@
 - 提交后仍必须按现有完整流水线执行：私有 staging → 字段/敏感字段/主键/外键/金额与日期校验 → 候选版本 → 对账与索引 Checkpoint → 原子发布。预检返回的发布检查点说明不得替代该流水线。
 - 失败任务可由**创建人**在同一批次下创建下一次尝试，最多 3 次；新任务只复制受控文件引用与清单指纹并重新投递内部 `task_id`，不复制或展示业务内容。只有尚未被 Worker 领取的 `pending` 任务可取消；取消会形成受控终态和安全报告，绝不发布候选版本。
 - 上述能力仅在公开合成测试与本机受控环境自动验证。真实数据导入前仍须遵守本文件第 6 节的来源、授权、脱敏、对账与隔离门禁，并另做 Pilot PostgreSQL 与负责人浏览器验收。
+
+## 13. 外部系统连接草稿（阶段 15）
+
+连接草稿只记录来源选择与后续接入计划，不能直接创建`import_batch`、读取第三方数据或把系统时间伪装为
+数据新鲜度。每条草稿必须包含受控目录内的来源、手动上传模板、同步方式、授权方式、计划频率，以及非敏感的
+连接名称、资源名称/ID和授权登记引用。
+
+1. 直连方式（定时拉取、事件推送）的保存结果一律为`authorization_required`；在另行完成授权、字段映射、
+   测试和负责人验收前，不得创建后台同步任务或显示“已连通”。
+2. 手动导出方式保存为`manual_export_ready`，只表示可从该来源导出 CSV 后按现有受理路径上传；仍需独立
+   输入导出编号、业务日期、文件和授权登记引用。
+3. 凭据、密码、Cookie、OAuth 回调信息、外部 API 地址和原始业务内容不得进入草稿、日志、响应或截图。
+   草稿列表仅返回当前负责人自己的安全摘要，不回显资源名称/ID或授权登记引用。
+4. 接入任一真实第三方系统前，仍须满足本合同的来源、用途、最小字段、时区、完整快照/游标、敏感字段、
+   对账、限流、失败恢复和审计门禁，并以单独迁移和测试实现；连接草稿不构成授权或验收证据。

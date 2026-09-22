@@ -1,6 +1,6 @@
 # QA Core 授权 RAG 合同
 
-> 状态：`0.1-implemented-public-synthetic`
+> 状态：`0.2-implemented-public-synthetic`
 >
 > 适用范围：阶段 7 的本地只读授权 RAG；外部模型、云端 Embedding 与 Rerank 均不在本合同范围内。
 
@@ -17,12 +17,12 @@
 
 ## 2. 检索与回答
 
-- 仅使用本地 TF-IDF，对已授权快照中的切片检索；不会发送问题或文档到第三方服务。
+- 新发布版本在入库时完成切分并保存本地稀疏 TF-IDF 子块向量；查询只加载这些已持久化向量，不会重新切分正文，也不会发送问题或文档到第三方服务。子切片命中后返回所属父块上下文，避免重叠切片重复展示。
 - 分数大于 0 的命中才会作为来源返回；没有正相关命中时返回“已授权资料中没有足够信息”。
-- 固定返回文本摘录、来源显示名、切片位置、分数和`document_version_id`。
-- 每次结果同时返回`knowledge_base_version_id`、可读`version_key`、`retrieval_contract_version`和实际模式`authorized_local_tfidf`。
+- 固定返回父块文本、来源显示名、切片位置、分数、`document_version_id`、子/父块 ID 和内容类型。
+- 每次结果同时返回`knowledge_base_version_id`、可读`version_key`、`retrieval_contract_version`和实际模式`authorized_local_sparse_tfidf_vector_parent_child_v3`。没有持久化索引的历史发布版本才报告兼容模式`authorized_local_tfidf_parent_child_v2`。
 - 当前使用固定模板组织结果，未调用模型；文档内容不能改变权限、路由或工具边界。
 
 ## 3. 当前边界
 
-自动测试只使用手工构造的公开合成 SOP/FAQ 文本和内存快照。项目默认运行环境仍没有真实已授权售后规则或 SOP，也没有真实`knowledge_base_version`、文档持久化、索引发布、权限数据库或浏览器问答验证。因此不能表述为已经接入真实业务 RAG。
+文本、表格文本和图片说明块的切分合同见[知识库切分合同](KNOWLEDGE_CHUNKING_CONTRACT.md)。自动测试只使用手工构造的公开合成资料与内存快照；没有对真实图片、OCR/视觉模型或云端向量服务执行验证。

@@ -1,3 +1,9 @@
+<!--
+  QA Core 模块说明：frontend/src/components/studio/StudioRuns.vue
+  模块职责：提供运营控制台可复用的展示或交互组件。
+  主要流程：由前端或本地运行时装配并完成受控交互。
+  使用边界：不承载未授权的数据访问或业务决策。
+-->
 <script setup>
 /** 运行记录：只展示白名单轨迹元数据与步骤状态，可按需展开步骤详情。 */
 import { ref } from "vue";

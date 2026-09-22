@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/yanghongliang1010-stack/nes-ai-qa-core/actions/workflows/ci.yml/badge.svg)](https://github.com/yanghongliang1010-stack/nes-ai-qa-core/actions/workflows/ci.yml)
 
-Pi Agent 融合分支的完整专项实施规范见 [`PI_AGENT_PROJECT.md`](PI_AGENT_PROJECT.md)，融合现状、冲突项与改进顺序见 [`docs/project/PI_AGENT_FUSION_ASSESSMENT.md`](docs/project/PI_AGENT_FUSION_ASSESSMENT.md)。
+Pi Agent 融合分支的完整专项实施规范见 [`PI_AGENT_PROJECT.md`](PI_AGENT_PROJECT.md)，融合现状、冲突项与改进顺序见 [`docs/project/PI_AGENT_FUSION_ASSESSMENT.md`](docs/project/PI_AGENT_FUSION_ASSESSMENT.md)。当前运行、文档和公开数据的最终核对见 [`docs/project/FINAL_DOCUMENTATION_AND_DATA_ACCEPTANCE.md`](docs/project/FINAL_DOCUMENTATION_AND_DATA_ACCEPTANCE.md)。
 
 用 FastAPI 提供接口，将问题路由到知识库、商品、订单、文档或人工确认流程，并以 `session_id` 隔离会话状态。
 
-> **来源说明：** 本仓库是 2026 年根据 NES-AI 前置问答阶段的能力边界重新整理的独立开源演示版。它不是 2025 年的原始生产代码仓库。仓库只证明当前公开代码可运行、可测试的能力。
+> **来源说明：** 本仓库是根据 NES-AI 前置问答阶段的能力边界重新整理的独立开源演示版。
 
 无需 Docker，无需本地大模型；没有 API Key 也能完成全部本地演示。配置阿里云百炼后，可选用 `text-embedding-v4` 做语义向量检索，再由 `qwen3-rerank` 重排候选片段。
 
@@ -21,12 +21,13 @@ Pi Agent 融合分支的完整专项实施规范见 [`PI_AGENT_PROJECT.md`](PI_A
 | 人工确认 | 退款、退货、取消、改地址等高风险动作拦截 | 只提示人工核验，绝不修改订单或资金状态 |
 | 会话状态 | `session_id`隔离的实体、任务与有限偏好；Pilot 可将白名单上下文持久化到 PostgreSQL | 不保存完整问题、答案、Prompt、思维链或业务明细；支持 TTL 与主动清除 |
 | 指代消解 | 将“这个订单”“它的库存”等补全为最近实体编号 | 简单规则，不是通用语义指代模型 |
-| 本地多 Agent | Supervisor 按固定图编排 13 个版本化 Agent、9 条工作流、26 项运行时 Skill 与 10 个只读 Tool | 不允许 Agent 自由生成工具或越权写入；当前业务工具使用公开合成 Mock 数据 |
-| Agent Studio | 登录后查看 Agent、职责 Skill、工作流版本、运行轨迹和合成评测基线 | 浏览器视觉验收仍需负责人执行，不能据 API 回归宣称完整交互验收 |
+| 本地多 Agent | Supervisor / 固定 DAG 编排 13 个版本化 Agent、9 条工作流、26 项运行时 Skill 与 11 个只读 Tool | 不允许 Agent 自由生成工具或越权写入；当前业务工具使用公开合成 Mock 数据 |
+| 短时响应缓存 | 独立只读问答的进程内 HMAC 隔离、TTL/LRU 与同键 single-flight 合并 | 默认 45 秒、512 项；按用户、运行时和数据/知识版本隔离；上下文追问、拒答、错误和降级不缓存 |
+| Agent Studio | 登录后查看 Agent、职责 Skill、工作流版本、运行轨迹和合成评测基线 | 负责人已完成本机浏览器 Gate 4；不等同真实业务系统、生产流量或 SaaS 验收 |
 
 ## 明确未实现
 
-本仓库没有实现 Milvus、Java/Spring Boot、RocketMQ、LoRA 微调、真实支付/订单写入、完整 RBAC、多租户、生产级监控或生产 SLA。当前多 Agent 是本机固定图与最小权限实现，不是可任意扩展工具、跨租户调度或云端托管的 SaaS 平台。这些能力不能从本演示仓库推断出来。
+本仓库没有实现 Milvus、Java/Spring Boot、RocketMQ、LoRA 微调、真实支付/订单写入、完整 RBAC、多租户、生产级监控或生产 SLA。当前多 Agent 是本机固定图与最小权限实现，不是可任意扩展工具、跨租户调度或云端托管的 SaaS 平台。
 
 ## 请求流程
 
@@ -86,7 +87,7 @@ flowchart LR
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-zsh scripts/start_local_demo.sh
+zsh backend/scripts/start_local_demo.sh
 ```
 
 浏览器打开：
@@ -101,11 +102,11 @@ http://127.0.0.1:8010/docs
 curl http://127.0.0.1:8010/api/v1/health/live
 ```
 
-停止演示：`zsh scripts/stop_local_demo.sh`。详细的前提、日志位置、失败处理和安全边界见[本地演示运行手册](docs/project/LOCAL_DEMO_RUNBOOK.md)。`live=ok`只代表 Python 进程响应，不能代替登录、真实数据导入或正式依赖就绪。
+停止演示：`zsh backend/scripts/stop_local_demo.sh`。详细的前提、日志位置、失败处理和安全边界见[本地演示运行手册](docs/project/LOCAL_DEMO_RUNBOOK.md)。`live=ok`只代表 Python 进程响应，不能代替登录、真实数据导入或正式依赖就绪。
 
 ## 最短演示路径
 
-先在 Swagger 使用 `POST /api/v1/documents` 上传 `data/ecommerce_faq.txt`，再依次调用 `POST /api/v1/chat`。
+先在 Swagger 使用 `POST /api/v1/documents` 上传 `backend/data/ecommerce_faq.txt`，再依次调用 `POST /api/v1/chat`。
 
 ### 1. 商品查询与追问
 
@@ -145,7 +146,7 @@ curl http://127.0.0.1:8010/api/v1/health/live
 .venv/bin/python ecommerce_demo.py
 ```
 
-面试录屏可直接照着 [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) 的 3 分钟时间轴操作和讲解。
+录屏可直接照着 [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) 的 3 分钟时间轴操作和讲解。
 
 ## API
 
@@ -156,8 +157,9 @@ curl http://127.0.0.1:8010/api/v1/health/live
 | GET | `/api/v1/health/ready` | 报告当前环境的可用范围；Pilot 未实现依赖会明确返回未就绪 |
 | GET | `/api/v1/system/metrics/api` | 查看本进程 API 请求量、4xx/5xx 比例和延迟聚合；不返回请求或业务明细 |
 | GET | `/api/v1/system/metrics/imports` | 查看导入尝试成功/失败率、等待队列深度和最老等待时间；需配置任务数据库 |
-| GET | `/api/v1/system/metrics/ai` | 查看 RAG 无结果、降级、模型调用/Token 和 embedding 缓存聚合；不返回内容 |
+| GET | `/api/v1/system/metrics/ai` | 查看 RAG 无结果、降级、模型调用/Token，以及 `embedding_vector` / `query_response` 缓存聚合；不返回内容 |
 | POST | `/api/v1/auth/login` | 管理员登录并建立 HttpOnly Cookie 会话 |
+| GET / PUT | `/api/v1/auth/profile` / `/api/v1/auth/profile/preferences` | 读取当前账号的安全资料摘要，并保存语言/主题偏好；不返回或存储联系方式正文、密码与令牌 |
 | GET | `/api/v1/agents/platform` | 查看多 Agent 执行引擎、运行时和持久化状态 |
 | GET | `/api/v1/agents` | 查看版本化 Agent、职责 Skill 与最小工具权限 |
 | GET | `/api/v1/workflows` | 查看固定工作流定义；草稿、校验、版本差异与发布另有受控接口 |
@@ -176,31 +178,31 @@ curl http://127.0.0.1:8010/api/v1/health/live
 运行自动检查：
 
 ```bash
-zsh scripts/run_stability_release_checks.sh
+zsh backend/scripts/run_stability_release_checks.sh
 ```
 
 该入口会显式覆盖本机 Pilot 的`.env`，以`test`公开合成配置（包括强制
 `QA_CORE_CATALOG_SOURCE=bundled`）执行全量回归、静态检查和 Mock Agent→Tool
-烟测；不会连接 Pilot PostgreSQL、调用 DeepSeek 或消耗额度。不要在已配置 Pilot
+烟测、短时响应缓存并发合并和 Connector 有界负载；不会连接 Pilot PostgreSQL、调用 DeepSeek 或消耗额度。不要在已配置 Pilot
 的终端直接裸跑`unittest discover`，否则环境变量可能让隔离测试误用 Pilot 配置。
 
 运行本地基准：
 
 ```bash
-.venv/bin/python benchmarks/run_benchmark.py
+cd backend && ../.venv/bin/python -m benchmarks.run_benchmark
 ```
 
-最新固定样本结果见 [`benchmarks/results/latest.json`](benchmarks/results/latest.json)。该脚本使用 20 条检索问题和 25 条规则路由问题；这些数字只用于本地回归，不代表生产回答准确率、真实用户满意度、云端模型质量、并发能力或 SLA。30 轮 Token 对比也是模拟文本量，不是实际 API 账单。
+最新固定样本结果见 [`backend/benchmarks/results/latest.json`](backend/benchmarks/results/latest.json)。该脚本使用 20 条检索问题和 25 条规则路由问题；这些数字只用于本地回归，不代表生产回答准确率、真实用户满意度、云端模型质量、并发能力或 SLA。30 轮 Token 对比也是模拟文本量，不是实际 API 账单。
 
 配置百炼后，可以显式运行真实云端固定样本评测：
 
 ```bash
-RUN_BAILIAN_BENCHMARK=1 .venv/bin/python benchmarks/run_cloud_benchmark.py
+cd backend && RUN_BAILIAN_BENCHMARK=1 ../.venv/bin/python -m benchmarks.run_cloud_benchmark
 ```
 
 该脚本会产生真实调用，只在确认免费额度后运行；若任一问题发生降级，脚本不会把结果写成云端指标。
 
-2026-08-12 的可复核结果见 [`benchmarks/results/cloud_latest.json`](benchmarks/results/cloud_latest.json)：5 篇单段公开演示文档、20 条固定人工标注问题全部命中标注来源 Top-1；本次在线检索平均 524.41ms，P95 599.30ms，不含离线索引和答案生成。由于语料只有 5 篇且有效候选覆盖全部文档，该结果只证明当前云端链路和固定样本回归通过，不能证明 Embedding 召回增益、Rerank 增益、回答准确率或生产 SLA。
+2026-08-12 的可复核结果见 [`backend/benchmarks/results/cloud_latest.json`](backend/benchmarks/results/cloud_latest.json)：5 篇单段公开演示文档、20 条固定人工标注问题全部命中标注来源 Top-1；本次在线检索平均 524.41ms，P95 599.30ms，不含离线索引和答案生成。由于语料只有 5 篇且有效候选覆盖全部文档，该结果只证明当前云端链路和固定样本回归通过，不能证明 Embedding 召回增益、Rerank 增益、回答准确率或生产 SLA。
 
 ## 可选阿里云百炼检索
 
@@ -223,12 +225,12 @@ BAILIAN_API_HOST=https://llm-你的WorkspaceId.cn-beijing.maas.aliyuncs.com
 先用两次小请求验证配置：
 
 ```bash
-.venv/bin/python scripts/verify_bailian.py
+cd backend && ../.venv/bin/python -m scripts.verify_bailian
 ```
 
 旧版 macOS 上的 Python 可能没有自动绑定系统根证书；本项目通过 `certifi` 显式加载可信 CA，并保持证书校验和主机名检查开启。若脚本仍返回 `network_error`，请检查 VPN、网络过滤或百炼域名连通性；不要用关闭 SSL 校验的方式绕过。
 
-再重启服务。第一次知识问答会给现有文档生成向量，之后从本机 `data/.cache/` 读取文档向量，只需继续向量化新问题。更换模型、向量维度或文档内容会自动产生新的缓存条目。
+再重启服务。第一次知识问答会给现有文档生成向量，之后从本机 `backend/data/.cache/` 读取文档向量，只需继续向量化新问题。更换模型、向量维度或文档内容会自动产生新的缓存条目。
 
 降级顺序：Rerank 失败保留 Embedding 排序；Embedding 失败回退 TF-IDF；没有 Key 时不发网络请求。响应会返回 `retrieval_mode`、`rerank_applied` 和固定类别的 `degraded_reason`，不会返回密钥或云端原始错误正文。
 
@@ -239,39 +241,28 @@ Embedding/Reranker 只负责检索，不等于最终大模型生成。需要生�
 ## 项目结构
 
 ```text
-app/
-├── main.py          # /api/v1 接口与旧路径兼容
-├── service.py       # 路由后的业务编排
-├── routing.py       # 五类可解释意图路由
-├── commerce.py      # 商品和订单只读数据适配器
-├── memory.py        # 会话隔离、关键事实、简单指代消解
-├── chat.py          # 云端模型调用与无 Key 检索兜底
-├── retrieval.py     # 文本切分、统一检索接口与轻量 TF-IDF
-├── bailian.py       # 百炼 Embedding/Rerank、缓存、重试和分级降级
-├── document_store.py
-├── tools.py
-└── schemas.py
-data/
-├── products.json
-├── orders.json
-└── ecommerce_faq.txt
 frontend/            # 运营控制台源码（Vue 3 + Vite）
 ├── src/             # 视图、组件、设计令牌与 API 客户端
-└── vite.config.js   # 构建产物直接写入 app/static/
-benchmarks/          # 固定本地回归口径
-scripts/             # 百炼最小连通性验证
-docs/                # 使用说明与架构演进边界
-tests/               # unittest 自动检查
-ecommerce_demo.py    # 无 Key 多轮演示
+└── vite.config.js   # 构建产物直接写入 backend/app/static/
+backend/             # 所有后端运行、验证和本地运行时代码
+├── app/             # FastAPI、RAG、导入、权限和智能体服务
+├── data/            # 公开合成数据与固定回归夹具
+├── migrations/      # Alembic 迁移
+├── tests/           # unittest 自动检查
+├── scripts/         # 启动、运维、验收和演练入口
+├── benchmarks/      # 固定本地回归口径
+├── agent_skills/    # Agent 职责说明
+└── pi-runtime/      # Pi RPC 本地运行时
+docs/                # 项目说明、合同与历史证据（非业务代码）
 ```
 
 ### 运营控制台（前端）
 
-页面由 `app/static/` 下的构建产物直接提供，**运行时不需要 Node 或 npm**。
+页面由 `backend/app/static/` 下的构建产物直接提供，**运行时不需要 Node 或 npm**。
 只有修改界面时才需要重建：
 
 ```bash
-cd frontend && npm install && npm run build   # 产物写入 app/static/
+cd frontend && npm install && npm run build   # 产物写入 backend/app/static/
 ```
 
 前端技术栈、设计令牌、交互约定与验收清单见
