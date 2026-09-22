@@ -17,7 +17,7 @@ Read these files completely before changing project state:
 
 Then inspect the current Git worktree and the files directly relevant to the next task. Existing user changes are not disposable.
 
-If the work touches real data, uploads, cloud models, logs, exports or backups, also read `../../../docs/project/DATA_INTAKE.md` and [references/real-data-safety.md](references/real-data-safety.md).
+If the work touches real data, uploads, cloud models, logs, exports or backups, also read `../../../docs/DATA_GOVERNANCE.md` and [references/real-data-safety.md](references/real-data-safety.md).
 
 If deciding whether a phase or capability is complete, read [references/evidence-gates.md](references/evidence-gates.md).
 

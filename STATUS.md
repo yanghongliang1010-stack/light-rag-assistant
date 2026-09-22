@@ -1,6 +1,6 @@
 # QA Core 当前状态
 
-> 更新日期：2026-09-22。本文是当前快照，不作为逐次开发日志；详细设计、历史验收和运行合同见 `docs/project/`。
+> 更新日期：2026-09-22。本文是当前快照，不作为逐次开发日志；当前设计、运行、数据治理、开发与验证说明见 `docs/`。
 
 ## 当前运行快照
 
@@ -33,7 +33,7 @@
 
 ## 最近验证
 
-- 完整公开合成回归：618 项通过、1 项跳过；测试运行于 `QA_CORE_ENV=test`，未读取 Pilot 私有数据或调用外部模型。
+- 完整公开合成回归命令以退出码 0 完成，本次收集 517 个测试用例；测试运行于 `QA_CORE_ENV=test`，未读取 Pilot 私有数据或调用外部模型。
 - 定向公开合成回归：认证、迁移、导入迁移与 Web 契约共 41 项通过。
 - `npm run build` 通过，构建产物已写入 `backend/app/static/`；`git diff --check` 通过。
 - Pilot 本机 API：存活、就绪、首页均为 200；个人中心未登录读取为 401、无 CSRF 写入为 403。
@@ -50,8 +50,7 @@
 
 执行 `TASKS.md` 的“浏览器验收：控制台与个人中心”。完成后只记录验收结果与未解决问题；不要把界面验收扩大为真实 Connector、外部模型或业务写入授权。
 
-## 详细资料索引
+## 文档索引
 
-- [运行与恢复](docs/project/FINAL_OPERATION_PROFILE.md) · [最终操作手册](docs/project/FINAL_HANDOFF.md) · [部署计划](docs/project/DEPLOYMENT_PLAN.md)
-- [前端控制台](docs/project/FRONTEND_CONSOLE.md) · [数据导入合同](docs/project/DATA_IMPORT_CONTRACT.md) · [安全边界](docs/project/SECURITY_BOUNDARY.md)
-- [架构](docs/project/ARCHITECTURE.md) · [证据矩阵](docs/project/EVIDENCE_MATRIX.md) · [迁移与管理员](docs/project/MIGRATION_ADMIN_BOOTSTRAP.md)
+- [架构](docs/ARCHITECTURE.md) · [本机运行](docs/OPERATIONS.md) · [数据与知识库治理](docs/DATA_GOVERNANCE.md)
+- [开发与维护](docs/DEVELOPMENT.md) · [验证记录与证据边界](docs/VALIDATION.md)

@@ -1,6 +1,6 @@
 # QA Core direct dependency pin set, reviewed 2026-08-23.
 # Install only after a separate authorization: python -m pip install -r requirements.txt
-# This is not a hash-verified, platform-specific artifact lock; see docs/project/DEPENDENCY_POLICY.md.
+# This is not a hash-verified, platform-specific artifact lock; see docs/DEVELOPMENT.md.
 
 # HTTP API and current public demo
 fastapi==0.141.1
