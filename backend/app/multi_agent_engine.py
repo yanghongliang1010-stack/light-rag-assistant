@@ -54,7 +54,7 @@ from app.multi_agent_control_plane import (
     WorkflowStepDefinition,
 )
 from app.observability import log_event
-from app.routing import RouteDecision, route_question
+from app.routing import TREND_RANGE_PATTERN, RouteDecision, route_question
 from app.service import (
     AssistantResult,
     _asks_aftersales_rules,
@@ -1185,6 +1185,37 @@ class FixedGraphExecutionEngine:
             artifacts[output_step_key] = replace(
                 artifacts[output_step_key], status="failed", reason_code=verdict_reason
             )
+        if decision.intent is Intent.MIXED_ANALYSIS and output_step_key is not None:
+            evidence_verdict = self._evidence_guard.evaluate(
+                intent=decision.intent,
+                artifacts=artifacts.values(),
+                runtime_rules=self._runtime_rules_for_agent("evidence-guard", decision.intent),
+            )
+            metric = next(
+                (
+                    item.metric_result
+                    for item in artifacts.values()
+                    if item.metric_result is not None
+                ),
+                None,
+            )
+            rag = next(
+                (item.rag_result for item in artifacts.values() if item.rag_result is not None),
+                None,
+            )
+            if evidence_verdict.passed and metric is not None and rag is not None:
+                return replace(
+                    result,
+                    answer=render_evidence_only_bundle(_EvidenceView(metric, rag)),
+                    sources=rag.sources,
+                    metric_evidence=metric.evidence,
+                    rag_evidence=rag.evidence,
+                    answer_mode="mixed_evidence_only",
+                    degraded_reason="OUTPUT_GUARD_REJECTED",
+                    prompt_contract_version=None,
+                    model_runtime_mode="TEMPLATE_ONLY",
+                    model_runtime_ref=None,
+                ), artifacts
         boundary = unavailable_boundary("OUTPUT_GUARD_REJECTED")
         return self._boundary_result(boundary, session_id, question, resolved, decision), artifacts
 
@@ -1256,13 +1287,17 @@ class FixedGraphExecutionEngine:
 
         # 阶段 14：域指标（财务/CRM）与近 N 天趋势（数据分析）
         if decision.intent in {Intent.FINANCE_METRIC, Intent.CRM_METRIC} and metric is not None:
+            is_trend = TREND_RANGE_PATTERN.search(resolved) is not None
             return self._assemble_metric_success(
-                answer=render_metric_query_result(metric),
+                answer=render_trend_query_result(metric)
+                if is_trend
+                else render_metric_query_result(metric),
                 session_id=session_id,
                 question=question,
                 resolved=resolved,
                 decision=decision,
                 metric=metric,
+                answer_mode="controlled_trend" if is_trend else "controlled_metric",
             )
         if decision.intent is Intent.TREND_METRIC and metric is not None:
             return self._assemble_metric_success(

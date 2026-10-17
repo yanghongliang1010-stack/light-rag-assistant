@@ -1,0 +1,4036 @@
+{
+  "provenance": "public-synthetic-isolated-server",
+  "responses": {
+    "/api/v1/products": [
+      {
+        "product_key": "d9db4ef0-d007-4427-8a0a-c06d2f0d4dde",
+        "product_id": "P1003",
+        "source_system": "manual_retail_csv",
+        "name": "星轨机械键盘",
+        "category_name": "演示商品",
+        "price": 529.0,
+        "status": "在售",
+        "description": "87 键热插拔机械键盘，演示数据。",
+        "department_name": "未分配",
+        "row_version": 1,
+        "origin": "demo",
+        "origin_batch_id": null,
+        "updated_at": "2026-10-14T14:59:24.193680+00:00",
+        "stock": 12,
+        "stock_snapshot_at": "2026-01-15T12:00:00",
+        "sales": null
+      },
+      {
+        "product_key": "4a75b27c-e911-4d88-bb08-881491e6ccdc",
+        "product_id": "P1002",
+        "source_system": "manual_retail_csv",
+        "name": "云朵保温杯",
+        "category_name": "演示商品",
+        "price": 89.0,
+        "status": "暂时缺货",
+        "description": "容量 500ml，演示数据。",
+        "department_name": "未分配",
+        "row_version": 1,
+        "origin": "demo",
+        "origin_batch_id": null,
+        "updated_at": "2026-10-14T14:59:24.184235+00:00",
+        "stock": 0,
+        "stock_snapshot_at": "2026-01-15T12:00:00",
+        "sales": null
+      },
+      {
+        "product_key": "363c0cb7-868d-4617-9fc5-132190fea195",
+        "product_id": "P1001",
+        "source_system": "manual_retail_csv",
+        "name": "轻羽降噪耳机",
+        "category_name": "演示商品",
+        "price": 399.0,
+        "status": "在售",
+        "description": "支持主动降噪和双设备连接，演示数据。",
+        "department_name": "未分配",
+        "row_version": 1,
+        "origin": "demo",
+        "origin_batch_id": null,
+        "updated_at": "2026-10-14T14:59:24.164349+00:00",
+        "stock": 28,
+        "stock_snapshot_at": "2026-01-15T12:00:00",
+        "sales": null
+      }
+    ],
+    "/api/v1/catalog/config": {
+      "default_source_system": "manual_retail_csv",
+      "sources": [
+        "manual_retail_csv"
+      ],
+      "revision": 4,
+      "mode": "demo"
+    },
+    "/api/v1/catalog/revision": {
+      "revision": 4
+    },
+    "/api/v1/catalog/imports": [],
+    "/api/v1/imports/capabilities": {
+      "catalog_version": "import-capabilities-v1",
+      "manual_upload_profiles": [
+        {
+          "key": "retail_sales_detail",
+          "display_name": "销量明细",
+          "description": "上传商品主表与订单明细；适用于按上传批次更新的销量和销售额。",
+          "entity_kinds": [
+            "PRODUCT_MASTER",
+            "ORDER_DETAIL"
+          ],
+          "schema_version": "qa-core-retail-detail-v1",
+          "default_source_system": "manual_retail_csv",
+          "recommended_batch_type": "DAILY_PARTITION_SNAPSHOT",
+          "availability": "available"
+        },
+        {
+          "key": "inventory_snapshot",
+          "display_name": "库存快照",
+          "description": "上传一个时点的商品可用、锁定和在途库存；不是平台实时推送。",
+          "entity_kinds": [
+            "INVENTORY_SNAPSHOT"
+          ],
+          "schema_version": "qa-core-inventory-snapshot-v1",
+          "default_source_system": "manual_inventory_csv",
+          "recommended_batch_type": "DAILY_PARTITION_SNAPSHOT",
+          "availability": "available"
+        }
+      ],
+      "connectors": [
+        {
+          "key": "feishu_bitable",
+          "display_name": "飞书多维表格",
+          "category": "协同与表格",
+          "source_system": "feishu_bitable",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "app_credential",
+              "display_name": "应用凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "dingtalk_sheet",
+          "display_name": "钉钉表格",
+          "category": "协同与表格",
+          "source_system": "dingtalk_sheet",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "app_credential",
+              "display_name": "应用凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "wecom_sheet",
+          "display_name": "企业微信表格",
+          "category": "协同与表格",
+          "source_system": "wecom_sheet",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "app_credential",
+              "display_name": "应用凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "salesforce",
+          "display_name": "Salesforce",
+          "category": "CRM",
+          "source_system": "salesforce",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "hubspot",
+          "display_name": "HubSpot",
+          "category": "CRM",
+          "source_system": "hubspot",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "zoho_crm",
+          "display_name": "Zoho CRM",
+          "category": "CRM",
+          "source_system": "zoho_crm",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "xiaoshouyi",
+          "display_name": "销售易",
+          "category": "CRM",
+          "source_system": "xiaoshouyi",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "fenxiangxiaoke",
+          "display_name": "纷享销客",
+          "category": "CRM",
+          "source_system": "fenxiangxiaoke",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "kingdee",
+          "display_name": "金蝶云",
+          "category": "ERP",
+          "source_system": "kingdee",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "应用凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "yonyou",
+          "display_name": "用友",
+          "category": "ERP",
+          "source_system": "yonyou",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "应用凭据授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "shopify",
+          "display_name": "Shopify",
+          "category": "电商",
+          "source_system": "shopify",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "youzan",
+          "display_name": "有赞",
+          "category": "电商",
+          "source_system": "youzan",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "douyin_shop",
+          "display_name": "抖店",
+          "category": "电商",
+          "source_system": "douyin_shop",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "taobao_shop",
+          "display_name": "淘宝/天猫",
+          "category": "电商",
+          "source_system": "taobao_shop",
+          "availability": "authorization_required",
+          "transport": "可先导出 CSV 手动上传；直连需另行授权",
+          "supported_upload_profiles": [
+            "retail_sales_detail",
+            "inventory_snapshot"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权",
+              "availability": null
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权",
+              "availability": null
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "manual_export_csv",
+              "display_name": "导出 CSV 后手动上传",
+              "availability": "available"
+            },
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入",
+              "availability": null
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次",
+              "availability": null
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）",
+              "availability": null
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        }
+      ]
+    },
+    "/api/v1/imports/tasks": [
+      {
+        "target_module": null,
+        "task_id": "949ceddb-89b7-4b81-913f-5d122387f534",
+        "batch_id": "5f127d1a-81d0-43f5-8bbc-7c2e83efafa1",
+        "state": "completed",
+        "state_label": "已完成",
+        "attempt_no": 1,
+        "created_at": "2026-10-14T14:59:24.207389",
+        "state_changed_at": "2026-10-14T14:59:24.248919",
+        "finished_at": "2026-10-14T14:59:24.248919",
+        "completed_step_count": 7,
+        "total_step_count": 9,
+        "latest_completed_step": {
+          "key": "INDEX_VERIFIED_OR_NA",
+          "label": "索引已验证或无需建立",
+          "completed_at": "2026-10-14T14:59:24.248919"
+        },
+        "completed_steps": [
+          {
+            "key": "MANIFEST_LOCKED",
+            "label": "导入清单已确认",
+            "completed_at": "2026-10-14T14:59:24.207389"
+          },
+          {
+            "key": "INPUTS_VERIFIED",
+            "label": "导入文件已核验",
+            "completed_at": "2026-10-14T14:59:24.248919"
+          },
+          {
+            "key": "SCHEMA_AND_KEYS_VALIDATED",
+            "label": "字段与主键已校验",
+            "completed_at": "2026-10-14T14:59:24.248919"
+          },
+          {
+            "key": "CANDIDATE_VERSION_ALLOCATED",
+            "label": "候选数据版本已创建",
+            "completed_at": "2026-10-14T14:59:24.248919"
+          },
+          {
+            "key": "RECONCILIATION_PASSED",
+            "label": "数据核对已通过",
+            "completed_at": "2026-10-14T14:59:24.248919"
+          },
+          {
+            "key": "INDEX_REQUIREMENT_DECIDED",
+            "label": "索引要求已确认",
+            "completed_at": "2026-10-14T14:59:24.248919"
+          },
+          {
+            "key": "INDEX_VERIFIED_OR_NA",
+            "label": "索引已验证或无需建立",
+            "completed_at": "2026-10-14T14:59:24.248919"
+          }
+        ],
+        "failed_step": null,
+        "failure_message": null,
+        "recommended_action": null,
+        "can_retry": false,
+        "can_cancel": false
+      }
+    ],
+    "/api/v1/external/capabilities": {
+      "connectors": [
+        {
+          "key": "synthetic_external_api",
+          "display_name": "演示外部 API",
+          "category": "演示",
+          "source_system": "synthetic_external",
+          "availability": "available",
+          "transport": "本机模拟 API · 演示数据",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "public_fixture",
+              "display_name": "公开合成数据，无需凭据"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "API 拉取",
+              "availability": "available"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需同步"
+            }
+          ],
+          "resource_reference_hint": "catalog-v1 或 catalog-v2；切换版本可演示商品更新。"
+        },
+        {
+          "key": "feishu_bitable",
+          "display_name": "飞书多维表格",
+          "category": "协同与表格",
+          "source_system": "feishu_bitable",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "app_credential",
+              "display_name": "应用凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "dingtalk_sheet",
+          "display_name": "钉钉表格",
+          "category": "协同与表格",
+          "source_system": "dingtalk_sheet",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "app_credential",
+              "display_name": "应用凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "wecom_sheet",
+          "display_name": "企业微信表格",
+          "category": "协同与表格",
+          "source_system": "wecom_sheet",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "app_credential",
+              "display_name": "应用凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "salesforce",
+          "display_name": "Salesforce",
+          "category": "CRM",
+          "source_system": "salesforce",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "hubspot",
+          "display_name": "HubSpot",
+          "category": "CRM",
+          "source_system": "hubspot",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "zoho_crm",
+          "display_name": "Zoho CRM",
+          "category": "CRM",
+          "source_system": "zoho_crm",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "xiaoshouyi",
+          "display_name": "销售易",
+          "category": "CRM",
+          "source_system": "xiaoshouyi",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "fenxiangxiaoke",
+          "display_name": "纷享销客",
+          "category": "CRM",
+          "source_system": "fenxiangxiaoke",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "API 凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "kingdee",
+          "display_name": "金蝶云",
+          "category": "ERP",
+          "source_system": "kingdee",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "应用凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "yonyou",
+          "display_name": "用友",
+          "category": "ERP",
+          "source_system": "yonyou",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "OAuth 2.0 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "应用凭据授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "shopify",
+          "display_name": "Shopify",
+          "category": "电商",
+          "source_system": "shopify",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "youzan",
+          "display_name": "有赞",
+          "category": "电商",
+          "source_system": "youzan",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "douyin_shop",
+          "display_name": "抖店",
+          "category": "电商",
+          "source_system": "douyin_shop",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        },
+        {
+          "key": "taobao_shop",
+          "display_name": "淘宝/天猫",
+          "category": "电商",
+          "source_system": "taobao_shop",
+          "availability": "authorization_required",
+          "transport": "只读 API 接入 · 需要平台授权与适配器",
+          "supported_upload_profiles": [
+            "product_catalog"
+          ],
+          "auth_methods": [
+            {
+              "key": "oauth2",
+              "display_name": "店铺 OAuth 授权"
+            },
+            {
+              "key": "api_credential",
+              "display_name": "服务商应用授权"
+            }
+          ],
+          "sync_modes": [
+            {
+              "key": "api_poll",
+              "display_name": "定时 API 拉取",
+              "availability": "authorization_required"
+            },
+            {
+              "key": "webhook",
+              "display_name": "事件推送",
+              "availability": "authorization_required"
+            }
+          ],
+          "schedules": [
+            {
+              "key": "manual",
+              "display_name": "按需导入"
+            },
+            {
+              "key": "daily",
+              "display_name": "每日一次"
+            },
+            {
+              "key": "hourly",
+              "display_name": "每小时一次（直连启用后）"
+            }
+          ],
+          "resource_reference_hint": "填写非敏感的表格、对象、报表或资源名称/ID；不要填写访问凭据、密码、Cookie 或 API Key。"
+        }
+      ],
+      "datasets": [
+        {
+          "key": "product_catalog",
+          "display_name": "商品资料"
+        }
+      ]
+    },
+    "/api/v1/external/connections": [],
+    "/api/v1/knowledge-bases": [],
+    "/api/v1/system/status": {
+      "data_date": "2026-01-14 至 2026-01-15",
+      "data_batch": "public-synthetic-2026-01-v1",
+      "data_mode": "mock_public_synthetic",
+      "degraded": false,
+      "degradation_reason": "当前使用仓库内公开合成 Mock 系统；不读取 Pilot 业务数据，也不向 Mock 写入任何数据。"
+    },
+    "/api/v1/health/ready": {
+      "status": "ready",
+      "environment": "test",
+      "profile": "public_demo",
+      "components": [
+        {
+          "name": "public_demo",
+          "state": "READY",
+          "required": true,
+          "reason": "公开合成数据演示不依赖 PostgreSQL、Redis 或 Worker。"
+        },
+        {
+          "name": "database",
+          "state": "NOT_REQUIRED",
+          "required": false,
+          "reason": "正式数据库尚未接入公开演示链路。"
+        },
+        {
+          "name": "external_ai",
+          "state": "DISABLED_BY_POLICY",
+          "required": false,
+          "reason": "测试和默认本地演示未启用外部 AI 调用。"
+        }
+      ]
+    },
+    "/api/v1/system/metrics/api": {
+      "window_started_at": "2026-10-14T14:59:22.163204Z",
+      "total_requests": 13,
+      "client_error_requests": 0,
+      "server_error_requests": 0,
+      "client_error_rate": 0.0,
+      "server_error_rate": 0.0,
+      "latency": {
+        "sample_count": 13,
+        "average_ms": 25.54,
+        "min_ms": 1,
+        "max_ms": 244,
+        "p50_upper_bound_ms": 10,
+        "p95_upper_bound_ms": 250
+      },
+      "request_series": [
+        {
+          "endpoint_group": "auth",
+          "http_status_class": "2xx",
+          "outcome": "success",
+          "request_count": 1
+        },
+        {
+          "endpoint_group": "commerce",
+          "http_status_class": "2xx",
+          "outcome": "success",
+          "request_count": 1
+        },
+        {
+          "endpoint_group": "health",
+          "http_status_class": "2xx",
+          "outcome": "success",
+          "request_count": 2
+        },
+        {
+          "endpoint_group": "imports",
+          "http_status_class": "2xx",
+          "outcome": "success",
+          "request_count": 2
+        },
+        {
+          "endpoint_group": "knowledge",
+          "http_status_class": "2xx",
+          "outcome": "success",
+          "request_count": 1
+        },
+        {
+          "endpoint_group": "other",
+          "http_status_class": "2xx",
+          "outcome": "success",
+          "request_count": 5
+        },
+        {
+          "endpoint_group": "system",
+          "http_status_class": "2xx",
+          "outcome": "success",
+          "request_count": 1
+        }
+      ]
+    },
+    "/api/v1/system/metrics/imports": {
+      "observed_at": "2026-10-14T14:59:25.128288Z",
+      "completed_task_count": 1,
+      "failed_task_count": 0,
+      "terminal_task_count": 1,
+      "success_rate": 1.0,
+      "failure_rate": 0.0,
+      "queue_depth": 0,
+      "active_task_count": 0,
+      "oldest_pending_seconds": null,
+      "state_counts": {
+        "pending": 0,
+        "validating": 0,
+        "processing": 0,
+        "indexing": 0,
+        "completed": 1,
+        "failed": 0
+      }
+    },
+    "/api/v1/system/metrics/ai": {
+      "query_count": 0,
+      "degraded_response_count": 0,
+      "degraded_response_rate": 0.0,
+      "rag_search_count": 0,
+      "rag_no_result_count": 0,
+      "rag_no_result_rate": 0.0,
+      "rag_unavailable_count": 0,
+      "model_success_count": 0,
+      "model_failure_count": 0,
+      "model_failure_by_mode": {
+        "external": 0,
+        "local": 0,
+        "other": 0
+      },
+      "model_not_configured_count": 0,
+      "model_usage_reported_count": 0,
+      "model_usage_unreported_count": 0,
+      "model_prompt_tokens": 0,
+      "model_completion_tokens": 0,
+      "cache_hits": 0,
+      "cache_misses": 0,
+      "cache_hit_rate": 0.0,
+      "cache_by_kind": {
+        "embedding_vector": {
+          "hits": 0,
+          "misses": 0
+        },
+        "query_response": {
+          "hits": 0,
+          "misses": 0
+        }
+      }
+    },
+    "/api/v1/admin/observability/cache": {
+      "query_response": {
+        "hits": 0,
+        "misses": 0,
+        "bypasses": 0,
+        "coalesced": 0,
+        "expired": 0,
+        "evictions": 0,
+        "wait_timeouts": 0,
+        "negative_hits": 0,
+        "stale_hits": 0,
+        "refreshes": 0,
+        "refresh_failures": 0,
+        "lock_contentions": 0,
+        "lease_expired": 0,
+        "overloads": 0,
+        "redis_errors": 0,
+        "corrupt_entries": 0,
+        "enabled": true,
+        "entries": 0,
+        "in_flight": 0,
+        "bytes": 0,
+        "backend": "memory",
+        "redis_online": false,
+        "redis_state": "not_configured",
+        "configuration": {
+          "ttl_seconds": 45.0,
+          "negative_ttl_seconds": 90.0,
+          "ttl_jitter": 0.1,
+          "stale_seconds": 60.0,
+          "lease_seconds": 30.0,
+          "wait_seconds": 25.0,
+          "max_entries": 512,
+          "max_inflight": 128,
+          "max_bytes": 32000000
+        },
+        "hit_rate": 0
+      },
+      "knowledge": null
+    },
+    "/api/v1/agents/platform": {
+      "deployment_mode": "local_single_workspace",
+      "registry_contract_version": "multi-agent-registry-v1",
+      "control_plane_state": "ready",
+      "workflow_execution_state": "fixed_graph_ready",
+      "active_runtime": "multi_agent_supervisor",
+      "active_runtime_ref": "multi-agent-supervisor-v1",
+      "run_recording_state": "postgresql_persisted",
+      "definition_store_state": "postgresql_persisted",
+      "registered_agent_count": 13,
+      "registered_workflow_count": 9,
+      "registered_skill_count": 26,
+      "registered_tool_count": 11,
+      "domains": [
+        {
+          "domain": "retail_ops",
+          "label": "零售运营",
+          "registered_agent_count": 7,
+          "workflow_count": 3
+        },
+        {
+          "domain": "finance",
+          "label": "财务",
+          "registered_agent_count": 2,
+          "workflow_count": 2
+        },
+        {
+          "domain": "sales_crm",
+          "label": "销售 CRM",
+          "registered_agent_count": 2,
+          "workflow_count": 2
+        },
+        {
+          "domain": "customer_service",
+          "label": "智能客服",
+          "registered_agent_count": 1,
+          "workflow_count": 1
+        },
+        {
+          "domain": "data_analysis",
+          "label": "数据分析",
+          "registered_agent_count": 1,
+          "workflow_count": 1
+        }
+      ]
+    },
+    "/api/v1/agents": [
+      {
+        "agent_key": "coordinator",
+        "display_name": "协调器",
+        "description": "使用既有确定性路由选择固定执行图。",
+        "role": "coordinator",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "retail_ops",
+        "tool_names": [],
+        "skill_names": [
+          "route-selection",
+          "delegation-budget"
+        ],
+        "skills": [
+          {
+            "name": "route-selection",
+            "title": "路由选择",
+            "description": "只使用已有确定性路由结果选择已登记工作流。",
+            "source_path": "agent_skills/coordinator/route-selection/SKILL.md",
+            "revision": "6f9538145cfd"
+          },
+          {
+            "name": "delegation-budget",
+            "title": "委派预算",
+            "description": "仅委派给工作流步骤中已声明的 Agent。",
+            "source_path": "agent_skills/coordinator/delegation-budget/SKILL.md",
+            "revision": "4a0d69c02798"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": true,
+        "can_write": false
+      },
+      {
+        "agent_key": "crm-evidence",
+        "display_name": "CRM 商机证据 Agent",
+        "description": "按商机编号读取已发布 CRM 版本的受控快照。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "sales_crm",
+        "tool_names": [
+          "get_lead_snapshot"
+        ],
+        "skill_names": [
+          "lead-snapshot-fields",
+          "lead-missing-record"
+        ],
+        "skills": [
+          {
+            "name": "lead-snapshot-fields",
+            "title": "商机快照字段",
+            "description": "只调用 `get_lead_snapshot`，编号必须匹配受控格式。",
+            "source_path": "agent_skills/crm-evidence/lead-snapshot-fields/SKILL.md",
+            "revision": "f3ec6ea9234e"
+          },
+          {
+            "name": "lead-missing-record",
+            "title": "商机缺失处理",
+            "description": "未命中、版本未发布或字段不足时返回稳定缺失原因。",
+            "source_path": "agent_skills/crm-evidence/lead-missing-record/SKILL.md",
+            "revision": "f69a0c39b860"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "crm-metric-evidence",
+        "display_name": "CRM 指标证据 Agent",
+        "description": "通过 CRM 白名单指标读取已发布 CRM 版本的线索与商机金额。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "sales_crm",
+        "tool_names": [
+          "query_crm_metric"
+        ],
+        "skill_names": [
+          "crm-metric-allowlist",
+          "crm-period-evidence"
+        ],
+        "skills": [
+          {
+            "name": "crm-metric-allowlist",
+            "title": "CRM 指标白名单",
+            "description": "只调用 `query_crm_metric` 的已登记指标。",
+            "source_path": "agent_skills/crm-metric-evidence/crm-metric-allowlist/SKILL.md",
+            "revision": "70f6e2b10ce1"
+          },
+          {
+            "name": "crm-period-evidence",
+            "title": "CRM 周期凭证",
+            "description": "输出必须包含工具返回的日期范围与版本凭证。",
+            "source_path": "agent_skills/crm-metric-evidence/crm-period-evidence/SKILL.md",
+            "revision": "110733055ab0"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "data-analysis-evidence",
+        "display_name": "数据分析证据 Agent",
+        "description": "通过零售白名单指标执行近 N 天趋势汇总。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "data_analysis",
+        "tool_names": [
+          "query_metric"
+        ],
+        "skill_names": [
+          "trend-window-limit",
+          "trend-source-evidence"
+        ],
+        "skills": [
+          {
+            "name": "trend-window-limit",
+            "title": "趋势窗口",
+            "description": "只调用 `query_metric` 的近 N 天趋势模板，N 不超过 31 天。",
+            "source_path": "agent_skills/data-analysis-evidence/trend-window-limit/SKILL.md",
+            "revision": "f4e526b90b74"
+          },
+          {
+            "name": "trend-source-evidence",
+            "title": "趋势来源凭证",
+            "description": "输出趋势时保留数据版本、日期覆盖和登记指标名。",
+            "source_path": "agent_skills/data-analysis-evidence/trend-source-evidence/SKILL.md",
+            "revision": "f6e13ec71d34"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "evidence-guard",
+        "display_name": "证据守卫",
+        "description": "校验证据类型、版本和缺失原因，不补造事实。",
+        "role": "guard",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "retail_ops",
+        "tool_names": [],
+        "skill_names": [
+          "evidence-completeness",
+          "evidence-conflict"
+        ],
+        "skills": [
+          {
+            "name": "evidence-completeness",
+            "title": "证据完整性",
+            "description": "按工作流要求检查指标、知识或快照证据是否齐全。",
+            "source_path": "agent_skills/evidence-guard/evidence-completeness/SKILL.md",
+            "revision": "a23470a93090"
+          },
+          {
+            "name": "evidence-conflict",
+            "title": "证据冲突",
+            "description": "发现版本、日期范围或来源冲突时标记冲突并停止输出结论。",
+            "source_path": "agent_skills/evidence-guard/evidence-conflict/SKILL.md",
+            "revision": "85c9650b3d84"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "explanation-composer",
+        "display_name": "解释组织 Agent",
+        "description": "可选地用已批准 Provider 组织已验证证据，不获得工具权限。",
+        "role": "composer",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "retail_ops",
+        "tool_names": [],
+        "skill_names": [
+          "evidence-only-composition",
+          "approved-model-boundary"
+        ],
+        "skills": [
+          {
+            "name": "evidence-only-composition",
+            "title": "证据型组织",
+            "description": "只改写已验证的数字、来源、版本和缺失说明。",
+            "source_path": "agent_skills/explanation-composer/evidence-only-composition/SKILL.md",
+            "revision": "d23f03dddfce"
+          },
+          {
+            "name": "approved-model-boundary",
+            "title": "模型边界",
+            "description": "未获批准或模型不可用时不调用模型，保留本地证据输出。",
+            "source_path": "agent_skills/explanation-composer/approved-model-boundary/SKILL.md",
+            "revision": "4216f5bb6785"
+          }
+        ],
+        "model_policy": "approved_provider_optional",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "finance-evidence",
+        "display_name": "财务单据证据 Agent",
+        "description": "按报销单编号读取已发布财务版本的受控快照。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "finance",
+        "tool_names": [
+          "get_expense_snapshot"
+        ],
+        "skill_names": [
+          "expense-snapshot-fields",
+          "expense-missing-data"
+        ],
+        "skills": [
+          {
+            "name": "expense-snapshot-fields",
+            "title": "报销单字段",
+            "description": "只调用 `get_expense_snapshot`，并只展示该工具白名单字段。",
+            "source_path": "agent_skills/finance-evidence/expense-snapshot-fields/SKILL.md",
+            "revision": "3385e7915212"
+          },
+          {
+            "name": "expense-missing-data",
+            "title": "报销缺失处理",
+            "description": "只把快照存在的字段作为事实。",
+            "source_path": "agent_skills/finance-evidence/expense-missing-data/SKILL.md",
+            "revision": "dba7f4052fb0"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "finance-metric-evidence",
+        "display_name": "财务指标证据 Agent",
+        "description": "通过财务白名单指标读取已发布财务版本的报销金额。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "finance",
+        "tool_names": [
+          "query_finance_metric"
+        ],
+        "skill_names": [
+          "finance-metric-allowlist",
+          "finance-date-currency"
+        ],
+        "skills": [
+          {
+            "name": "finance-metric-allowlist",
+            "title": "财务指标白名单",
+            "description": "只调用 `query_finance_metric` 的登记指标。",
+            "source_path": "agent_skills/finance-metric-evidence/finance-metric-allowlist/SKILL.md",
+            "revision": "78927e7e6618"
+          },
+          {
+            "name": "finance-date-currency",
+            "title": "财务日期与币种",
+            "description": "只使用工具返回的业务日期、币种和已发布版本。",
+            "source_path": "agent_skills/finance-metric-evidence/finance-date-currency/SKILL.md",
+            "revision": "6a21c65cdc8e"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "knowledge-evidence",
+        "display_name": "知识证据 Agent",
+        "description": "仅检索已发布且已授权的知识库证据。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "retail_ops",
+        "tool_names": [
+          "search_authorized_knowledge"
+        ],
+        "skill_names": [
+          "authorized-retrieval",
+          "source-citation"
+        ],
+        "skills": [
+          {
+            "name": "authorized-retrieval",
+            "title": "授权检索",
+            "description": "只调用 `search_authorized_knowledge`，不读取文件路径或未发布资料。",
+            "source_path": "agent_skills/knowledge-evidence/authorized-retrieval/SKILL.md",
+            "revision": "5c849b9b0541"
+          },
+          {
+            "name": "source-citation",
+            "title": "来源凭证",
+            "description": "输出只引用工具返回的资料名称、版本和命中证据。",
+            "source_path": "agent_skills/knowledge-evidence/source-citation/SKILL.md",
+            "revision": "99aa689a65f3"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "metric-evidence",
+        "display_name": "指标证据 Agent",
+        "description": "通过白名单指标计划读取已发布结构化证据。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "retail_ops",
+        "tool_names": [
+          "query_metric"
+        ],
+        "skill_names": [
+          "metric-allowlist",
+          "metric-date-scope"
+        ],
+        "skills": [
+          {
+            "name": "metric-allowlist",
+            "title": "指标白名单",
+            "description": "只调用 `query_metric` 的已登记指标与日期范围。",
+            "source_path": "agent_skills/metric-evidence/metric-allowlist/SKILL.md",
+            "revision": "1da23e41662b"
+          },
+          {
+            "name": "metric-date-scope",
+            "title": "日期与版本范围",
+            "description": "每项指标证据保留数据版本、日期范围与口径。",
+            "source_path": "agent_skills/metric-evidence/metric-date-scope/SKILL.md",
+            "revision": "e2a05abf0c94"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "output-guard",
+        "display_name": "输出守卫",
+        "description": "检查来源、版本和降级合同并映射统一响应。",
+        "role": "guard",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "retail_ops",
+        "tool_names": [],
+        "skill_names": [
+          "output-contract",
+          "safe-refusal"
+        ],
+        "skills": [
+          {
+            "name": "output-contract",
+            "title": "输出合同",
+            "description": "输出必须保留可用的数据或知识版本、来源和运行模式。",
+            "source_path": "agent_skills/output-guard/output-contract/SKILL.md",
+            "revision": "ebed7aea89ac"
+          },
+          {
+            "name": "safe-refusal",
+            "title": "安全拒答",
+            "description": "说明缺少的事实、时间范围或授权类型，而不是编造答案。",
+            "source_path": "agent_skills/output-guard/safe-refusal/SKILL.md",
+            "revision": "2a6a59bf738b"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "product-evidence",
+        "display_name": "商品证据 Agent",
+        "description": "按商品或订单编号读取公开合成的只读事实与商品级经营快照。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "retail_ops",
+        "tool_names": [
+          "get_product",
+          "list_inventory",
+          "get_product_performance",
+          "get_order_snapshot"
+        ],
+        "skill_names": [
+          "product-fact-boundary",
+          "product-performance-scope"
+        ],
+        "skills": [
+          {
+            "name": "product-fact-boundary",
+            "title": "商品事实边界",
+            "description": "商品只调用 `get_product` 的受控字段，订单只调用 `get_order_snapshot` 的受控字段；不从会话文本猜测价格、状态、库存或订单进度。",
+            "source_path": "agent_skills/product-evidence/product-fact-boundary/SKILL.md",
+            "revision": "6d25c8c126a9"
+          },
+          {
+            "name": "product-performance-scope",
+            "title": "商品经营快照范围",
+            "description": "商品经营分析固定读取 `get_product` 与 `get_product_performance` 两项只读工具。",
+            "source_path": "agent_skills/product-evidence/product-performance-scope/SKILL.md",
+            "revision": "c98d4f965933"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      },
+      {
+        "agent_key": "refund-evidence",
+        "display_name": "退款进度证据 Agent",
+        "description": "按退款单编号读取已发布客服版本的受控快照。",
+        "role": "evidence_specialist",
+        "version": "v1",
+        "state": "registered",
+        "row_version": 1,
+        "domain": "customer_service",
+        "tool_names": [
+          "get_refund_snapshot"
+        ],
+        "skill_names": [
+          "refund-snapshot-fields",
+          "refund-aggregation-refusal"
+        ],
+        "skills": [
+          {
+            "name": "refund-snapshot-fields",
+            "title": "退款快照字段",
+            "description": "只调用 `get_refund_snapshot`，并仅返回状态、原因代码、申请时间和版本凭证。",
+            "source_path": "agent_skills/refund-evidence/refund-snapshot-fields/SKILL.md",
+            "revision": "9b45c62830e5"
+          },
+          {
+            "name": "refund-aggregation-refusal",
+            "title": "退款聚合拒答",
+            "description": "当前只支持退款单进度快照，不支持退款金额、退款率或净销售额聚合。",
+            "source_path": "agent_skills/refund-evidence/refund-aggregation-refusal/SKILL.md",
+            "revision": "85c964245149"
+          }
+        ],
+        "model_policy": "deterministic_only",
+        "can_delegate": false,
+        "can_write": false
+      }
+    ],
+    "/api/v1/workflows": [
+      {
+        "workflow_key": "crm-lead-query",
+        "display_name": "CRM 商机快照流",
+        "description": "按商机编号读取受控快照，并由输出守卫完成合同检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "sales_crm",
+        "row_version": 2,
+        "route_intents": [
+          "lead_query"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-lead",
+            "agent_key": "crm-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-lead"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "crm-metric",
+        "display_name": "CRM 线索与商机指标流",
+        "description": "协调器选择 CRM 指标证据 Agent，并由输出守卫完成合同检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "sales_crm",
+        "row_version": 2,
+        "route_intents": [
+          "crm_metric"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-metric",
+            "agent_key": "crm-metric-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-metric"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "finance-expense-query",
+        "display_name": "财务报销单快照流",
+        "description": "按报销单编号读取受控快照，并由输出守卫完成合同检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "finance",
+        "row_version": 2,
+        "route_intents": [
+          "expense_query"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-expense",
+            "agent_key": "finance-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-expense"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "finance-metric",
+        "display_name": "财务报销金额指标流",
+        "description": "协调器选择财务指标证据 Agent，并由输出守卫完成合同检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "finance",
+        "row_version": 2,
+        "route_intents": [
+          "finance_metric"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-metric",
+            "agent_key": "finance-metric-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-metric"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "knowledge-evidence",
+        "display_name": "授权知识证据流",
+        "description": "协调器选择知识证据 Agent，并由输出守卫完成合同检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "retail_ops",
+        "row_version": 2,
+        "route_intents": [
+          "rag_document"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-knowledge",
+            "agent_key": "knowledge-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-knowledge"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "mixed-evidence",
+        "display_name": "混合证据分析流",
+        "description": "并行取得指标和知识证据，经证据守卫后可选组织解释。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "retail_ops",
+        "row_version": 2,
+        "route_intents": [
+          "mixed_analysis"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-metric",
+            "agent_key": "metric-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "fetch-knowledge",
+            "agent_key": "knowledge-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-evidence",
+            "agent_key": "evidence-guard",
+            "depends_on": [
+              "fetch-metric",
+              "fetch-knowledge"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "compose-explanation",
+            "agent_key": "explanation-composer",
+            "depends_on": [
+              "verify-evidence"
+            ],
+            "required": false,
+            "timeout_ms": 12000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "compose-explanation"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "refund-progress-query",
+        "display_name": "退款进度快照流",
+        "description": "按退款单编号读取受控快照，并由输出守卫完成合同检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "customer_service",
+        "row_version": 2,
+        "route_intents": [
+          "refund_query"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-refund",
+            "agent_key": "refund-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-refund"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "structured-evidence",
+        "display_name": "结构化指标证据流",
+        "description": "协调器选择指标证据 Agent，并由输出守卫完成合同检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "retail_ops",
+        "row_version": 2,
+        "route_intents": [
+          "structured_metric"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-metric",
+            "agent_key": "metric-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-metric"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      },
+      {
+        "workflow_key": "trend-evidence",
+        "display_name": "近 N 天趋势证据流",
+        "description": "按零售白名单指标输出逐日趋势与首末变化，由输出守卫检查。",
+        "version": "v1",
+        "state": "registered",
+        "domain": "data_analysis",
+        "row_version": 2,
+        "route_intents": [
+          "trend_metric"
+        ],
+        "execution_mode": "fixed_graph",
+        "steps": [
+          {
+            "step_key": "coordinate",
+            "agent_key": "coordinator",
+            "depends_on": [],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          },
+          {
+            "step_key": "fetch-trend",
+            "agent_key": "data-analysis-evidence",
+            "depends_on": [
+              "coordinate"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 2
+          },
+          {
+            "step_key": "verify-output",
+            "agent_key": "output-guard",
+            "depends_on": [
+              "fetch-trend"
+            ],
+            "required": true,
+            "timeout_ms": 3000,
+            "max_attempts": 1
+          }
+        ]
+      }
+    ],
+    "/api/v1/releases": [],
+    "/api/v1/agent-runs": [],
+    "/api/v1/agents/eval-baseline": {
+      "contract_version": "multi-agent-eval-synthetic-v1",
+      "generated_at": "2026-09-21T17:52:59.188307+00:00",
+      "case_count": 14,
+      "route_accuracy": 1.0,
+      "tool_success_rate": 1.0,
+      "evidence_completeness": 1.0,
+      "model_called": false,
+      "estimated_cost_usd": 0.0,
+      "total_elapsed_ms": 171,
+      "failed_shapes": []
+    },
+    "/api/v1/admin/feedback": [],
+    "/api/v1/creative/capabilities": {
+      "models": [
+        {
+          "id": "demo",
+          "name": "本机示例生成器",
+          "configured": true,
+          "modes": [
+            "image",
+            "video",
+            "promo",
+            "slideshow"
+          ],
+          "source": "demo"
+        },
+        {
+          "id": "local",
+          "name": "本机实拍拼接 · 无模型费用",
+          "configured": true,
+          "modes": [
+            "slideshow"
+          ],
+          "source": "local"
+        },
+        {
+          "id": "seedance",
+          "name": "火山 Seedream／Seedance · 尚未配置",
+          "configured": false,
+          "source": "api",
+          "modes": []
+        },
+        {
+          "id": "wan",
+          "name": "阿里云万相 · 尚未配置",
+          "configured": false,
+          "source": "api",
+          "modes": []
+        }
+      ],
+      "storage": "server",
+      "shared_workspace": true,
+      "ad_source": "demo",
+      "material_search_enabled": false,
+      "ad_execution_enabled": false,
+      "ads_connection": {
+        "configured": false,
+        "name": "广告报表只读接口",
+        "mode": "read_only",
+        "executed_on_platform": false
+      }
+    },
+    "/api/v1/creative/workspace": {
+      "assets": [
+        {
+          "id": "asset-seed-0",
+          "name": "轻行随身保温杯 · 示例图",
+          "type": "image",
+          "category": "商品原图",
+          "tags": [
+            "示例",
+            "商品展示"
+          ],
+          "product_id": "demo-bottle",
+          "product_name": "轻行随身保温杯",
+          "url": "/static/creative-demo/bottle.svg",
+          "source": "demo",
+          "source_label": "本项目公开示例",
+          "rights": "自制示例，可在本项目演示中使用",
+          "status": "ready",
+          "favorite": false,
+          "archived": false,
+          "size": 0,
+          "version": 1,
+          "created_at": "2026-10-14T14:59:25.061236+00:00",
+          "preview_url": "/static/creative-demo/bottle.svg"
+        },
+        {
+          "id": "asset-seed-1",
+          "name": "日常帆布手提包 · 示例图",
+          "type": "image",
+          "category": "商品原图",
+          "tags": [
+            "示例",
+            "商品展示"
+          ],
+          "product_id": "demo-bag",
+          "product_name": "日常帆布手提包",
+          "url": "/static/creative-demo/bag.svg",
+          "source": "demo",
+          "source_label": "本项目公开示例",
+          "rights": "自制示例，可在本项目演示中使用",
+          "status": "ready",
+          "favorite": false,
+          "archived": false,
+          "size": 0,
+          "version": 1,
+          "created_at": "2026-10-14T14:59:25.061253+00:00",
+          "preview_url": "/static/creative-demo/bag.svg"
+        },
+        {
+          "id": "asset-seed-2",
+          "name": "暮色香氛蜡烛 · 示例图",
+          "type": "image",
+          "category": "商品原图",
+          "tags": [
+            "示例",
+            "商品展示"
+          ],
+          "product_id": "demo-candle",
+          "product_name": "暮色香氛蜡烛",
+          "url": "/static/creative-demo/candle.svg",
+          "source": "demo",
+          "source_label": "本项目公开示例",
+          "rights": "自制示例，可在本项目演示中使用",
+          "status": "ready",
+          "favorite": false,
+          "archived": false,
+          "size": 0,
+          "version": 1,
+          "created_at": "2026-10-14T14:59:25.061258+00:00",
+          "preview_url": "/static/creative-demo/candle.svg"
+        }
+      ],
+      "categories": [
+        "商品原图",
+        "生成图片",
+        "生成视频",
+        "宣传成品",
+        "背景与声音"
+      ],
+      "templates": [
+        {
+          "id": "template-white",
+          "name": "商品白底图",
+          "mode": "image",
+          "body": "主体：{{product}}。确认事实：{{facts}}。纯净白色背景，柔和布光，主体居中，{{ratio}} 构图。不新增配件或改变商品结构。",
+          "version": 1,
+          "archived": false,
+          "source": "内置原创模板",
+          "license": "本项目内置模板",
+          "description": "复制后可修改；已有运行固定原版本。"
+        },
+        {
+          "id": "template-lifestyle",
+          "name": "生活场景图",
+          "mode": "image",
+          "body": "商品 {{product}}，事实 {{facts}}。场景：{{background}}；风格：{{style}}。自然柔光，{{ratio}} 构图。商品外观以参考素材为准。",
+          "version": 1,
+          "archived": false,
+          "source": "内置原创模板",
+          "license": "本项目内置模板",
+          "description": "复制后可修改；已有运行固定原版本。"
+        },
+        {
+          "id": "template-campaign",
+          "name": "活动宣传图",
+          "mode": "image",
+          "body": "围绕 {{product}} 和确认信息 {{facts}} 设计 {{style}} 宣传画面；{{background}}；{{ratio}}。活动文字留白，价格在后期排版。",
+          "version": 1,
+          "archived": false,
+          "source": "内置原创模板",
+          "license": "本项目内置模板",
+          "description": "复制后可修改；已有运行固定原版本。"
+        },
+        {
+          "id": "template-motion",
+          "name": "商品动态展示",
+          "mode": "video",
+          "body": "以 {{product}} 的选定参考图片为依据，保持 {{facts}}。{{motion}}，{{background}}，{{style}}；{{duration}} 秒，{{ratio}}。不展示没有依据的背面。",
+          "version": 1,
+          "archived": false,
+          "source": "内置原创模板",
+          "license": "本项目内置模板",
+          "description": "复制后可修改；已有运行固定原版本。"
+        },
+        {
+          "id": "template-promo",
+          "name": "卖点宣传短片",
+          "mode": "promo",
+          "body": "商品：{{product}}。事实：{{facts}}。{{duration}} 秒、{{ratio}}、{{style}}。开头展示商品，中段解释已确认卖点，结尾留出品牌文字位置。背景：{{background}}；镜头：{{motion}}。",
+          "version": 1,
+          "archived": false,
+          "source": "内置原创模板",
+          "license": "本项目内置模板",
+          "description": "复制后可修改；已有运行固定原版本。"
+        },
+        {
+          "id": "template-slides",
+          "name": "实拍多图展示",
+          "mode": "slideshow",
+          "body": "使用 {{product}} 的已选实拍，按顺序展示 {{facts}}。{{duration}} 秒，{{ratio}}，缓慢平移和淡入淡出，字幕只使用确认后的文案。",
+          "version": 1,
+          "archived": false,
+          "source": "内置原创模板",
+          "license": "本项目内置模板",
+          "description": "复制后可修改；已有运行固定原版本。"
+        }
+      ],
+      "workflows": [
+        {
+          "id": "flow-image",
+          "name": "商品文字营销图",
+          "mode": "image",
+          "domain": "creative",
+          "version": 1,
+          "status": "published",
+          "builtin": true,
+          "archived": false,
+          "schema_version": "creative-v1",
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "creative",
+              "position": {
+                "x": 0,
+                "y": 64
+              },
+              "data": {
+                "kind": "input",
+                "label": "商品与素材",
+                "config": {}
+              }
+            },
+            {
+              "id": "n1",
+              "type": "creative",
+              "position": {
+                "x": 208,
+                "y": 64
+              },
+              "data": {
+                "kind": "prompt",
+                "label": "提示词模板",
+                "config": {}
+              }
+            },
+            {
+              "id": "n2",
+              "type": "creative",
+              "position": {
+                "x": 416,
+                "y": 64
+              },
+              "data": {
+                "kind": "image",
+                "label": "生成图片",
+                "config": {}
+              }
+            },
+            {
+              "id": "n3",
+              "type": "creative",
+              "position": {
+                "x": 624,
+                "y": 64
+              },
+              "data": {
+                "kind": "review",
+                "label": "人工确认",
+                "config": {}
+              }
+            },
+            {
+              "id": "n4",
+              "type": "creative",
+              "position": {
+                "x": 832,
+                "y": 64
+              },
+              "data": {
+                "kind": "save",
+                "label": "保存结果",
+                "config": {}
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e3",
+              "source": "n3",
+              "target": "n4",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            }
+          ]
+        },
+        {
+          "id": "flow-video",
+          "name": "商品图片动态视频",
+          "mode": "video",
+          "domain": "creative",
+          "version": 1,
+          "status": "published",
+          "builtin": true,
+          "archived": false,
+          "schema_version": "creative-v1",
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "creative",
+              "position": {
+                "x": 0,
+                "y": 64
+              },
+              "data": {
+                "kind": "input",
+                "label": "商品与素材",
+                "config": {}
+              }
+            },
+            {
+              "id": "n1",
+              "type": "creative",
+              "position": {
+                "x": 208,
+                "y": 64
+              },
+              "data": {
+                "kind": "prompt",
+                "label": "提示词模板",
+                "config": {}
+              }
+            },
+            {
+              "id": "n2",
+              "type": "creative",
+              "position": {
+                "x": 416,
+                "y": 64
+              },
+              "data": {
+                "kind": "video",
+                "label": "生成视频",
+                "config": {}
+              }
+            },
+            {
+              "id": "n3",
+              "type": "creative",
+              "position": {
+                "x": 624,
+                "y": 64
+              },
+              "data": {
+                "kind": "review",
+                "label": "人工确认",
+                "config": {}
+              }
+            },
+            {
+              "id": "n4",
+              "type": "creative",
+              "position": {
+                "x": 832,
+                "y": 64
+              },
+              "data": {
+                "kind": "save",
+                "label": "保存结果",
+                "config": {}
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e3",
+              "source": "n3",
+              "target": "n4",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            }
+          ]
+        },
+        {
+          "id": "flow-promo",
+          "name": "活动宣传短片",
+          "mode": "promo",
+          "domain": "creative",
+          "version": 1,
+          "status": "published",
+          "builtin": true,
+          "archived": false,
+          "schema_version": "creative-v1",
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "creative",
+              "position": {
+                "x": 0,
+                "y": 64
+              },
+              "data": {
+                "kind": "input",
+                "label": "商品与素材",
+                "config": {}
+              }
+            },
+            {
+              "id": "n1",
+              "type": "creative",
+              "position": {
+                "x": 208,
+                "y": 64
+              },
+              "data": {
+                "kind": "prompt",
+                "label": "提示词模板",
+                "config": {}
+              }
+            },
+            {
+              "id": "n2",
+              "type": "creative",
+              "position": {
+                "x": 416,
+                "y": 64
+              },
+              "data": {
+                "kind": "image",
+                "label": "生成图片",
+                "config": {}
+              }
+            },
+            {
+              "id": "n3",
+              "type": "creative",
+              "position": {
+                "x": 624,
+                "y": 64
+              },
+              "data": {
+                "kind": "video",
+                "label": "生成视频",
+                "config": {}
+              }
+            },
+            {
+              "id": "n4",
+              "type": "creative",
+              "position": {
+                "x": 832,
+                "y": 64
+              },
+              "data": {
+                "kind": "compose",
+                "label": "剪辑合成",
+                "config": {}
+              }
+            },
+            {
+              "id": "n5",
+              "type": "creative",
+              "position": {
+                "x": 1040,
+                "y": 64
+              },
+              "data": {
+                "kind": "review",
+                "label": "人工确认",
+                "config": {}
+              }
+            },
+            {
+              "id": "n6",
+              "type": "creative",
+              "position": {
+                "x": 1248,
+                "y": 64
+              },
+              "data": {
+                "kind": "save",
+                "label": "保存结果",
+                "config": {}
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e3",
+              "source": "n3",
+              "target": "n4",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e4",
+              "source": "n4",
+              "target": "n5",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e5",
+              "source": "n5",
+              "target": "n6",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            }
+          ]
+        },
+        {
+          "id": "flow-slideshow",
+          "name": "实拍图片拼接",
+          "mode": "slideshow",
+          "domain": "creative",
+          "version": 1,
+          "status": "published",
+          "builtin": true,
+          "archived": false,
+          "schema_version": "creative-v1",
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "creative",
+              "position": {
+                "x": 0,
+                "y": 64
+              },
+              "data": {
+                "kind": "input",
+                "label": "商品与素材",
+                "config": {}
+              }
+            },
+            {
+              "id": "n1",
+              "type": "creative",
+              "position": {
+                "x": 208,
+                "y": 64
+              },
+              "data": {
+                "kind": "compose",
+                "label": "剪辑合成",
+                "config": {}
+              }
+            },
+            {
+              "id": "n2",
+              "type": "creative",
+              "position": {
+                "x": 416,
+                "y": 64
+              },
+              "data": {
+                "kind": "review",
+                "label": "人工确认",
+                "config": {}
+              }
+            },
+            {
+              "id": "n3",
+              "type": "creative",
+              "position": {
+                "x": 624,
+                "y": 64
+              },
+              "data": {
+                "kind": "save",
+                "label": "保存结果",
+                "config": {}
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            }
+          ]
+        },
+        {
+          "id": "flow-live",
+          "name": "直播投放诊断",
+          "mode": "ads",
+          "domain": "ads",
+          "version": 1,
+          "status": "published",
+          "builtin": true,
+          "archived": false,
+          "schema_version": "creative-v1",
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "creative",
+              "position": {
+                "x": 0,
+                "y": 55
+              },
+              "data": {
+                "kind": "input",
+                "label": "账户与数据快照",
+                "config": {
+                  "role": null
+                }
+              }
+            },
+            {
+              "id": "n1",
+              "type": "creative",
+              "position": {
+                "x": 195,
+                "y": 55
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "数据核验",
+                "config": {
+                  "role": 0
+                }
+              }
+            },
+            {
+              "id": "n2",
+              "type": "creative",
+              "position": {
+                "x": 390,
+                "y": 55
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "经营收益分析",
+                "config": {
+                  "role": 1
+                }
+              }
+            },
+            {
+              "id": "n3",
+              "type": "creative",
+              "position": {
+                "x": 390,
+                "y": 175
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "投放效果诊断",
+                "config": {
+                  "role": 2
+                }
+              }
+            },
+            {
+              "id": "n4",
+              "type": "creative",
+              "position": {
+                "x": 390,
+                "y": 295
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "素材表现分析",
+                "config": {
+                  "role": 3
+                }
+              }
+            },
+            {
+              "id": "n5",
+              "type": "creative",
+              "position": {
+                "x": 585,
+                "y": 55
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "策略与风险汇合",
+                "config": {
+                  "role": 4
+                }
+              }
+            },
+            {
+              "id": "n6",
+              "type": "creative",
+              "position": {
+                "x": 780,
+                "y": 55
+              },
+              "data": {
+                "kind": "review",
+                "label": "人工确认",
+                "config": {
+                  "role": null
+                }
+              }
+            },
+            {
+              "id": "n7",
+              "type": "creative",
+              "position": {
+                "x": 975,
+                "y": 55
+              },
+              "data": {
+                "kind": "save",
+                "label": "保存诊断报告",
+                "config": {
+                  "role": null
+                }
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e2",
+              "source": "n1",
+              "target": "n3",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e3",
+              "source": "n1",
+              "target": "n4",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e4",
+              "source": "n2",
+              "target": "n5",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e5",
+              "source": "n3",
+              "target": "n5",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e6",
+              "source": "n4",
+              "target": "n5",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e7",
+              "source": "n5",
+              "target": "n6",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e8",
+              "source": "n6",
+              "target": "n7",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            }
+          ]
+        },
+        {
+          "id": "flow-commerce",
+          "name": "商品广告优化",
+          "mode": "ads",
+          "domain": "ads",
+          "version": 1,
+          "status": "published",
+          "builtin": true,
+          "archived": false,
+          "schema_version": "creative-v1",
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "creative",
+              "position": {
+                "x": 0,
+                "y": 55
+              },
+              "data": {
+                "kind": "input",
+                "label": "账户与数据快照",
+                "config": {
+                  "role": null
+                }
+              }
+            },
+            {
+              "id": "n1",
+              "type": "creative",
+              "position": {
+                "x": 195,
+                "y": 55
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "数据核验",
+                "config": {
+                  "role": 0
+                }
+              }
+            },
+            {
+              "id": "n2",
+              "type": "creative",
+              "position": {
+                "x": 390,
+                "y": 55
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "经营收益分析",
+                "config": {
+                  "role": 1
+                }
+              }
+            },
+            {
+              "id": "n3",
+              "type": "creative",
+              "position": {
+                "x": 390,
+                "y": 175
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "投放效果诊断",
+                "config": {
+                  "role": 2
+                }
+              }
+            },
+            {
+              "id": "n4",
+              "type": "creative",
+              "position": {
+                "x": 390,
+                "y": 295
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "素材表现分析",
+                "config": {
+                  "role": 3
+                }
+              }
+            },
+            {
+              "id": "n5",
+              "type": "creative",
+              "position": {
+                "x": 585,
+                "y": 55
+              },
+              "data": {
+                "kind": "analyze",
+                "label": "策略与风险汇合",
+                "config": {
+                  "role": 4
+                }
+              }
+            },
+            {
+              "id": "n6",
+              "type": "creative",
+              "position": {
+                "x": 780,
+                "y": 55
+              },
+              "data": {
+                "kind": "review",
+                "label": "人工确认",
+                "config": {
+                  "role": null
+                }
+              }
+            },
+            {
+              "id": "n7",
+              "type": "creative",
+              "position": {
+                "x": 975,
+                "y": 55
+              },
+              "data": {
+                "kind": "save",
+                "label": "保存诊断报告",
+                "config": {
+                  "role": null
+                }
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e2",
+              "source": "n1",
+              "target": "n3",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e3",
+              "source": "n1",
+              "target": "n4",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e4",
+              "source": "n2",
+              "target": "n5",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e5",
+              "source": "n3",
+              "target": "n5",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e6",
+              "source": "n4",
+              "target": "n5",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e7",
+              "source": "n5",
+              "target": "n6",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            },
+            {
+              "id": "e8",
+              "source": "n6",
+              "target": "n7",
+              "sourceHandle": "output",
+              "targetHandle": "input",
+              "type": "smoothstep"
+            }
+          ]
+        }
+      ],
+      "plugins": [
+        {
+          "name": "万相提示词优化 Skill",
+          "type": "提示词方法",
+          "publisher": "阿里云官方",
+          "url": "https://help.aliyun.com/zh/model-studio/wan3-video-generation-prompt-guide",
+          "description": "官方提供提示词优化包；本次仅登记候选，包内许可需要核实。"
+        },
+        {
+          "name": "TongYi AIGC",
+          "type": "模型工具",
+          "publisher": "Dify 市场第三方",
+          "url": "https://marketplace.dify.ai/plugin/sawyer-shi/tongyi_aigc",
+          "description": "图片与视频工具候选；需要 Dify 插件环境和阿里云凭据。"
+        },
+        {
+          "name": "Seedream AIGC",
+          "type": "模型工具",
+          "publisher": "Dify 市场第三方",
+          "url": "https://marketplace.dify.ai/plugin/sawyer-shi/seedream_aigc",
+          "description": "Seedream／Seedance 候选；依赖、许可及账户能力需分别核实。"
+        },
+        {
+          "name": "ComfyUI",
+          "type": "本地生成",
+          "publisher": "Dify 官方插件",
+          "url": "https://marketplace.dify.ai/plugin/langgenius/comfyui",
+          "description": "连接本地 ComfyUI；需要另行准备硬件、模型及运行环境。"
+        }
+      ],
+      "products": [
+        {
+          "id": "363c0cb7-868d-4617-9fc5-132190fea195",
+          "name": "轻羽降噪耳机",
+          "facts": "支持主动降噪和双设备连接，演示数据。",
+          "product_id": "P1001",
+          "image": ""
+        },
+        {
+          "id": "4a75b27c-e911-4d88-bb08-881491e6ccdc",
+          "name": "云朵保温杯",
+          "facts": "容量 500ml，演示数据。",
+          "product_id": "P1002",
+          "image": ""
+        },
+        {
+          "id": "d9db4ef0-d007-4427-8a0a-c06d2f0d4dde",
+          "name": "星轨机械键盘",
+          "facts": "87 键热插拔机械键盘，演示数据。",
+          "product_id": "P1003",
+          "image": ""
+        },
+        {
+          "id": "demo-bottle",
+          "name": "轻行随身保温杯",
+          "facts": "雾蓝色杯身；旋盖；便携提环。外观和材质以实拍为准。",
+          "image": "/static/creative-demo/bottle.svg"
+        },
+        {
+          "id": "demo-bag",
+          "name": "日常帆布手提包",
+          "facts": "米色包身；双提手；日常收纳用途。",
+          "image": "/static/creative-demo/bag.svg"
+        },
+        {
+          "id": "demo-candle",
+          "name": "暮色香氛蜡烛",
+          "facts": "琥珀色玻璃容器；木色杯盖；家居摆放。",
+          "image": "/static/creative-demo/candle.svg"
+        }
+      ],
+      "models": [
+        {
+          "id": "demo",
+          "name": "本机示例生成器",
+          "configured": true,
+          "modes": [
+            "image",
+            "video",
+            "promo",
+            "slideshow"
+          ],
+          "source": "demo"
+        },
+        {
+          "id": "local",
+          "name": "本机实拍拼接 · 无模型费用",
+          "configured": true,
+          "modes": [
+            "slideshow"
+          ],
+          "source": "local"
+        },
+        {
+          "id": "seedance",
+          "name": "火山 Seedream／Seedance · 尚未配置",
+          "configured": false,
+          "source": "api",
+          "modes": []
+        },
+        {
+          "id": "wan",
+          "name": "阿里云万相 · 尚未配置",
+          "configured": false,
+          "source": "api",
+          "modes": []
+        }
+      ],
+      "source": "demo",
+      "storage": "server",
+      "shared_workspace": true,
+      "settings": {
+        "ad_source": "demo"
+      }
+    }
+  }
+}

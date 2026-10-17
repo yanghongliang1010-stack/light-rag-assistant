@@ -54,12 +54,13 @@ defineProps({
   padding: var(--space-1) var(--space-3);
 }
 
+/* 卷宗式节点标记：方形，与整体直角语言一致。 */
 .step__marker {
-  width: 9px;
-  height: 9px;
-  margin-top: 6px;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
   border: 1.5px solid var(--line-strong);
-  border-radius: 50%;
+  border-radius: var(--radius-sm);
   background: var(--surface-warm);
 }
 
@@ -90,14 +91,14 @@ defineProps({
 }
 
 .step--active {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
+  border-color: var(--seal-line);
+  background: var(--seal-wash);
 }
 
 .step--active .step__marker {
-  border-color: var(--clay);
-  background: var(--clay);
-  box-shadow: 0 0 0 3px rgba(196, 101, 59, 0.18);
+  border-color: var(--seal-solid);
+  background: var(--seal-solid);
+  box-shadow: 0 0 0 3px var(--seal-wash);
 }
 
 .step--failed {

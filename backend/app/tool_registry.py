@@ -569,6 +569,9 @@ def _product_handler(commerce: CommerceStore) -> ToolHandler:
 def _inventory_list_handler(commerce: CommerceStore) -> ToolHandler:
     def handler(input_value: ToolInput) -> ToolResult:
         assert isinstance(input_value, InventoryListToolInput)
+        provenance = getattr(commerce, "inventory_provenance", None)
+        if commerce.catalog_source == "database" and provenance is None:
+            return ToolResult(False, "list_inventory", error_code="MISSING_INVENTORY_SNAPSHOT")
         items = [
             {
                 "product_id": product.product_id,
@@ -577,15 +580,19 @@ def _inventory_list_handler(commerce: CommerceStore) -> ToolHandler:
                 "status": product.status,
             }
             for product in commerce.list_products()
-            if product.stock > 0
+            if product.stock is not None and product.stock > 0
         ][: input_value.limit]
         return ToolResult(
             True,
             "list_inventory",
             data={
                 "items": items,
-                "data_version_key": "public-synthetic-v1",
-                "source_system": "public-synthetic-catalog",
+                "data_version_key": provenance["data_version_key"]
+                if provenance
+                else "public-synthetic-v1",
+                "source_system": provenance["source_system"]
+                if provenance
+                else "public-synthetic-catalog",
             },
         )
 

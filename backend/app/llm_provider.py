@@ -82,13 +82,25 @@ class CompatibleAPIProvider:
                 max_retries=int(self._settings.get("LLM_MAX_RETRIES", 1)),
             )
             text = response["choices"][0]["message"]["content"].strip()
-        except (KeyError, IndexError, AttributeError, RuntimeError) as error:
+        except (
+            KeyError,
+            IndexError,
+            AttributeError,
+            TypeError,
+            ValueError,
+            OSError,
+            RuntimeError,
+        ) as error:
             raise LLMProviderUnavailable(
                 str(self._settings["MODEL_RUNTIME_MODE"]), "MODEL_RESPONSE_UNAVAILABLE"
             ) from error
         if not text:
             raise LLMProviderUnavailable(
                 str(self._settings["MODEL_RUNTIME_MODE"]), "MODEL_RESPONSE_EMPTY"
+            )
+        if len(text) > 10_000:
+            raise LLMProviderUnavailable(
+                str(self._settings["MODEL_RUNTIME_MODE"]), "MODEL_RESPONSE_TOO_LARGE"
             )
         prompt_tokens, completion_tokens = _usage_tokens(response)
         return LLMProviderResponse(

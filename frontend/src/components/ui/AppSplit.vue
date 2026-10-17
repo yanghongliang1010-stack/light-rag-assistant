@@ -31,13 +31,12 @@ const props = defineProps({
 });
 const emit = defineEmits(["resize"]);
 
+const clamp = (value) => Math.min(props.max, Math.max(props.min, Math.round(value)));
 const container = ref(null);
-const size = ref(props.storageKey ? loadSize(props.storageKey, props.initial) : props.initial);
+const size = ref(clamp(props.storageKey ? loadSize(props.storageKey, props.initial) : props.initial));
 const dragging = ref(false);
 const stacked = ref(false);
 const step = 16;
-
-const clamp = (value) => Math.min(props.max, Math.max(props.min, Math.round(value)));
 
 const axis = computed(() => (props.direction === "horizontal" ? "x" : "y"));
 /** 折叠只作用于固定侧；固定为 second 的面板（如输入区）不允许被折叠隐藏。 */
@@ -217,6 +216,15 @@ const sizedStyle = computed(() => {
   overflow: hidden;
 }
 
+/* Stacked panels must occupy their content height. A zero flex basis makes the
+   directory overflow into the detail panel and intercept its controls. */
+.split.is-stacked > .split__pane {
+  flex: 0 0 auto;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
 .split__divider {
   position: relative;
   flex: 0 0 7px;
@@ -254,7 +262,7 @@ const sizedStyle = computed(() => {
 .split__divider:hover::before,
 .split__divider:focus-visible::before,
 .split.is-dragging .split__divider::before {
-  background: var(--clay);
+  background: var(--seal);
 }
 
 .split__grip {
@@ -278,7 +286,7 @@ const sizedStyle = computed(() => {
 .split__divider:focus-visible .split__grip,
 .split.is-dragging .split__grip {
   opacity: 1;
-  background: var(--clay);
+  background: var(--seal);
 }
 
 .split.is-dragging {

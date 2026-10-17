@@ -32,7 +32,7 @@ class Product:
     product_id: str
     name: str
     price: float
-    stock: int
+    stock: int | None
     status: str
     description: str
 

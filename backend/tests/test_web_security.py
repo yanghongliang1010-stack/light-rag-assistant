@@ -53,6 +53,7 @@ class WebSecurityTests(unittest.TestCase):
             {
                 "session_ttl": __import__("datetime").timedelta(minutes=60),
                 "login": lambda *_: fake_session,
+                "account_identity": lambda *_: {"login_name": "admin", "role": "admin"},
             },
         )()
         with (

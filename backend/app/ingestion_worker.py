@@ -12,16 +12,18 @@ import csv
 import hashlib
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from celery.exceptions import SoftTimeLimitExceeded
-from sqlalchemy import Table, func, select, update
+from sqlalchemy import Table, func, or_, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.catalog_csv import PRODUCT_CATALOG_SCHEMA, CatalogError, worker_product_rows
+from app.catalog_service import catalog_version_source
 from app.import_connectors import (
     MANUAL_INVENTORY_SCHEMA_VERSION,
     MANUAL_RETAIL_SCHEMA_VERSION,
@@ -103,6 +105,7 @@ REFUND_HEADERS = {
 FORMAL_EXPENSE_STATUSES = {"已报销", "已入账"}
 FORMAL_LEAD_STATUSES = {"跟进中", "已确认"}
 FORMAL_REFUND_STATUSES = {"退款完成", "已关闭"}
+WORKER_CLAIM_LEASE = timedelta(minutes=30)
 _DOMAIN_KIND_SETS = frozenset(
     frozenset({kind}) for kind in ("EXPENSE_DETAIL", "LEAD_DETAIL", "REFUND_DETAIL")
 )
@@ -200,6 +203,11 @@ TRANSIENT_FAILURE_CODES = {
 }
 
 _FAILURE_REPORTS = {
+    "CATALOG_CONFLICT_REQUIRES_PREVIEW": (
+        "catalog_conflict",
+        "商品目录在预览后已更新，或导入与人工编辑冲突；本批次未发布。",
+        "在商品页重新校验并确认文件，不要直接重试旧批次。",
+    ),
     "SENSITIVE_FIELD_REJECTED": (
         "data_privacy",
         "文件包含不允许导入的个人或敏感字段。",
@@ -316,6 +324,10 @@ class TransientIngestionError(RuntimeError):
         super().__init__(failure_code)
 
 
+class WorkerClaimLost(RuntimeError):
+    """当前执行者的数据库租约已失效；不得再写入任务结果。"""
+
+
 @dataclass(frozen=True)
 class WorkerResult:
     task_id: str
@@ -345,7 +357,7 @@ class IngestionWorker:
     def run(self, task_id: str, *, now: datetime | None = None) -> WorkerResult:
         task_id = str(UUID(task_id))
         current_time = now or datetime.now(UTC)
-        task = self._claim(task_id, current_time)
+        task, claim_token = self._claim(task_id, current_time)
         correlation_id = str(task.get("correlation_id") or new_correlation_id())
         with correlation_context(correlation_id):
             log_event(
@@ -355,8 +367,8 @@ class IngestionWorker:
                 task_state=str(task["state"]),
                 outcome="success",
             )
-            if task["state"] != "validating":
-                return WorkerResult(task_id, task["state"], None, "not_started")
+            if claim_token is None:
+                return WorkerResult(task_id, str(task["state"]), None, "not_started")
             failure_state = "validating"
             try:
                 batch, files = self._load_inputs(task_id)
@@ -394,21 +406,35 @@ class IngestionWorker:
                 )
                 failure_state = "processing"
                 candidate_id = self._stage_candidate(
-                    batch, task_id, str(task["manifest_fingerprint"]), validated, current_time
+                    batch,
+                    task_id,
+                    claim_token,
+                    str(task["manifest_fingerprint"]),
+                    validated,
+                    current_time,
                 )
-                self._finish_indexing(task_id, str(task["manifest_fingerprint"]), current_time)
-                publication = self.publication_service.publish(task_id, now=current_time)
+                self._finish_indexing(
+                    task_id, claim_token, str(task["manifest_fingerprint"]), current_time
+                )
+                publication = self.publication_service.publish(
+                    task_id, now=current_time, claim_token=claim_token
+                )
+            except WorkerClaimLost:
+                return WorkerResult(task_id, self._task_state(task_id), None, "claim_lost")
             except IngestionError as error:
                 failure_code = str(error)
-                self._fail(task_id, failure_state, failure_code, current_time)
+                if not self._fail(task_id, claim_token, failure_state, failure_code, current_time):
+                    return WorkerResult(task_id, self._task_state(task_id), None, "claim_lost")
                 self._quarantine_permanent_failure(task_id, failure_code, current_time)
                 return WorkerResult(task_id, "failed", None, "not_applicable")
             except PublicationError as error:
-                self._fail(task_id, "indexing", str(error), current_time)
+                if not self._fail(task_id, claim_token, "indexing", str(error), current_time):
+                    return WorkerResult(task_id, self._task_state(task_id), None, "claim_lost")
                 return WorkerResult(task_id, "failed", None, "not_applicable")
             except TransientIngestionError as error:
                 failure_code = str(error)
-                self._fail(task_id, failure_state, failure_code, current_time)
+                if not self._fail(task_id, claim_token, failure_state, failure_code, current_time):
+                    return WorkerResult(task_id, self._task_state(task_id), None, "claim_lost")
                 retry_task_id = self._create_recovery_attempt(task_id, failure_code, current_time)
                 return WorkerResult(
                     task_id,
@@ -419,7 +445,8 @@ class IngestionWorker:
                 )
             except (ConnectionError, TimeoutError):
                 failure_code = "DEPENDENCY_TEMPORARILY_UNAVAILABLE"
-                self._fail(task_id, failure_state, failure_code, current_time)
+                if not self._fail(task_id, claim_token, failure_state, failure_code, current_time):
+                    return WorkerResult(task_id, self._task_state(task_id), None, "claim_lost")
                 retry_task_id = self._create_recovery_attempt(task_id, failure_code, current_time)
                 return WorkerResult(
                     task_id,
@@ -430,7 +457,8 @@ class IngestionWorker:
                 )
             except SoftTimeLimitExceeded:
                 failure_code = "WORKER_TIME_LIMIT_EXCEEDED"
-                self._fail(task_id, failure_state, failure_code, current_time)
+                if not self._fail(task_id, claim_token, failure_state, failure_code, current_time):
+                    return WorkerResult(task_id, self._task_state(task_id), None, "claim_lost")
                 retry_task_id = self._create_recovery_attempt(task_id, failure_code, current_time)
                 return WorkerResult(
                     task_id,
@@ -440,7 +468,14 @@ class IngestionWorker:
                     retry_task_id=retry_task_id,
                 )
             except Exception:
-                self._fail(task_id, failure_state, "UNEXPECTED_INGESTION_FAILURE", current_time)
+                if not self._fail(
+                    task_id,
+                    claim_token,
+                    failure_state,
+                    "UNEXPECTED_INGESTION_FAILURE",
+                    current_time,
+                ):
+                    return WorkerResult(task_id, self._task_state(task_id), None, "claim_lost")
                 return WorkerResult(task_id, "failed", None, "not_applicable")
             return WorkerResult(
                 task_id,
@@ -450,12 +485,31 @@ class IngestionWorker:
                 cache_cleanup_state=publication.cache_cleanup_state,
             )
 
-    def _claim(self, task_id: str, current_time: datetime) -> dict[str, object]:
+    def _claim(self, task_id: str, current_time: datetime) -> tuple[dict[str, object], str | None]:
+        claim_token = str(uuid4())
         with self.engine.begin() as connection:
             claimed = connection.execute(
                 update(import_task)
-                .where(import_task.c.task_id == task_id, import_task.c.state == "pending")
-                .values(state="validating", state_changed_at=current_time, claimed_at=current_time)
+                .where(
+                    import_task.c.task_id == task_id,
+                    or_(
+                        import_task.c.state == "pending",
+                        (
+                            import_task.c.state.in_(("validating", "processing", "indexing"))
+                            & or_(
+                                import_task.c.claim_expires_at.is_(None),
+                                import_task.c.claim_expires_at <= current_time,
+                            )
+                        ),
+                    ),
+                )
+                .values(
+                    state="validating",
+                    state_changed_at=current_time,
+                    claimed_at=current_time,
+                    claim_token=claim_token,
+                    claim_expires_at=current_time + WORKER_CLAIM_LEASE,
+                )
             )
             task = (
                 connection.execute(select(import_task).where(import_task.c.task_id == task_id))
@@ -465,8 +519,15 @@ class IngestionWorker:
         if task is None:
             raise IngestionError("TASK_NOT_FOUND")
         if claimed.rowcount == 0:
-            return dict(task)
-        return {**dict(task), "state": "validating"}
+            return dict(task), None
+        return {**dict(task), "state": "validating", "claim_token": claim_token}, claim_token
+
+    def _task_state(self, task_id: str) -> str:
+        with self.engine.connect() as connection:
+            state = connection.execute(
+                select(import_task.c.state).where(import_task.c.task_id == task_id)
+            ).scalar_one_or_none()
+        return str(state or "failed")
 
     def _ensure_manifest_checkpoint(
         self, task: dict[str, object], files: list[dict[str, object]], current_time: datetime
@@ -523,10 +584,24 @@ class IngestionWorker:
             DATACO_PROCESSED_SCHEMA_VERSION,
             MANUAL_RETAIL_SCHEMA_VERSION,
             MANUAL_INVENTORY_SCHEMA_VERSION,
+            PRODUCT_CATALOG_SCHEMA,
         }:
             raise IngestionError("SCHEMA_VERSION_NOT_SUPPORTED")
         by_kind = {str(item["entity_kind"]): item for item in files}
         kind_set = set(by_kind)
+        if schema_version == PRODUCT_CATALOG_SCHEMA:
+            if kind_set != {"PRODUCT_MASTER"} or batch["batch_type"] != "HISTORICAL_FULL":
+                raise IngestionError("REQUIRED_FILES_MISSING")
+            file = by_kind["PRODUCT_MASTER"]
+            path = (self.private_root / str(file["storage_key"])).resolve()
+            if path.parent != self.incoming_root or path.suffix.lower() != ".csv":
+                raise IngestionError("INPUT_STORAGE_REFERENCE_REJECTED")
+            if not path.is_file() or _sha256(path) != file["file_sha256"]:
+                raise IngestionError("INPUT_FINGERPRINT_MISMATCH")
+            try:
+                return {"PRODUCT_MASTER": worker_product_rows(path.read_bytes())}
+            except CatalogError as error:
+                raise IngestionError("CSV_SCHEMA_MISMATCH") from error
         if kind_set == RETAIL_KIND_SET:
             return self._read_and_validate_retail(batch, by_kind, schema_version)
         if kind_set == INVENTORY_KIND_SET:
@@ -814,28 +889,94 @@ class IngestionWorker:
         self,
         batch: dict[str, object],
         task_id: str,
+        claim_token: str,
         manifest_fingerprint: str,
         validated: dict[str, list[dict[str, object]]],
         current_time: datetime,
     ) -> str:
         """候选版本落地：零售双实体或单实体受控事实批次各自走固定流水线。"""
-        if set(validated) == RETAIL_KIND_SET:
+        resumed_candidate = self._resume_existing_candidate(
+            batch, task_id, claim_token, current_time
+        )
+        if resumed_candidate is not None:
+            return resumed_candidate
+        if set(validated) in (RETAIL_KIND_SET, {"PRODUCT_MASTER"}):
             return self._stage_retail_candidate(
                 batch,
                 task_id,
+                claim_token,
                 manifest_fingerprint,
                 validated["PRODUCT_MASTER"],
-                validated["ORDER_DETAIL"],
+                validated.get("ORDER_DETAIL", []),
                 current_time,
             )
         return self._stage_domain_candidate(
-            batch, task_id, manifest_fingerprint, validated, current_time
+            batch, task_id, claim_token, manifest_fingerprint, validated, current_time
         )
+
+    def _resume_existing_candidate(
+        self,
+        batch: dict[str, object],
+        task_id: str,
+        claim_token: str,
+        current_time: datetime,
+    ) -> str | None:
+        """候选落地事务已完成时复用同一版本，并复制可验证的落地检查点。"""
+        batch_id = str(batch["batch_id"])
+        with self.engine.begin() as connection:
+            candidate_id = connection.execute(
+                select(data_version.c.data_version_id).where(
+                    data_version.c.origin_batch_id == batch_id,
+                    data_version.c.visibility_state == "candidate",
+                )
+            ).scalar_one_or_none()
+            if candidate_id is None:
+                return None
+            transitioned = connection.execute(
+                update(import_task)
+                .where(
+                    import_task.c.task_id == task_id,
+                    import_task.c.state == "validating",
+                    import_task.c.claim_token == claim_token,
+                )
+                .values(state="processing", state_changed_at=current_time)
+            )
+            if transitioned.rowcount != 1:
+                raise WorkerClaimLost()
+            checkpoints = (
+                connection.execute(
+                    select(import_task_checkpoint)
+                    .join(import_task, import_task.c.task_id == import_task_checkpoint.c.task_id)
+                    .where(
+                        import_task.c.batch_id == batch_id,
+                        import_task_checkpoint.c.sequence_no.between(40, 70),
+                    )
+                    .order_by(import_task.c.attempt_no.desc())
+                )
+                .mappings()
+                .all()
+            )
+            copied_sequences: set[int] = set()
+            for checkpoint in checkpoints:
+                sequence_no = int(checkpoint["sequence_no"])
+                if sequence_no in copied_sequences:
+                    continue
+                copied_sequences.add(sequence_no)
+                self._insert_checkpoint(
+                    connection,
+                    task_id,
+                    (sequence_no, str(checkpoint["checkpoint_key"])),
+                    str(checkpoint["input_fingerprint"]),
+                    dict(checkpoint["summary_json"]),
+                    current_time,
+                )
+        return str(candidate_id)
 
     def _stage_domain_candidate(
         self,
         batch: dict[str, object],
         task_id: str,
+        claim_token: str,
         manifest_fingerprint: str,
         validated: dict[str, list[dict[str, object]]],
         current_time: datetime,
@@ -851,11 +992,17 @@ class IngestionWorker:
             "INVENTORY_SNAPSHOT": INVENTORY_FACTS_STAGED,
         }[kind]
         with self.engine.begin() as connection:
-            connection.execute(
+            transitioned = connection.execute(
                 update(import_task)
-                .where(import_task.c.task_id == task_id, import_task.c.state == "validating")
+                .where(
+                    import_task.c.task_id == task_id,
+                    import_task.c.state == "validating",
+                    import_task.c.claim_token == claim_token,
+                )
                 .values(state="processing", state_changed_at=current_time)
             )
+            if transitioned.rowcount != 1:
+                raise WorkerClaimLost()
             connection.execute(
                 data_version.insert().values(
                     data_version_id=candidate_id,
@@ -919,6 +1066,7 @@ class IngestionWorker:
         self,
         batch: dict[str, object],
         task_id: str,
+        claim_token: str,
         manifest_fingerprint: str,
         products: list[dict[str, object]],
         orders: list[dict[str, object]],
@@ -928,21 +1076,29 @@ class IngestionWorker:
         batch_id = str(batch["batch_id"])
         is_daily_snapshot = batch["batch_type"] == "DAILY_PARTITION_SNAPSHOT"
         with self.engine.begin() as connection:
-            connection.execute(
+            transitioned = connection.execute(
                 update(import_task)
-                .where(import_task.c.task_id == task_id, import_task.c.state == "validating")
+                .where(
+                    import_task.c.task_id == task_id,
+                    import_task.c.state == "validating",
+                    import_task.c.claim_token == claim_token,
+                )
                 .values(state="processing", state_changed_at=current_time)
             )
+            if transitioned.rowcount != 1:
+                raise WorkerClaimLost()
             connection.execute(
                 data_version.insert().values(
                     data_version_id=candidate_id,
                     version_key=f"candidate-{batch_id}",
                     origin_batch_id=batch_id,
                     schema_version=batch["schema_version"],
-                    source_system=batch["source_system"],
+                    source_system=catalog_version_source(str(batch["source_system"]))
+                    if batch["schema_version"] == PRODUCT_CATALOG_SCHEMA
+                    else batch["source_system"],
                     session_mode=batch["session_mode"],
-                    data_date_start=min(item["business_date"] for item in orders),
-                    data_date_end=max(item["business_date"] for item in orders),
+                    data_date_start=min((item["business_date"] for item in orders), default=None),
+                    data_date_end=max((item["business_date"] for item in orders), default=None),
                     source_exported_at=batch["source_exported_at"],
                     received_at=batch["received_at"],
                     visibility_state="candidate",
@@ -997,19 +1153,24 @@ class IngestionWorker:
                 checkpoint_summary(product_count=len(products)),
                 current_time,
             )
-            connection.execute(
-                order_detail_fact.insert(),
-                [
-                    {
-                        "order_detail_fact_id": str(uuid4()),
-                        "data_version_id": candidate_id,
-                        "product_key": product_keys[str(item["source_product_id"])],
-                        **{key: value for key, value in item.items() if key != "source_product_id"},
-                        "created_at": current_time,
-                    }
-                    for item in orders
-                ],
-            )
+            if orders:
+                connection.execute(
+                    order_detail_fact.insert(),
+                    [
+                        {
+                            "order_detail_fact_id": str(uuid4()),
+                            "data_version_id": candidate_id,
+                            "product_key": product_keys[str(item["source_product_id"])],
+                            **{
+                                key: value
+                                for key, value in item.items()
+                                if key != "source_product_id"
+                            },
+                            "created_at": current_time,
+                        }
+                        for item in orders
+                    ],
+                )
             if prior_daily_version_id is not None:
                 self._copy_prior_daily_partitions(
                     connection,
@@ -1030,14 +1191,17 @@ class IngestionWorker:
                     .where(data_version.c.data_version_id == candidate_id)
                     .values(data_date_start=data_date_range[0], data_date_end=data_date_range[1])
                 )
-            self._insert_checkpoint(
-                connection,
-                task_id,
-                ORDER_FACTS_STAGED,
-                _checkpoint_fingerprint(manifest_fingerprint, candidate_id, ORDER_FACTS_STAGED[1]),
-                checkpoint_summary(order_detail_count=len(orders)),
-                current_time,
-            )
+            if orders:
+                self._insert_checkpoint(
+                    connection,
+                    task_id,
+                    ORDER_FACTS_STAGED,
+                    _checkpoint_fingerprint(
+                        manifest_fingerprint, candidate_id, ORDER_FACTS_STAGED[1]
+                    ),
+                    checkpoint_summary(order_detail_count=len(orders)),
+                    current_time,
+                )
             self._insert_checkpoint(
                 connection,
                 task_id,
@@ -1156,14 +1320,24 @@ class IngestionWorker:
         return known
 
     def _finish_indexing(
-        self, task_id: str, manifest_fingerprint: str, current_time: datetime
+        self,
+        task_id: str,
+        claim_token: str,
+        manifest_fingerprint: str,
+        current_time: datetime,
     ) -> None:
         with self.engine.begin() as connection:
-            connection.execute(
+            transitioned = connection.execute(
                 update(import_task)
-                .where(import_task.c.task_id == task_id, import_task.c.state == "processing")
+                .where(
+                    import_task.c.task_id == task_id,
+                    import_task.c.state == "processing",
+                    import_task.c.claim_token == claim_token,
+                )
                 .values(state="indexing", state_changed_at=current_time)
             )
+            if transitioned.rowcount != 1:
+                raise WorkerClaimLost()
             self._insert_checkpoint(
                 connection,
                 task_id,
@@ -1205,6 +1379,14 @@ class IngestionWorker:
         summary: dict[str, int | bool | str],
         current_time: datetime,
     ) -> None:
+        existing = connection.execute(
+            select(import_task_checkpoint.c.checkpoint_id).where(
+                import_task_checkpoint.c.task_id == task_id,
+                import_task_checkpoint.c.sequence_no == checkpoint[0],
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            return
         connection.execute(
             import_task_checkpoint.insert().values(
                 checkpoint_id=str(uuid4()),
@@ -1218,19 +1400,33 @@ class IngestionWorker:
             )
         )
 
-    def _fail(self, task_id: str, state: str, failure_code: str, current_time: datetime) -> None:
+    def _fail(
+        self,
+        task_id: str,
+        claim_token: str,
+        state: str,
+        failure_code: str,
+        current_time: datetime,
+    ) -> bool:
         with self.engine.begin() as connection:
-            connection.execute(
+            failed = connection.execute(
                 update(import_task)
-                .where(import_task.c.task_id == task_id)
+                .where(
+                    import_task.c.task_id == task_id,
+                    import_task.c.claim_token == claim_token,
+                    import_task.c.state.in_(("validating", "processing", "indexing")),
+                )
                 .values(
                     state="failed",
                     state_changed_at=current_time,
                     finished_at=current_time,
                     failed_from_state=state,
                     failure_code=failure_code,
+                    claim_token=None,
+                    claim_expires_at=None,
                 )
             )
+        return failed.rowcount == 1
 
     def _create_recovery_attempt(
         self, failed_task_id: str, failure_code: str, current_time: datetime
@@ -1294,6 +1490,12 @@ class IngestionWorker:
                         created_at=current_time,
                         state_changed_at=current_time,
                         claimed_at=None,
+                        claim_token=None,
+                        claim_expires_at=None,
+                        dispatch_state="pending",
+                        dispatch_attempts=0,
+                        last_dispatch_at=None,
+                        dispatched_at=None,
                         finished_at=None,
                         failed_from_state=None,
                         failure_code=None,

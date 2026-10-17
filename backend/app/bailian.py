@@ -160,7 +160,7 @@ class BailianClient:
                 index = item.get("index")
                 vector = item.get("embedding")
                 if (
-                    not isinstance(index, int)
+                    type(index) is not int
                     or not 0 <= index < len(batch)
                     or not isinstance(vector, list)
                 ):
@@ -174,6 +174,8 @@ class BailianClient:
         return vectors
 
     def rerank(self, query: str, documents: list[str], top_n: int) -> list[tuple[int, float]]:
+        if type(top_n) is not int or top_n <= 0:
+            raise ValueError("top_n 必须是正整数")
         if not documents:
             return []
         response = self._post_json(
@@ -197,7 +199,7 @@ class BailianClient:
             index = item.get("index")
             score = item.get("relevance_score")
             if (
-                not isinstance(index, int)
+                type(index) is not int
                 or not 0 <= index < len(documents)
                 or index in seen
                 or isinstance(score, bool)
@@ -207,7 +209,9 @@ class BailianClient:
                 raise BailianRequestError("invalid_response")
             seen.add(index)
             ranked.append((index, float(score)))
-        return ranked
+        if len(ranked) != min(top_n, len(documents)):
+            raise BailianRequestError("invalid_response")
+        return sorted(ranked, key=lambda item: (-item[1], item[0]))
 
     def _post_json(self, url: str, body: dict[str, object]) -> dict[str, object]:
         encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -284,7 +288,7 @@ class BailianRetriever:
         return len(self._get_document_vectors())
 
     def retrieve(self, question: str, top_k: int = 3) -> RetrievalOutcome:
-        if top_k <= 0:
+        if type(top_k) is not int or top_k <= 0:
             raise ValueError("top_k 必须大于 0")
         try:
             candidates = self._embedding_candidates(question)

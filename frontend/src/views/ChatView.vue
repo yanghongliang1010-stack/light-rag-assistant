@@ -1,1130 +1,643 @@
-<!--
-  QA Core 模块说明：frontend/src/views/ChatView.vue
-  模块职责：承载运营控制台的独立业务页面与用户操作流程。
-  主要流程：由前端或本地运行时装配并完成受控交互。
-  使用边界：不承载未授权的数据访问或业务决策。
--->
 <script setup>
-/**
- * 智能问答工作台：会话内连续追问、流式受控回答、可溯源依据与逐条反馈。
- *
- * 交互约定（与既有前端保持一致）：
- * - Enter 发送，Shift+Enter 换行，Esc 停止当前轮；
- * - 回答必须展示“本次依据”，包含识别结论、实际调用的工具、检索与缓存状态；
- * - 停止与失败都保留可重试入口，不丢失已输入内容。
- */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-
-import { ApiError, api, streamChat } from "../api/client.js";
+import {presentationState} from "../state/presentation-mode.js";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { api, streamChat } from "../api/client.js";
 import { appState, isSignedIn, notify, openLogin } from "../state/app.js";
-import {
-  ANSWER_MODE_LABELS,
-  CACHE_STATUS_LABELS,
-  DEGRADATION_LABELS,
-  INTENT_LABELS,
-  RETRIEVAL_MODE_LABELS,
-  intentLabel,
-  toolLabel,
-} from "../state/labels.js";
-import {
-  createSessionId,
-  formatClock,
-  loadSessionId,
-  loadTurns,
-  persistSessionId,
-  persistTurns,
-} from "../state/session.js";
+import { ANSWER_MODE_LABELS, CACHE_STATUS_LABELS, DATA_MODE_LABELS, DEGRADATION_LABELS, INTENT_LABELS, RETRIEVAL_MODE_LABELS, intentLabel, toolLabel } from "../state/labels.js";
+import { conversationTitle, createConversation, formatClock, formatConversationTime, loadConversationWorkspace, didLastConversationPersistenceSucceed, persistConversationWorkspace, MAX_SAVED_SESSIONS, MAX_SAVED_TURNS } from "../state/session.js";
+import { groupConversations } from "../state/conversation-history.js";
+import { exportConversationArchive, importConversationArchive } from "../state/conversation-archive.js";
+import { saveOfficeBlob } from "../state/office-documents.js";
+import { createAccountHistorySync, restoreLocalDrafts } from "../state/account-history-sync.js";
+import { createConversationRequests, isAtConversationBottom, shouldSendQuestion } from "../state/chat-requests.js";
 import { loadFlag, saveFlag } from "../state/layout.js";
 import AppButton from "../components/ui/AppButton.vue";
 import AppIcon from "../components/ui/AppIcon.vue";
-import AppSplit from "../components/ui/AppSplit.vue";
-import AppTag from "../components/ui/AppTag.vue";
+import AnswerContent from "../components/chat/AnswerContent.vue";
+import OfficeDocumentCard from "../components/chat/OfficeDocumentCard.vue";
+// 旧版下拉框同时需要模式列表；新输入区不再显示该选择器。
+// import { OFFICE_OUTPUT_MODES, officeOutputMode } from "../state/office-documents.js";
+import { officeOutputMode } from "../state/office-documents.js";
+import { conversationMenuPosition, questionSuggestions } from "../components/chat/chat-layout.js";
 
-const props = defineProps({
-  status: { type: Object, default: () => ({ mode: "", date: "", batch: "", degraded: false, reason: "" }) },
+const props = defineProps({ status: { type: Object, default: () => ({}) } });
+const SUGGESTIONS = computed(() => questionSuggestions(props.status));
+const workspaceOwnerId = appState.signedInUserId;
+const workspaceOwnerEpoch = appState.authEpoch;
+const initial = loadConversationWorkspace();
+const sessions = ref(initial.sessions);
+const sessionId = ref(initial.currentSessionId);
+const currentSession = computed(() => sessions.value.find(session => session.id === sessionId.value));
+/* 旧版：从输入区下拉框读取并持久化输出格式。
+const selectedOutputFormat = computed({
+  get: () => officeOutputMode(currentSession.value?.outputFormat),
+  set: value => { if (currentSession.value) { currentSession.value.outputFormat = officeOutputMode(value); saveWorkspace(); } },
 });
+*/
+const turns = computed(() => currentSession.value?.turns || []);
+const draft = ref(currentSession.value?.draft || "");
+const sessionQuery = ref("");
+const sessionGroups = computed(() => groupConversations(sessions.value, sessionQuery.value));
+const sessionsOpen = ref(loadFlag("spatial:chat:sessions-open", true));
+const sessionDrawerOpen = ref(false);
+const contextOpen = ref(false);
+const historyEl = ref(null), inputEl = ref(null), sessionDrawerEl = ref(null), historyToggleEl = ref(null), renameEl = ref(null);
+const menuSessionId = ref(""), editingSessionId = ref(""), renameDraft = ref("");
+const menuSession = computed(() => sessions.value.find(session => session.id === menuSessionId.value));
+const sessionMenuEl = ref(null), sessionMenuPosition = ref({ left: 0, top: 0 });
+let sessionMenuAnchor = null;
+const feedbackPending = reactive(new Set()), deletingSessions = reactive(new Set()), copiedTurns = reactive(new Set());
+const requestRevision = ref(0);
+const requests = createConversationRequests(() => { requestRevision.value += 1; });
+const activeRequest = computed(() => { requestRevision.value; return requests.get(sessionId.value); });
+function sessionIsPending(targetId) { requestRevision.value; return Boolean(requests.get(targetId)); }
+const streaming = computed(() => Boolean(activeRequest.value));
+const unseenAnswer = ref(false);
+const scrollPositions = new Map();
+let disposed = false, persistenceWarningShown = false, draftTimer;
 
-const SUGGESTIONS = [
-  { label: "查询商品价格", question: "P1001 商品多少钱？" },
-  { label: "查看库存", question: "今天库存还剩多少？" },
-  { label: "运营复盘", question: "直播结束后如何进行运营复盘？" },
-  { label: "报销进度", question: "报销单 EXP-10001 的审批进度" },
-];
-
-const sessionId = ref(loadSessionId());
-const turns = ref(loadTurns());
-const draft = ref("");
-const streaming = ref(false);
-const streamStatus = ref("");
-const historyEl = ref(null);
-const inputEl = ref(null);
-
-/** 面板折叠状态写入本机偏好：会话列表、数据范围面板各自独立记忆。 */
-const sessionsOpen = ref(loadFlag("chat:sessions-open", true));
-const contextOpen = ref(loadFlag("chat:scope-open", false));
-
-watch(sessionsOpen, (value) => saveFlag("chat:sessions-open", value));
-watch(contextOpen, (value) => saveFlag("chat:scope-open", value));
-
-let activeRequest = null;
-
-const latestContext = computed(() => {
-  for (let index = turns.value.length - 1; index >= 0; index -= 1) {
-    const turn = turns.value[index];
-    if (turn.status === "complete" && turn.sessionContext) return turn.sessionContext;
-  }
-  return null;
+const historyReady = ref(workspaceOwnerId === 'mock-local-experience');
+const historyError = ref('');
+const historySync = historyReady.value ? null : createAccountHistorySync({ api,
+  owns: () => workspaceOwnerId === appState.signedInUserId && workspaceOwnerEpoch === appState.authEpoch,
+  onError: failure => { historyError.value = failure.message; notify(failure.message, 'error', 0); },
 });
-
-const contextSummary = computed(() => {
-  const context = latestContext.value;
-  if (!context || typeof context !== "object") return "";
-  const parts = [];
-  if (context.entity_id) parts.push(`当前对象 ${context.entity_id}`);
-  if (context.active_intent) parts.push(`当前任务 ${intentLabel(context.active_intent)}`);
-  if (Array.isArray(context.tool_names) && context.tool_names.length) {
-    parts.push(`最近工具 ${context.tool_names.map((name) => toolLabel(name)).join("、")}`);
-  }
-  return parts.join(" · ");
-});
-
-const recentTurns = computed(() =>
-  turns.value
-    .filter((turn) => turn.question)
-    .slice(-6)
-    .reverse(),
-);
-
-/** 折叠后仍显示一行摘要，避免面板“消失后找不回来”。 */
-const sessionsSummary = computed(() => `${recentTurns.value.length} 条最近提问`);
-
-function persist() {
-  persistTurns(turns.value);
+async function restoreAccountHistory() {
+  if (!historySync || disposed) return;
+  historyError.value = '';
+  try {
+    const saved = await historySync.load();
+    if (disposed || workspaceOwnerId !== appState.signedInUserId || workspaceOwnerEpoch !== appState.authEpoch) return;
+    if (saved) {
+      // 原直接用服务端快照覆盖缓存，刷新时尚未同步的草稿会丢失。
+      const local=loadConversationWorkspace();
+      const merged=presentationState.enabled && local.sessions.every(item=>!item.turns.length&&!item.draft)?saved:restoreLocalDrafts(saved,local);
+      persistConversationWorkspace(merged);
+      const restored = loadConversationWorkspace();
+      sessions.value = restored.sessions; sessionId.value = restored.currentSessionId;
+      draft.value = currentSession.value?.draft || '';
+    }
+    historyReady.value = true;
+    saveWorkspace();
+    await nextTick(); await scrollToBottom();
+  } catch (failure) { if (!disposed) historyError.value = failure.message; }
 }
 
-async function scrollToBottom() {
+function saveWorkspace() {
+  if (!historyReady.value || disposed || !isSignedIn.value || workspaceOwnerId !== appState.signedInUserId || workspaceOwnerEpoch !== appState.authEpoch) return;
+  const normalized = persistConversationWorkspace({ currentSessionId: sessionId.value, sessions: sessions.value });
+  // Use the same limits in memory and storage. Request turns retain their object identity.
+  sessions.value = normalized.sessions;
+  sessionId.value = normalized.currentSessionId;
+  historySync?.save(normalized);
+  if (!didLastConversationPersistenceSucceed() && !persistenceWarningShown) {
+    persistenceWarningShown = true;
+    notify("浏览器保存失败，关闭页面后会话将丢失。", "warning", 0);
+  }
+}
+function saveDraft() {
+  clearTimeout(draftTimer);
+  if (currentSession.value) currentSession.value.draft = draft.value;
+  if (!disposed && isSignedIn.value) saveWorkspace();
+}
+
+function exportHistory() {
+  if (disposed || workspaceOwnerId !== appState.signedInUserId || workspaceOwnerEpoch !== appState.authEpoch) return;
+  try {
+    const text = exportConversationArchive({currentSessionId: sessionId.value, sessions: sessions.value}, workspaceOwnerId);
+    saveOfficeBlob(new Blob([text], {type: "application/json"}), "会话备份.json");
+  } catch (failure) { notify(failure.message, "error"); }
+}
+
+async function importHistory(file) {
+  if (!file || disposed) return;
+  const owner = appState.signedInUserId, epoch = appState.authEpoch;
+  if (file.size > 2000000) { notify("会话备份超过 2 MB。", "error"); return; }
+  if (sessions.value.some(item => sessionIsPending(item.id))) { notify("请等待回答完成后恢复会话。", "warning"); return; }
+  try {
+    const text = await file.text();
+    if (disposed || owner !== appState.signedInUserId || epoch !== appState.authEpoch) return;
+    const restored = importConversationArchive(text, owner, {currentSessionId: sessionId.value, sessions: sessions.value});
+    sessions.value = restored.sessions; sessionId.value = restored.currentSessionId;
+    draft.value = ""; saveWorkspace();
+    notify("会话备份已合并。", "success");
+  } catch (failure) {
+    if (!disposed && owner === appState.signedInUserId && epoch === appState.authEpoch) notify(failure.message, "error");
+  }
+}
+function autoGrowInput() {
+  const element = inputEl.value;
+  if (!element) return;
+  element.style.height = "auto";
+  element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+}
+watch(draft, () => {
+  if (currentSession.value) currentSession.value.draft = draft.value;
+  clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 250);
+  nextTick(autoGrowInput);
+});
+watch(sessionsOpen, value => { saveFlag("spatial:chat:sessions-open", value); if (!value) menuSessionId.value = ""; });
+
+function rememberScroll() {
+  if (historyEl.value) scrollPositions.set(sessionId.value, historyEl.value.scrollTop);
+}
+function onHistoryScroll() {
+  rememberScroll();
+  if (isAtConversationBottom(historyEl.value)) unseenAnswer.value = false;
+}
+async function scrollToBottom(expectedId = sessionId.value) {
   await nextTick();
-  const element = historyEl.value;
-  if (element) element.scrollTop = element.scrollHeight;
+  if (sessionId.value !== expectedId || disposed) return;
+  if (historyEl.value) historyEl.value.scrollTop = historyEl.value.scrollHeight;
+  unseenAnswer.value = false;
 }
-
-function scrollToTurn(turnId) {
-  const element = historyEl.value?.querySelector(`[data-turn="${turnId}"]`);
-  if (element) element.scrollIntoView({ behavior: "smooth", block: "center" });
+async function openSession(targetId) {
+  if (targetId === sessionId.value || deletingSessions.has(targetId)) return;
+  const target = sessions.value.find(session => session.id === targetId);
+  if (!target) return;
+  saveDraft(); rememberScroll(); menuSessionId.value = "";
+  sessionId.value = targetId;
+  draft.value = target.draft || "";
+  sessionDrawerOpen.value = false; unseenAnswer.value = false;
+  saveWorkspace();
+  await nextTick();
+  if (disposed || sessionId.value !== targetId) return;
+  if (historyEl.value) historyEl.value.scrollTop = scrollPositions.has(targetId) ? scrollPositions.get(targetId) : historyEl.value.scrollHeight;
+  autoGrowInput(); inputEl.value?.focus();
 }
-
+async function startNewSession() {
+  if (!turns.value.length && !draft.value.trim()) { sessionDrawerOpen.value = false; inputEl.value?.focus(); return; }
+  if (sessions.value.length >= MAX_SAVED_SESSIONS) { notify(`已保留 ${MAX_SAVED_SESSIONS} 个会话，请先删除一个会话。`, "info"); return; }
+  saveDraft(); rememberScroll();
+  const conversation = createConversation();
+  sessions.value.unshift(conversation);
+  sessionId.value = conversation.id; draft.value = "";
+  sessionDrawerOpen.value = false; menuSessionId.value = ""; unseenAnswer.value = false;
+  saveWorkspace(); await scrollToBottom(); inputEl.value?.focus();
+}
 function applyComplete(turn, body, question) {
+  if (typeof body?.answer !== "string" || !body.answer.trim()) { markError(turn, "服务返回的回答为空，请重试。"); return; }
   Object.assign(turn, {
-    status: "complete",
-    answer: body.answer,
-    answerMode: body.answer_mode,
-    sources: body.sources || [],
-    toolNames: body.tool_names || (body.tool_name ? [body.tool_name] : []),
-    routingReason: body.routing_reason || "",
-    retrievalMode: body.retrieval_mode || "",
-    cacheStatus: body.cache_status || "bypassed",
-    degradedReason: body.degraded_reason || "",
-    intent: body.intent || "",
-    sessionContext: body.session_context || null,
-    executionId: body.execution_id || null,
-    agentRunId: body.agent_run_id || null,
-    contextMerged: Boolean(body.resolved_question && body.resolved_question !== question),
-    streamStatus: "",
+    status: "complete", answer: body.answer, answerMode: body.answer_mode,
+    sources: body.sources || [], toolNames: body.tool_names || (body.tool_name ? [body.tool_name] : []),
+    routingReason: body.routing_reason || "", retrievalMode: body.retrieval_mode || "", cacheStatus: body.cache_status || "bypassed",
+    degradedReason: body.degraded_reason || "", intent: body.intent || "", sessionContext: body.session_context || null,
+    executionId: body.execution_id || null, agentRunId: body.agent_run_id || null,
+    document: body.document || null,
+    resolvedQuestion: body.resolved_question || question,
+    contextMerged: Boolean(body.resolved_question && body.resolved_question !== question), streamStatus: "",
   });
 }
-
 function markCancelled(turn) {
-  Object.assign(turn, {
-    status: "cancelled",
-    answer: "已停止等待本轮结果；未启动的步骤和后续重试已取消。",
-    answerMode: "cancelled",
-    sources: [],
-    routingReason: "本轮由用户停止；固定图会阻止后续节点和重试。",
-    retrievalMode: "not_applicable",
-    degradedReason: "",
-    streamStatus: "",
-  });
+  Object.assign(turn, { status: "cancelled", answer: "已停止回答。", answerMode: "cancelled", sources: [], routingReason: "", retrievalMode: "not_applicable", degradedReason: "", streamStatus: "" });
 }
-
-async function ask({ retryQuestion = "" } = {}) {
-  const question = (retryQuestion || draft.value).trim();
-  if (!question || streaming.value) {
-    if (!question) inputEl.value?.focus();
-    return;
-  }
-  if (!isSignedIn.value) {
-    openLogin("请先登录管理员账号，再继续问答。");
-    return;
-  }
-
-  const turn = {
-    id: crypto.randomUUID(),
-    question,
-    time: formatClock(),
-    status: "pending",
-    answer: "",
-    answerMode: "",
-    sources: [],
-    toolNames: [],
-    routingReason: "",
-    retrievalMode: "",
-    cacheStatus: "bypassed",
-    degradedReason: "",
-    intent: "",
-    sessionContext: null,
-    contextMerged: false,
-    executionId: null,
-    agentRunId: null,
-    feedbackSubmitted: false,
-    streamStatus: "正在连接受控问答服务…",
-  };
-  const controller = new AbortController();
-  activeRequest = { turnId: turn.id, controller, cancelled: false };
-
-  turns.value = [...turns.value, turn];
-  draft.value = "";
-  persist();
-  streaming.value = true;
-  streamStatus.value = turn.streamStatus;
+function markError(turn, message) {
+  Object.assign(turn, { status: "error", answer: message, answerMode: "error", sources: [], routingReason: "", retrievalMode: "not_applicable", streamStatus: "" });
+}
+async function ask({ retryTurn = null, retryQuestion = "", outputFormat = null } = {}) {
+  const question = (retryTurn?.question || retryQuestion || draft.value).trim();
+  const conversation = currentSession.value;
+  if (!question || streaming.value || !conversation || deletingSessions.has(conversation.id)) { inputEl.value?.focus(); return; }
+  if (!isSignedIn.value) { openLogin("请登录后继续问答。"); return; }
+  // 旧版普通提问使用输入区下拉框的选择值。
+  // const format = officeOutputMode(outputFormat || retryTurn?.outputFormat || selectedOutputFormat.value);
+  const format = officeOutputMode(outputFormat || retryTurn?.outputFormat || "auto");
+  const turn = reactive({
+    id: crypto.randomUUID(), question, outputFormat: format, document: null, time: formatClock(), status: "pending", answer: "", answerMode: "", sources: [],
+    toolNames: [], routingReason: "", retrievalMode: "", cacheStatus: "bypassed", degradedReason: "", intent: "", sessionContext: null,
+    contextMerged: false, executionId: null, agentRunId: null, feedbackSubmitted: false, streamStatus: "正在连接…",
+  });
+  const request = requests.begin(conversation.id, appState.signedInUserId, turn.id, appState.authEpoch);
+  if (!request) return;
+  const retryIndex = retryTurn ? conversation.turns.findIndex(item => item.id === retryTurn.id) : -1;
+  if (retryIndex >= 0) conversation.turns.splice(retryIndex, 1, turn);
+  else conversation.turns = [...conversation.turns, turn].slice(-MAX_SAVED_TURNS);
+  if (!conversation.customTitle && conversation.title === "新会话") conversation.title = conversationTitle(conversation.turns);
+  conversation.updatedAt = new Date().toISOString();
+  if (!retryTurn && !retryQuestion) { draft.value = ""; conversation.draft = ""; }
+  clearTimeout(draftTimer); saveWorkspace();
+  const accepts = () => !disposed && requests.accepts(request, appState.signedInUserId, appState.authEpoch) && sessions.value.some(session => session.id === request.sessionId);
   await scrollToBottom();
-
+  if (!accepts()) { requests.finish(request); return; }
   try {
     const terminal = await streamChat({
-      question,
-      sessionId: sessionId.value,
-      clientTurnId: turn.id,
-      signal: controller.signal,
-      onEvent: (event, payload) => {
-        if (event !== "accepted") return;
-        turn.streamStatus = payload.message || "正在识别意图并准备受控工具。";
-        streamStatus.value = turn.streamStatus;
-      },
+      question, sessionId: request.sessionId, clientTurnId: request.turnId, outputFormat: format, signal: request.controller.signal,
+      onEvent(event) { if (event === "accepted" && accepts()) turn.streamStatus = "正在处理…"; },
     });
-    if (terminal.cancelled || activeRequest?.cancelled) markCancelled(turn);
-    else applyComplete(turn, terminal.completed, question);
-  } catch (error) {
-    if (activeRequest?.cancelled || error.name === "AbortError") {
-      markCancelled(turn);
-    } else {
-      Object.assign(turn, {
-        status: "error",
-        answer: error.message,
-        answerMode: "error",
-        sources: [],
-        routingReason: "服务未能提供受控回答，请联系管理员并附上请求编号。",
-        retrievalMode: "not_applicable",
-        degradedReason: "",
-        streamStatus: "",
-      });
+    if (!accepts()) return;
+    const follow = request.sessionId === sessionId.value && isAtConversationBottom(historyEl.value);
+    if (terminal.cancelled) markCancelled(turn); else applyComplete(turn, terminal.completed, question);
+    saveWorkspace();
+    if (request.sessionId === sessionId.value) {
+      if (follow) await scrollToBottom(); else unseenAnswer.value = true;
     }
+  } catch (error) {
+    if (!accepts()) return;
+    const follow = request.sessionId === sessionId.value && isAtConversationBottom(historyEl.value);
+    if (error.name === "AbortError") markCancelled(turn); else markError(turn, error.message || "回答失败，请重试。");
+    saveWorkspace();
+    if (request.sessionId === sessionId.value) { if (follow) await scrollToBottom(); else unseenAnswer.value = true; }
   } finally {
-    if (activeRequest?.turnId === turn.id) activeRequest = null;
-    streaming.value = false;
-    streamStatus.value = "";
-    turns.value = [...turns.value];
-    persist();
-    await scrollToBottom();
+    requests.finish(request);
   }
 }
-
-async function stopStream() {
-  const active = activeRequest;
-  if (!active) return;
-  active.cancelled = true;
-  active.controller.abort();
-  try {
-    await api.cancelStream(active.turnId);
-  } catch {
-    // 停止是幂等的：网络断开时浏览器已停止等待，服务端按自身预算收尾。
-  }
+function cancelConversation(targetId) {
+  const request = requests.cancel(targetId);
+  if (!request) return;
+  const conversation = sessions.value.find(session => session.id === targetId);
+  const turn = conversation?.turns.find(item => item.id === request.turnId);
+  if (turn) markCancelled(turn);
+  if (!disposed && isSignedIn.value) saveWorkspace();
+  api.cancelStream(request.turnId).catch(() => {
+    if (!disposed && request.ownerId === appState.signedInUserId && request.ownerEpoch === appState.authEpoch) notify("已停止等待，服务端停止请求发送失败。", "warning");
+  });
 }
-
-async function startNewSession() {
-  if (streaming.value) return;
-  try {
-    if (isSignedIn.value) {
-      await api.clearMemory(sessionId.value);
-    }
-  } catch (error) {
-    notify(error.message, "error");
+function stopStream() { cancelConversation(sessionId.value); }
+async function deleteSession(session) {
+  if (!session || deletingSessions.has(session.id) || !window.confirm(`删除会话“${session.title}”？`)) return;
+  const ownerId = appState.signedInUserId, ownerEpoch = appState.authEpoch;
+  const targetId = session.id;
+  deletingSessions.add(targetId); menuSessionId.value = "";
+  cancelConversation(targetId);
+  let cleanupFailed = false;
+  try { await api.clearMemory(targetId); } catch { cleanupFailed = true; }
+  finally { deletingSessions.delete(targetId); }
+  if (disposed || ownerId !== appState.signedInUserId || ownerEpoch !== appState.authEpoch) return;
+  saveDraft();
+  sessions.value = sessions.value.filter(item => item.id !== targetId);
+  scrollPositions.delete(targetId);
+  if (!sessions.value.length) sessions.value.push(createConversation());
+  if (sessionId.value === targetId) {
+    const next = [...sessions.value].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+    sessionId.value = next.id; draft.value = next.draft || ""; unseenAnswer.value = false;
+    await nextTick(); if (historyEl.value) historyEl.value.scrollTop = scrollPositions.get(next.id) ?? historyEl.value.scrollHeight;
   }
-  sessionId.value = createSessionId();
-  persistSessionId(sessionId.value);
-  turns.value = [];
-  persist();
-  notify("已开始新的会话，短期上下文已清空。", "info");
+  saveWorkspace(); notify(cleanupFailed ? "本机记录已删除，服务端上下文清理失败。" : "会话已删除。", cleanupFailed ? "warning" : "success");
 }
-
+async function editSessionTitle(session) {
+  editingSessionId.value = session.id; renameDraft.value = session.title; menuSessionId.value = "";
+  await nextTick(); renameEl.value?.focus(); renameEl.value?.select();
+}
+function setRenameEl(element) { if (element) renameEl.value = element; }
+function renameSession() {
+  const title = renameDraft.value.trim();
+  const session = sessions.value.find(item => item.id === editingSessionId.value);
+  if (!title) { renameEl.value?.focus(); return; }
+  if (session) { session.customTitle = title; session.title = title; saveWorkspace(); }
+  editingSessionId.value = "";
+}
 async function submitFeedback(turn, kind) {
-  if (!turn) return;
+  if (!turn || turn.feedbackSubmitted || feedbackPending.has(turn.id)) return;
+  const targetId = sessionId.value, ownerId = appState.signedInUserId, ownerEpoch = appState.authEpoch;
+  feedbackPending.add(turn.id);
   try {
-    await api.feedback({
-      session_id: sessionId.value,
-      feedback_kind: kind,
-      category: "answer_quality",
-      agent_run_id: turn.agentRunId || undefined,
-      execution_id: turn.executionId || undefined,
-    });
-    turn.feedbackSubmitted = true;
-    turns.value = [...turns.value];
-    persist();
-    notify("反馈已提交并进入处理队列。", "success");
-  } catch (error) {
-    notify(error.message, "error");
-  }
+    await api.feedback({ session_id: targetId, feedback_kind: kind, category: "answer_quality", agent_run_id: turn.agentRunId || undefined, execution_id: turn.executionId || undefined });
+    if (disposed || ownerId !== appState.signedInUserId || ownerEpoch !== appState.authEpoch) return;
+    const original = sessions.value.find(session => session.id === targetId)?.turns.find(item => item.id === turn.id);
+    if (original) { original.feedbackSubmitted = true; original.feedbackKind = kind; saveWorkspace(); }
+  } catch (error) { if (!disposed && ownerId === appState.signedInUserId && ownerEpoch === appState.authEpoch) notify(error.message, "error"); }
+  finally { feedbackPending.delete(turn.id); }
 }
-
-function onComposerKeydown(event) {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+async function copyAnswer(turn) {
+  const ownerId = appState.signedInUserId, ownerEpoch = appState.authEpoch;
+  try { await navigator.clipboard.writeText(turn.answer); if (!disposed && ownerId === appState.signedInUserId && ownerEpoch === appState.authEpoch) copiedTurns.add(turn.id); }
+  catch { if (!disposed && ownerId === appState.signedInUserId && ownerEpoch === appState.authEpoch) notify("复制失败，请选中文字复制。", "error"); }
+}
+function onComposerKeydown(event) { if (shouldSendQuestion(event)) { event.preventDefault(); ask(); } }
+function toggleSessionDrawer() { if (!sessionsOpen.value) sessionsOpen.value = true; sessionDrawerOpen.value = !sessionDrawerOpen.value; }
+function resizeWorkspace() { menuSessionId.value = ""; if (window.innerWidth > 1100) sessionDrawerOpen.value = false; }
+function closeSessionMenu(event) { if (!event.target.closest?.(".chat__session-menu,.chat__session-options")) menuSessionId.value = ""; }
+function closeMenuOnScroll(event) { if (!sessionMenuEl.value?.contains(event.target)) menuSessionId.value = ""; }
+function closeMenuOnFocus(event) { if (menuSessionId.value && !sessionMenuEl.value?.contains(event.target) && !sessionMenuAnchor?.contains(event.target)) menuSessionId.value = ""; }
+async function toggleSessionMenu(session, event) {
+  if (menuSessionId.value === session.id) { menuSessionId.value = ""; return; }
+  sessionMenuAnchor = event.currentTarget;
+  sessionMenuPosition.value = conversationMenuPosition(sessionMenuAnchor.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
+  menuSessionId.value = session.id;
+  await nextTick();
+  if (menuSessionId.value !== session.id) return;
+  sessionMenuEl.value?.querySelector("button")?.focus();
+}
+function onSessionMenuKeydown(event) {
+  const nodes = [...(sessionMenuEl.value?.querySelectorAll("button:not(:disabled)") || [])];
+  const index = nodes.indexOf(document.activeElement);
+  if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
     event.preventDefault();
-    ask();
-  }
-}
-
-function onGlobalKeydown(event) {
-  if (event.key === "Escape" && streaming.value) {
+    const next = event.key === "Home" ? 0 : event.key === "End" ? nodes.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + nodes.length) % nodes.length;
+    nodes[next]?.focus();
+  } else if (event.key === "Escape") {
+    event.preventDefault(); event.stopPropagation(); menuSessionId.value = ""; sessionMenuAnchor?.focus();
+  } else if (event.key === "Tab") {
     event.preventDefault();
-    stopStream();
+    const scope = sessionDrawerOpen.value ? sessionDrawerEl.value : sessionDrawerEl.value?.closest(".chat");
+    const controls = [...(scope?.querySelectorAll("button:not(:disabled),input:not(:disabled),textarea:not(:disabled),[tabindex='0']") || [])].filter(node => node.getClientRects().length);
+    const anchorIndex = controls.indexOf(sessionMenuAnchor);
+    menuSessionId.value = "";
+    (event.shiftKey ? sessionMenuAnchor : controls[(anchorIndex + 1) % controls.length])?.focus();
   }
 }
-
-onMounted(() => {
-  window.addEventListener("keydown", onGlobalKeydown);
-  refreshSystemStatus();
-  scrollToBottom();
+function onRenameKeydown(event) { if (shouldSendQuestion(event)) { event.preventDefault(); renameSession(); } }
+watch(sessionDrawerOpen, async open => {
+  await nextTick();
+  if (open) sessionDrawerEl.value?.querySelector("button:not(:disabled)")?.focus();
+  else if (appState.view === "question") historyToggleEl.value?.focus();
 });
-
-onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKeydown));
-
-const systemStatus = ref(props.status);
-
-async function refreshSystemStatus() {
-  try {
-    systemStatus.value = await api.systemStatus();
-  } catch {
-    systemStatus.value = { ...props.status, mode: "", date: "", batch: "", reason: "系统状态暂时不可用。" };
+watch(() => appState.view, view => { if (view !== "question") { sessionDrawerOpen.value = false; menuSessionId.value = ""; } });
+watch(() => [appState.signedInUserId, appState.authEpoch], () => {
+  requests.cancelAll(); feedbackPending.clear(); clearTimeout(draftTimer);
+  for (const session of sessions.value) for (const turn of session.turns) if (turn.status === "pending") markError(turn, "登录状态已更新，回答中断。");
+}, { flush: "sync" });
+function onGlobalKeydown(event) {
+  if (event.defaultPrevented || appState.view !== "question" || event.isComposing || event.keyCode === 229 || document.querySelector("dialog[open]")) return;
+  if (event.key === "Escape") {
+    if (editingSessionId.value) { event.preventDefault(); editingSessionId.value = ""; return; }
+    if (menuSessionId.value) { event.preventDefault(); menuSessionId.value = ""; return; }
+    if (sessionDrawerOpen.value) { event.preventDefault(); sessionDrawerOpen.value = false; return; }
+    if (streaming.value) { event.preventDefault(); stopStream(); }
+  }
+  if (sessionDrawerOpen.value && event.key === "Tab") {
+    const nodes = [...sessionDrawerEl.value.querySelectorAll("button:not(:disabled),input:not(:disabled)")].filter(node => node.getClientRects().length);
+    const first = nodes[0], last = nodes.at(-1);
+    if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); }
   }
 }
-
-watch(
-  () => props.status,
-  (value) => {
-    systemStatus.value = { ...systemStatus.value, ...value };
-  },
-);
-
-defineExpose({ ask, startNewSession, refreshSystemStatus });
-
+// One source of system state: the app owns refreshes and passes this snapshot.
+async function refreshSystemStatus() { return props.status; }
+const dataModeLabel = computed(() => DATA_MODE_LABELS[props.status?.data_mode || props.status?.mode] || props.status?.data_mode_label || (props.status?.degradation_reason ? "读取失败" : "读取中"));
 const scopeFacts = computed(() => [
-  { label: "数据模式", value: systemStatus.value?.data_mode_label || systemStatus.value?.data_mode || "读取中" },
-  { label: "数据日期", value: systemStatus.value?.data_date || "暂无可用数据日期" },
-  { label: "数据批次", value: systemStatus.value?.data_batch || "尚无导入批次" },
-  { label: "系统状态", value: systemStatus.value?.degraded ? "已降级" : "正常" },
+  { label: "数据模式", value: dataModeLabel.value }, { label: "数据日期", value: props.status?.data_date || (props.status?.data_mode ? "未提供" : "未读取") },
+  { label: "数据批次", value: props.status?.data_batch || (props.status?.data_mode ? "未提供" : "未读取") },
 ]);
+const latestContext = computed(() => [...turns.value].reverse().find(turn => turn.status === "complete" && turn.sessionContext)?.sessionContext);
+const contextSummary = computed(() => {
+  const context = latestContext.value;
+  return [context?.entity_id && `对象 ${context.entity_id}`, context?.active_intent && `任务 ${intentLabel(context.active_intent)}`].filter(Boolean).join(" · ");
+});
+onMounted(() => {
+  restoreAccountHistory();
+  window.addEventListener("keydown", onGlobalKeydown); window.addEventListener("resize", resizeWorkspace);
+  document.addEventListener("click", closeSessionMenu); document.addEventListener("scroll", closeMenuOnScroll, true); document.addEventListener("focusin", closeMenuOnFocus); window.addEventListener("pagehide", saveDraft);
+  scrollToBottom(); nextTick(autoGrowInput);
+});
+onBeforeUnmount(() => {
+  if (isSignedIn.value) saveDraft();
+  historySync?.dispose().catch(() => {});
+  disposed = true; clearTimeout(draftTimer); requests.cancelAll();
+  window.removeEventListener("keydown", onGlobalKeydown); window.removeEventListener("resize", resizeWorkspace);
+  document.removeEventListener("click", closeSessionMenu); document.removeEventListener("scroll", closeMenuOnScroll, true); document.removeEventListener("focusin", closeMenuOnFocus); window.removeEventListener("pagehide", saveDraft);
+});
+defineExpose({ ask, startNewSession, refreshSystemStatus });
 </script>
 
+<!-- 旧问答多根模板：保留对照。
 <template>
-  <div class="chat">
-    <AppSplit
-      direction="horizontal"
-      storage-key="chat:sessions"
-      :initial="236"
-      :min="176"
-      :max="380"
-      :collapsed="!sessionsOpen"
-      :stack-below="1080"
-    >
-      <template #first>
-        <aside class="chat__sessions" aria-label="本次会话内容">
-          <div class="chat__sessions-head">
-            <span>本次会话</span>
-            <span class="chat__sessions-actions">
-              <button
-                class="chat__icon-btn"
-                type="button"
-                title="清除当前会话的短期上下文并开始新对话"
-                aria-label="新建会话"
-                :disabled="streaming"
-                @click="startNewSession"
-              >
-                <AppIcon name="plus" :size="15" />
+  <div v-if="!historyReady" class="account-history-gate" role="status"><p>{{ historyError || "正在读取你的历史…" }}</p><AppButton v-if="historyError" @click="restoreAccountHistory">重试读取历史</AppButton><AppButton v-if="historyError" @click="exportHistory">导出本机备份</AppButton></div>
+  <div v-if="historyReady" class="chat" :class="{ 'is-sessions-collapsed': !sessionsOpen, 'is-history-open': sessionDrawerOpen, 'is-empty-chat': !turns.length }">
+    <div v-if="historyError" class="account-history-warning" role="alert">{{ historyError }} <button @click="exportHistory">导出备份</button><button @click="historySync.retry().then(() => historyError = '').catch(() => {})">重试保存</button></div>
+    <button v-if="sessionDrawerOpen" class="chat__drawer-backdrop" type="button" aria-label="关闭会话列表" @click="sessionDrawerOpen = false"></button>
+    <aside id="chat-session-drawer" ref="sessionDrawerEl" class="chat__sessions" aria-label="历史会话" :role="sessionDrawerOpen ? 'dialog' : undefined" :aria-modal="sessionDrawerOpen ? 'true' : undefined" :aria-owns="sessionDrawerOpen && menuSession ? 'chat-session-options' : undefined">
+      <div class="chat__sessions-head"><strong>历史会话</strong><button class="chat__icon-btn" type="button" aria-label="收起会话列表" title="收起会话列表" @click="sessionsOpen = false; sessionDrawerOpen = false"><AppIcon name="chevronLeft" :size="16" /></button></div>
+      <button class="chat__new-session" type="button" @click="startNewSession"><AppIcon name="plus" :size="18" />新建会话</button>
+      <details class="chat__archive"><summary>会话备份</summary><button type="button" @click="exportHistory">导出会话</button><label>恢复会话<input type="file" accept=".json,application/json" @change="importHistory($event.target.files?.[0]); $event.target.value = ''" /></label><small>本人账号的数据库历史最多24个会话，每个保留最近20轮；备份仅由当前账号恢复。</small></details>
+      <label class="chat__session-search"><span class="sr-only">搜索历史会话</span><AppIcon name="search" :size="15" /><input v-model="sessionQuery" type="search" placeholder="搜索会话" /></label>
+      <div class="chat__session-list">
+        <section v-for="group in sessionGroups" :key="group.id" class="chat__session-group">
+          <h3>{{ group.label }}</h3>
+          <div v-for="session in group.sessions" :key="session.id" class="chat__session-row" :class="{ 'is-current': session.id === sessionId }">
+            <div v-if="editingSessionId === session.id" class="chat__session-rename">
+              <input :ref="setRenameEl" v-model="renameDraft" aria-label="会话名称" maxlength="80" @keydown="onRenameKeydown" />
+              <button type="button" aria-label="保存会话名称" @click="renameSession"><AppIcon name="check" :size="15" /></button>
+              <button type="button" aria-label="取消重命名" @click="editingSessionId = ''"><AppIcon name="close" :size="15" /></button>
+            </div>
+            <template v-else>
+              <button class="chat__session-item" type="button" :title="session.title" :aria-label="`打开会话：${session.title}`" :aria-current="session.id === sessionId ? 'true' : undefined" :disabled="deletingSessions.has(session.id)" @click="openSession(session.id)">
+                <strong>{{ session.title }}</strong><span v-if="sessionIsPending(session.id)" class="chat__session-pending" aria-label="正在回答"></span><time>{{ formatConversationTime(session.updatedAt) }}</time>
               </button>
-              <button
-                class="chat__icon-btn"
-                type="button"
-                title="收起会话列表（可在标题栏重新展开）"
-                aria-label="收起会话列表"
-                @click="sessionsOpen = false"
-              >
-                <AppIcon name="chevronLeft" :size="15" />
-              </button>
-            </span>
+              <div class="chat__session-menu">
+                <button class="chat__session-more" type="button" :aria-label="`会话操作：${session.title}`" :aria-expanded="menuSessionId === session.id" :disabled="deletingSessions.has(session.id)" @click="toggleSessionMenu(session, $event)"><AppIcon name="sliders" :size="14" /></button>
+              </div>
+            </template>
           </div>
-          <div class="chat__session-list">
-            <button
-              v-for="(turn, index) in recentTurns"
-              :key="turn.id"
-              class="chat__session-item"
-              :class="{ 'is-current': index === 0 }"
-              type="button"
-              :title="turn.question"
-              @click="scrollToTurn(turn.id)"
-            >
-              {{ turn.question }}
-            </button>
-            <p v-if="!recentTurns.length" class="helper-text">在这里开始一段新的运营对话。</p>
-          </div>
-          <p v-if="contextSummary" class="chat__context-note">会话承接：{{ contextSummary }}</p>
-        </aside>
-      </template>
-
-      <template #second>
-        <section class="chat__main" aria-label="运营问答对话">
-          <header class="chat__head">
-            <div class="chat__identity">
-              <span class="chat__avatar">Q</span>
-              <div>
-                <h2>QA Core</h2>
-                <p><span class="chat__dot"></span>受控运营会话 · 只基于已授权的数据与知识回答</p>
-              </div>
-            </div>
-            <div class="chat__head-actions">
-              <button
-                v-if="!sessionsOpen"
-                class="chat__scope-toggle"
-                type="button"
-                :aria-expanded="sessionsOpen"
-                title="展开会话列表"
-                @click="sessionsOpen = true"
-              >
-                <AppIcon name="chevronRight" :size="15" />
-                会话列表
-                <span class="chat__toggle-summary">{{ sessionsSummary }}</span>
-              </button>
-              <button
-                class="chat__scope-toggle"
-                type="button"
-                :aria-expanded="contextOpen"
-                title="查看本次会话的数据范围、状态与快捷键"
-                @click="contextOpen = !contextOpen"
-              >
-                <AppIcon :name="contextOpen ? 'chevronUp' : 'info'" :size="15" />
-                数据范围与状态
-              </button>
-            </div>
-          </header>
-
-          <aside v-show="contextOpen" class="chat__scope" aria-label="当前会话边界">
-            <dl class="chat__scope-grid">
-              <div v-for="fact in scopeFacts" :key="fact.label">
-                <dt>{{ fact.label }}</dt>
-                <dd>{{ fact.value }}</dd>
-              </div>
-            </dl>
-            <p class="helper-text">{{ systemStatus?.degradation_reason || "正在获取当前系统边界。" }}</p>
-            <p class="helper-text">Enter 发送 · Shift+Enter 换行 · Esc 停止本轮</p>
-          </aside>
-
-          <AppSplit
-            class="chat__split"
-            direction="vertical"
-            storage-key="chat:composer"
-            :initial="156"
-            :min="104"
-            :max="420"
-            sized="second"
-            :stack-below="0"
-          >
-            <template #first>
-              <div
-                ref="historyEl"
-                class="chat__history"
-                aria-live="polite"
-                aria-label="完整会话消息，可上下滚动查看"
-                tabindex="0"
-              >
-        <article class="msg msg--assistant msg--welcome">
-          <span class="msg__avatar">Q</span>
-          <div class="msg__body">
-            <p class="msg__meta"><strong>QA Core</strong><span>运营智能助手</span></p>
-            <div class="msg__bubble msg__bubble--plain">
-              <p>你好。你可以查询已授权的商品、库存、订单聚合指标，以及已发布的运营规则与 SOP。</p>
-              <div class="chat__suggestions">
-                <button
-                  v-for="suggestion in SUGGESTIONS"
-                  :key="suggestion.label"
-                  type="button"
-                  @click="draft = suggestion.question; inputEl?.focus()"
-                >
-                  {{ suggestion.label }}
-                </button>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <template v-for="turn in turns" :key="turn.id">
-          <article class="msg msg--user" :data-turn="turn.id">
-            <div class="msg__body">
-              <p class="msg__meta"><strong>我</strong><span>{{ turn.time }}</span></p>
-              <div class="msg__bubble msg__bubble--user">
-                <p>{{ turn.question }}</p>
-              </div>
-            </div>
-            <span class="msg__avatar msg__avatar--user">我</span>
-          </article>
-
-          <article class="msg msg--assistant" :data-turn="`${turn.id}-answer`">
-            <span class="msg__avatar">Q</span>
-            <div class="msg__body">
-              <p class="msg__meta">
-                <strong>QA Core</strong>
-                <span>{{ turn.time }}</span>
-                <AppTag
-                  :tone="turn.status === 'error' ? 'brick' : turn.status === 'cancelled' ? 'amber' : 'clay'"
-                >
-                  {{
-                    turn.status === "pending"
-                      ? "处理中"
-                      : turn.status === "cancelled"
-                        ? "已停止"
-                        : turn.status === "error"
-                          ? "需要处理"
-                          : ANSWER_MODE_LABELS[turn.answerMode] || "系统处理"
-                  }}
-                </AppTag>
-              </p>
-
-              <div class="msg__bubble" :class="{ 'is-error': turn.status === 'error' }">
-                <p v-if="turn.status === 'pending'" class="msg__pending">
-                  <span class="typing"><i></i><i></i><i></i></span>
-                  <span class="helper-text">{{ turn.streamStatus || "正在等待服务确认…" }}</span>
-                </p>
-                <p v-else class="msg__answer">{{ turn.answer || "暂时没有返回内容。" }}</p>
-
-                <details v-if="turn.status !== 'pending'" class="msg__evidence" open>
-                  <summary>查看本次依据</summary>
+        </section>
+        <p v-if="!sessionGroups.length" class="chat__session-empty">没有匹配的会话</p>
+      </div>
+    </aside>
+    <Teleport to="body">
+      <div v-if="menuSession" id="chat-session-options" ref="sessionMenuEl" class="chat__session-options" role="group" :aria-label="`会话操作：${menuSession.title}`" :style="{ left: `${sessionMenuPosition.left}px`, top: `${sessionMenuPosition.top}px` }" @keydown="onSessionMenuKeydown">
+        <button type="button" :aria-label="`重命名会话：${menuSession.title}`" @click="editSessionTitle(menuSession)">重命名</button>
+        <button class="chat__session-delete" type="button" :aria-label="`删除会话：${menuSession.title}`" @click="deleteSession(menuSession)">删除</button>
+      </div>
+    </Teleport>
+    <section class="chat__main" aria-label="运营问答对话">
+      <header class="chat__head">
+        <button v-if="!sessionsOpen" class="chat__head-icon" type="button" aria-label="展开会话列表" title="展开会话列表" aria-controls="chat-session-drawer" @click="sessionsOpen = true"><AppIcon name="chevronRight" :size="16" /></button>
+        <button ref="historyToggleEl" class="chat__history-toggle" type="button" aria-label="打开会话列表" :aria-expanded="sessionDrawerOpen" aria-controls="chat-session-drawer" @click="toggleSessionDrawer"><AppIcon name="chat" :size="17" /></button>
+        <h2 :title="currentSession?.title">{{ currentSession?.title || "新会话" }}</h2>
+        <button v-if="!sessionDrawerOpen" class="chat__head-new" :class="{ 'chat__head-new--in-rail': sessionsOpen }" type="button" aria-label="新建会话" title="新建会话" @click="startNewSession"><AppIcon name="plus" :size="17" /></button>
+        <button class="chat__head-icon" type="button" aria-label="查看数据范围" title="数据范围" :aria-expanded="contextOpen" @click="contextOpen = !contextOpen"><AppIcon name="shield" :size="17" /></button>
+      </header>
+      <aside v-if="contextOpen" class="chat__scope" aria-label="当前数据范围">
+        <dl class="chat__scope-grid"><div v-for="fact in scopeFacts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div></dl>
+        <p v-if="props.status?.degradation_reason" class="helper-text">{{ props.status.degradation_reason }}</p>
+        <p v-if="contextSummary" class="chat__context-note">{{ contextSummary }}</p>
+      </aside>
+      <div ref="historyEl" class="chat__history" :class="{ 'is-empty': !turns.length }" aria-label="会话消息" tabindex="0" @scroll="onHistoryScroll">
+        <div class="chat__column">
+          <section v-if="!turns.length" class="chat__overview" aria-labelledby="chat-welcome-title">
+            <h2 id="chat-welcome-title">今天想了解什么？</h2>
+            <div class="chat__suggestions" aria-label="快捷问题"><button v-for="suggestion in SUGGESTIONS" :key="suggestion.label" type="button" :aria-label="suggestion.question" @click="draft = suggestion.question; inputEl?.focus()"><span class="chat__suggestion-label">{{ suggestion.label }}</span><span class="chat__suggestion-question">{{ suggestion.question }}</span><AppIcon name="chevronRight" :size="15" /></button></div>
+          </section>
+          <template v-for="turn in turns" :key="turn.id">
+            <article class="msg msg--user" :data-turn="turn.id" aria-label="提问"><div class="msg__bubble msg__bubble--user"><p>{{ turn.question }}</p></div></article>
+            <article class="msg msg--assistant" :data-turn="`${turn.id}-answer`" aria-label="回答">
+              <div class="msg__body">
+                <p v-if="turn.status === 'pending'" class="msg__pending" role="status"><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>{{ turn.streamStatus || "正在处理…" }}</p>
+                <div v-else class="msg__answer" :class="{ 'is-error': turn.status === 'error', 'is-cancelled': turn.status === 'cancelled' }">
+                  <AnswerContent v-if="turn.status === 'complete'" :content="turn.answer" @copy-error="notify('复制失败，请选中文字复制。', 'error')" />
+                  <p v-else role="status">{{ turn.answer }}</p>
+                </div>
+                <details v-if="turn.status === 'complete'" class="msg__evidence">
+                  <summary>查看本次依据<span v-if="turn.sources?.length"> · {{ turn.sources.length }} 个来源</span></summary>
                   <div class="evidence">
-                    <p v-if="turn.intent" class="evidence__line">
-                      系统识别：{{ INTENT_LABELS[turn.intent] || "受控处理" }}
-                    </p>
-
-                    <ul v-if="turn.sources && turn.sources.length" class="evidence__sources">
-                      <li v-for="(source, index) in turn.sources" :key="index">
-                        <strong>{{ source.filename }}</strong>
-                        <span>{{ source.text }}</span>
-                      </li>
-                    </ul>
-                    <p v-else class="evidence__line">
-                      {{
-                        turn.routingReason
-                          ? `路由说明：${turn.routingReason}`
-                          : "本次没有返回可展示的文档来源。"
-                      }}
-                    </p>
-
-                    <p v-if="turn.toolNames && turn.toolNames.length" class="evidence__line">
-                      本轮实际调用：{{ [...new Set(turn.toolNames)].map(toolLabel).join("、") }}
-                    </p>
-                    <p v-if="turn.contextMerged" class="evidence__line">
-                      本次已结合当前会话的实体与任务状态理解续问。
-                    </p>
-                    <p v-if="contextSummary && turn.status === 'complete'" class="evidence__line">
-                      会话承接：{{ contextSummary }}
-                    </p>
-                    <p v-if="turn.degradedReason" class="evidence__line evidence__line--warn">
-                      {{ DEGRADATION_LABELS[turn.degradedReason] || "当前回答使用了受控降级路径。" }}
-                    </p>
-                    <p class="evidence__line evidence__line--quiet">
-                      缓存状态：{{ CACHE_STATUS_LABELS[turn.cacheStatus] || "本轮未返回缓存状态" }}
-                    </p>
-                    <p class="evidence__line evidence__line--quiet">
-                      检索状态：{{ RETRIEVAL_MODE_LABELS[turn.retrievalMode] || "本轮未返回检索状态" }}
-                    </p>
+                    <p v-if="turn.answerMode" class="evidence__line">回答方式：{{ ANSWER_MODE_LABELS[turn.answerMode] || turn.answerMode }}</p>
+                    <ul v-if="turn.sources?.length" class="evidence__sources"><li v-for="(source, index) in turn.sources" :key="index"><strong>{{ source.filename }}</strong><span>{{ source.text }}</span></li></ul>
+                    <p v-if="turn.intent" class="evidence__line">任务：{{ INTENT_LABELS[turn.intent] || turn.intent }}</p>
+                    <p v-if="turn.toolNames?.length" class="evidence__line">调用工具：{{ [...new Set(turn.toolNames)].map(toolLabel).join("、") }}</p>
+                    <p v-if="turn.routingReason" class="evidence__line">{{ turn.routingReason }}</p>
+                    <p v-if="turn.contextMerged" class="evidence__line">已使用本会话上下文</p>
+                    <p v-if="turn.sessionContext?.entity_id" class="chat__context-note">对象 {{ turn.sessionContext.entity_id }}</p>
+                    <p v-if="turn.degradedReason" class="evidence__line evidence__line--warn">{{ DEGRADATION_LABELS[turn.degradedReason] || turn.degradedReason }}</p>
+                    <p v-if="turn.cacheStatus" class="evidence__line evidence__line--quiet">缓存：{{ CACHE_STATUS_LABELS[turn.cacheStatus] || turn.cacheStatus }}</p>
+                    <p v-if="turn.retrievalMode" class="evidence__line evidence__line--quiet">检索：{{ RETRIEVAL_MODE_LABELS[turn.retrievalMode] || turn.retrievalMode }}</p>
+                    <p v-if="turn.agentRunId || turn.executionId" class="evidence__line evidence__line--quiet">运行编号：{{ turn.agentRunId || turn.executionId }}</p>
                   </div>
                 </details>
-
-                <div v-if="turn.status === 'error' || turn.status === 'cancelled'" class="msg__actions">
-                  <span class="helper-text">
-                    {{ turn.status === "cancelled" ? "可重新发送本条问题。" : "可以重试本条问题。" }}
-                  </span>
-                  <AppButton variant="outline" size="sm" @click="ask({ retryQuestion: turn.question })">
-                    重试
-                  </AppButton>
+                <OfficeDocumentCard v-if="turn.status === 'complete' && turn.document" :document="turn.document" @regenerate="ask({ retryQuestion: turn.resolvedQuestion || turn.question, outputFormat: turn.document.format })" />
+                <div v-if="turn.status === 'complete'" class="msg__actions">
+                  <button type="button" :aria-label="copiedTurns.has(turn.id) ? '回答已复制' : '复制回答'" :title="copiedTurns.has(turn.id) ? '已复制' : '复制回答'" @click="copyAnswer(turn)"><AppIcon :name="copiedTurns.has(turn.id) ? 'check' : 'copy'" :size="15" /></button>
+                  <template v-if="!turn.document"><button type="button" :disabled="streaming" @click="ask({ retryQuestion: turn.resolvedQuestion || turn.question, outputFormat: 'xlsx' })">生成 Excel</button><button type="button" :disabled="streaming" @click="ask({ retryQuestion: turn.resolvedQuestion || turn.question, outputFormat: 'pdf' })">生成 PDF</button></template>
+                  <span v-if="turn.feedbackSubmitted" class="msg__feedback-done" role="status">反馈已提交。</span>
+                  <template v-else><button type="button" :disabled="feedbackPending.has(turn.id)" @click="submitFeedback(turn, 'helpful')">有帮助</button><button type="button" :disabled="feedbackPending.has(turn.id)" @click="submitFeedback(turn, 'needs_improvement')">需改进</button></template>
+                  <span v-if="feedbackPending.has(turn.id)" class="msg__feedback-done" role="status">正在提交…</span>
                 </div>
-
-                <div v-else-if="turn.status === 'complete'" class="msg__actions">
-                  <template v-if="turn.feedbackSubmitted">
-                    <span class="helper-text">反馈已提交并进入处理队列。</span>
-                  </template>
-                  <template v-else>
-                    <span class="helper-text">这条回答是否有帮助？</span>
-                    <AppButton variant="outline" size="sm" @click="submitFeedback(turn, 'helpful')">
-                      有帮助
-                    </AppButton>
-                    <AppButton variant="outline" size="sm" @click="submitFeedback(turn, 'needs_improvement')">
-                      需改进
-                    </AppButton>
-                  </template>
-                </div>
+                <div v-else-if="turn.status === 'error' || turn.status === 'cancelled'" class="msg__actions"><AppButton variant="quiet" size="sm" :disabled="streaming" @click="ask({ retryTurn: turn })"><AppIcon name="refresh" :size="14" />重试</AppButton></div>
               </div>
-            </div>
-          </article>
-        </template>
-              </div>
-            </template>
-
-            <template #second>
-              <footer class="chat__composer">
-        <label class="sr-only" for="question-input">输入你的问题</label>
-        <textarea
-          id="question-input"
-          ref="inputEl"
-          v-model="draft"
-          maxlength="1000"
-          rows="2"
-          placeholder="向 QA Core 提问…（Enter 发送，Shift+Enter 换行）"
-          :disabled="streaming"
-          @keydown="onComposerKeydown"
-        ></textarea>
-        <div class="chat__composer-bar">
-          <AppButton variant="ghost" size="sm" :disabled="streaming" @click="startNewSession">
-            新建会话
-          </AppButton>
-          <span class="helper-text">
-            {{ contextSummary ? `会话承接：${contextSummary}` : "短期上下文：当前会话内生效" }}
-          </span>
-          <span class="helper-text numeral">{{ draft.length }}/1000</span>
-          <AppButton v-if="streaming" variant="danger" size="sm" @click="stopStream">
-            <AppIcon name="stop" :size="13" />
-            停止
-          </AppButton>
-          <AppButton v-else variant="primary" size="sm" :disabled="!draft.trim()" @click="ask">
-            发送
-            <AppIcon name="chevronRight" :size="14" />
-          </AppButton>
+            </article>
+          </template>
         </div>
-        <p v-if="streaming" class="helper-text chat__stream-status">{{ streamStatus }}</p>
-              </footer>
-            </template>
-          </AppSplit>
-        </section>
-      </template>
-    </AppSplit>
+      </div>
+      <div v-if="unseenAnswer" class="chat__new-answer"><button type="button" @click="scrollToBottom()"><AppIcon name="moveDown" :size="14" />查看新回答</button></div>
+      <footer class="chat__composer"><div class="chat__column">
+        <form class="chat__composer-shell" @submit.prevent="ask">
+          <label class="sr-only" for="question-input">输入你的问题</label>
+          <textarea id="question-input" ref="inputEl" v-model="draft" maxlength="1000" rows="1" placeholder="输入问题" @keydown="onComposerKeydown"></textarea>
+          <div class="chat__composer-bar">
+            〈!-- 旧版输出格式选择器，已从输入区移除；Excel/PDF 仍由回答操作按钮触发。
+            <label class="sr-only" for="question-output-format">输出格式</label>
+            <select id="question-output-format" v-model="selectedOutputFormat" class="chat__output-format" :disabled="streaming" aria-label="输出格式">
+              <option v-for="mode in OFFICE_OUTPUT_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
+            </select>
+            --〉
+            <span class="chat__composer-hint">Enter 发送 · Shift+Enter 换行</span>
+            <span class="chat__composer-spacer"></span>
+            <span v-if="draft.length >= 900" class="chat__character-count">{{ draft.length }}/1000</span>
+            <AppButton v-if="streaming" class="chat__stop" variant="outline" size="sm" aria-label="停止回答" title="停止回答（Esc）" @click="stopStream"><AppIcon name="stop" :size="15" />停止</AppButton>
+            <AppButton v-else class="chat__send" variant="primary" size="sm" type="submit" :disabled="!draft.trim() || deletingSessions.has(sessionId)" aria-label="发送问题"><AppIcon name="moveUp" :size="19" /></AppButton>
+          </div>
+        </form>
+      </div></footer>
+    </section>
   </div>
 </template>
+-->
+<template>
+  <div class="chat-view-root">
+  <div v-if="!historyReady" class="account-history-gate" role="status"><p>{{ historyError || "正在读取你的历史…" }}</p><AppButton v-if="historyError" @click="restoreAccountHistory">重试读取历史</AppButton><AppButton v-if="historyError" @click="exportHistory">导出本机备份</AppButton></div>
+  <div v-if="historyReady" class="chat" :class="{ 'is-sessions-collapsed': !sessionsOpen, 'is-history-open': sessionDrawerOpen, 'is-empty-chat': !turns.length }">
+    <div v-if="historyError" class="account-history-warning" role="alert">{{ historyError }} <button @click="exportHistory">导出备份</button><button @click="historySync.retry().then(() => historyError = '').catch(() => {})">重试保存</button></div>
+    <button v-if="sessionDrawerOpen" class="chat__drawer-backdrop" type="button" aria-label="关闭会话列表" @click="sessionDrawerOpen = false"></button>
+    <aside id="chat-session-drawer" ref="sessionDrawerEl" class="chat__sessions" aria-label="历史会话" :role="sessionDrawerOpen ? 'dialog' : undefined" :aria-modal="sessionDrawerOpen ? 'true' : undefined" :aria-owns="sessionDrawerOpen && menuSession ? 'chat-session-options' : undefined">
+      <div class="chat__sessions-head"><strong>历史会话</strong><button class="chat__icon-btn" type="button" aria-label="收起会话列表" title="收起会话列表" @click="sessionsOpen = false; sessionDrawerOpen = false"><AppIcon name="chevronLeft" :size="16" /></button></div>
+      <button class="chat__new-session" type="button" @click="startNewSession"><AppIcon name="plus" :size="18" />新建会话</button>
+      <details class="chat__archive"><summary>会话备份</summary><button type="button" @click="exportHistory">导出会话</button><label>恢复会话<input type="file" accept=".json,application/json" @change="importHistory($event.target.files?.[0]); $event.target.value = ''" /></label><small>本人账号的数据库历史最多24个会话，每个保留最近20轮；备份仅由当前账号恢复。</small></details>
+      <label class="chat__session-search"><span class="sr-only">搜索历史会话</span><AppIcon name="search" :size="15" /><input v-model="sessionQuery" type="search" placeholder="搜索会话" /></label>
+      <div class="chat__session-list">
+        <section v-for="group in sessionGroups" :key="group.id" class="chat__session-group">
+          <h3>{{ group.label }}</h3>
+          <div v-for="session in group.sessions" :key="session.id" class="chat__session-row" :class="{ 'is-current': session.id === sessionId }">
+            <div v-if="editingSessionId === session.id" class="chat__session-rename">
+              <input :ref="setRenameEl" v-model="renameDraft" aria-label="会话名称" maxlength="80" @keydown="onRenameKeydown" />
+              <button type="button" aria-label="保存会话名称" @click="renameSession"><AppIcon name="check" :size="15" /></button>
+              <button type="button" aria-label="取消重命名" @click="editingSessionId = ''"><AppIcon name="close" :size="15" /></button>
+            </div>
+            <template v-else>
+              <button class="chat__session-item" type="button" :title="session.title" :aria-label="`打开会话：${session.title}`" :aria-current="session.id === sessionId ? 'true' : undefined" :disabled="deletingSessions.has(session.id)" @click="openSession(session.id)">
+                <strong>{{ session.title }}</strong><span v-if="sessionIsPending(session.id)" class="chat__session-pending" aria-label="正在回答"></span><time>{{ formatConversationTime(session.updatedAt) }}</time>
+              </button>
+              <div class="chat__session-menu">
+                <button class="chat__session-more" type="button" :aria-label="`会话操作：${session.title}`" :aria-expanded="menuSessionId === session.id" :disabled="deletingSessions.has(session.id)" @click="toggleSessionMenu(session, $event)"><AppIcon name="sliders" :size="14" /></button>
+              </div>
+            </template>
+          </div>
+        </section>
+        <p v-if="!sessionGroups.length" class="chat__session-empty">没有匹配的会话</p>
+      </div>
+    </aside>
+    <Teleport to="body">
+      <div v-if="menuSession" id="chat-session-options" ref="sessionMenuEl" class="chat__session-options" role="group" :aria-label="`会话操作：${menuSession.title}`" :style="{ left: `${sessionMenuPosition.left}px`, top: `${sessionMenuPosition.top}px` }" @keydown="onSessionMenuKeydown">
+        <button type="button" :aria-label="`重命名会话：${menuSession.title}`" @click="editSessionTitle(menuSession)">重命名</button>
+        <button class="chat__session-delete" type="button" :aria-label="`删除会话：${menuSession.title}`" @click="deleteSession(menuSession)">删除</button>
+      </div>
+    </Teleport>
+    <section class="chat__main" aria-label="运营问答对话">
+      <header class="chat__head">
+        <button v-if="!sessionsOpen" class="chat__head-icon" type="button" aria-label="展开会话列表" title="展开会话列表" aria-controls="chat-session-drawer" @click="sessionsOpen = true"><AppIcon name="chevronRight" :size="16" /></button>
+        <button ref="historyToggleEl" class="chat__history-toggle" type="button" aria-label="打开会话列表" :aria-expanded="sessionDrawerOpen" aria-controls="chat-session-drawer" @click="toggleSessionDrawer"><AppIcon name="chat" :size="17" /></button>
+        <h2 :title="currentSession?.title">{{ currentSession?.title || "新会话" }}</h2>
+        <button v-if="!sessionDrawerOpen" class="chat__head-new" :class="{ 'chat__head-new--in-rail': sessionsOpen }" type="button" aria-label="新建会话" title="新建会话" @click="startNewSession"><AppIcon name="plus" :size="17" /></button>
+        <button class="chat__head-icon" type="button" aria-label="查看数据范围" title="数据范围" :aria-expanded="contextOpen" @click="contextOpen = !contextOpen"><AppIcon name="shield" :size="17" /></button>
+      </header>
+      <aside v-if="contextOpen" class="chat__scope" aria-label="当前数据范围">
+        <dl class="chat__scope-grid"><div v-for="fact in scopeFacts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div></dl>
+        <p v-if="props.status?.degradation_reason" class="helper-text">{{ props.status.degradation_reason }}</p>
+        <p v-if="contextSummary" class="chat__context-note">{{ contextSummary }}</p>
+      </aside>
+      <div ref="historyEl" class="chat__history" :class="{ 'is-empty': !turns.length }" aria-label="会话消息" tabindex="0" @scroll="onHistoryScroll">
+        <div class="chat__column">
+          <section v-if="!turns.length" class="chat__overview" aria-labelledby="chat-welcome-title">
+            <h2 id="chat-welcome-title">今天想了解什么？</h2>
+            <div class="chat__suggestions" aria-label="快捷问题"><button v-for="suggestion in SUGGESTIONS" :key="suggestion.label" type="button" :aria-label="suggestion.question" @click="draft = suggestion.question; inputEl?.focus()"><span class="chat__suggestion-label">{{ suggestion.label }}</span><span class="chat__suggestion-question">{{ suggestion.question }}</span><AppIcon name="chevronRight" :size="15" /></button></div>
+          </section>
+          <template v-for="turn in turns" :key="turn.id">
+            <article class="msg msg--user" :data-turn="turn.id" aria-label="提问"><div class="msg__bubble msg__bubble--user"><p>{{ turn.question }}</p></div></article>
+            <article class="msg msg--assistant" :data-turn="`${turn.id}-answer`" aria-label="回答">
+              <div class="msg__body">
+                <p v-if="turn.status === 'pending'" class="msg__pending" role="status"><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>{{ turn.streamStatus || "正在处理…" }}</p>
+                <div v-else class="msg__answer" :class="{ 'is-error': turn.status === 'error', 'is-cancelled': turn.status === 'cancelled' }">
+                  <AnswerContent v-if="turn.status === 'complete'" :content="turn.answer" @copy-error="notify('复制失败，请选中文字复制。', 'error')" />
+                  <p v-else role="status">{{ turn.answer }}</p>
+                </div>
+                <details v-if="turn.status === 'complete'" class="msg__evidence">
+                  <summary>查看本次依据<span v-if="turn.sources?.length"> · {{ turn.sources.length }} 个来源</span></summary>
+                  <div class="evidence">
+                    <p v-if="turn.answerMode" class="evidence__line">回答方式：{{ ANSWER_MODE_LABELS[turn.answerMode] || turn.answerMode }}</p>
+                    <ul v-if="turn.sources?.length" class="evidence__sources"><li v-for="(source, index) in turn.sources" :key="index"><strong>{{ source.filename }}</strong><span>{{ source.text }}</span></li></ul>
+                    <p v-if="turn.intent" class="evidence__line">任务：{{ INTENT_LABELS[turn.intent] || turn.intent }}</p>
+                    <p v-if="turn.toolNames?.length" class="evidence__line">调用工具：{{ [...new Set(turn.toolNames)].map(toolLabel).join("、") }}</p>
+                    <p v-if="turn.routingReason" class="evidence__line">{{ turn.routingReason }}</p>
+                    <p v-if="turn.contextMerged" class="evidence__line">已使用本会话上下文</p>
+                    <p v-if="turn.sessionContext?.entity_id" class="chat__context-note">对象 {{ turn.sessionContext.entity_id }}</p>
+                    <p v-if="turn.degradedReason" class="evidence__line evidence__line--warn">{{ DEGRADATION_LABELS[turn.degradedReason] || turn.degradedReason }}</p>
+                    <p v-if="turn.cacheStatus" class="evidence__line evidence__line--quiet">缓存：{{ CACHE_STATUS_LABELS[turn.cacheStatus] || turn.cacheStatus }}</p>
+                    <p v-if="turn.retrievalMode" class="evidence__line evidence__line--quiet">检索：{{ RETRIEVAL_MODE_LABELS[turn.retrievalMode] || turn.retrievalMode }}</p>
+                    <p v-if="turn.agentRunId || turn.executionId" class="evidence__line evidence__line--quiet">运行编号：{{ turn.agentRunId || turn.executionId }}</p>
+                  </div>
+                </details>
+                <OfficeDocumentCard v-if="turn.status === 'complete' && turn.document" :document="turn.document" @regenerate="ask({ retryQuestion: turn.resolvedQuestion || turn.question, outputFormat: turn.document.format })" />
+                <div v-if="turn.status === 'complete'" class="msg__actions">
+                  <button type="button" :aria-label="copiedTurns.has(turn.id) ? '回答已复制' : '复制回答'" :title="copiedTurns.has(turn.id) ? '已复制' : '复制回答'" @click="copyAnswer(turn)"><AppIcon :name="copiedTurns.has(turn.id) ? 'check' : 'copy'" :size="15" /></button>
+                  <template v-if="!turn.document"><button type="button" :disabled="streaming" @click="ask({ retryQuestion: turn.resolvedQuestion || turn.question, outputFormat: 'xlsx' })">生成 Excel</button><button type="button" :disabled="streaming" @click="ask({ retryQuestion: turn.resolvedQuestion || turn.question, outputFormat: 'pdf' })">生成 PDF</button></template>
+                  <span v-if="turn.feedbackSubmitted" class="msg__feedback-done" role="status">反馈已提交。</span>
+                  <template v-else><button type="button" :disabled="feedbackPending.has(turn.id)" @click="submitFeedback(turn, 'helpful')">有帮助</button><button type="button" :disabled="feedbackPending.has(turn.id)" @click="submitFeedback(turn, 'needs_improvement')">需改进</button></template>
+                  <span v-if="feedbackPending.has(turn.id)" class="msg__feedback-done" role="status">正在提交…</span>
+                </div>
+                <div v-else-if="turn.status === 'error' || turn.status === 'cancelled'" class="msg__actions"><AppButton variant="quiet" size="sm" :disabled="streaming" @click="ask({ retryTurn: turn })"><AppIcon name="refresh" :size="14" />重试</AppButton></div>
+              </div>
+            </article>
+          </template>
+        </div>
+      </div>
+      <div v-if="unseenAnswer" class="chat__new-answer"><button type="button" @click="scrollToBottom()"><AppIcon name="moveDown" :size="14" />查看新回答</button></div>
+      <footer class="chat__composer"><div class="chat__column">
+        <form class="chat__composer-shell" @submit.prevent="ask">
+          <label class="sr-only" for="question-input">输入你的问题</label>
+          <textarea id="question-input" ref="inputEl" v-model="draft" maxlength="1000" rows="1" placeholder="输入问题" @keydown="onComposerKeydown"></textarea>
+          <div class="chat__composer-bar">
+            <!-- 旧版输出格式选择器，已从输入区移除；Excel/PDF 仍由回答操作按钮触发。
+            <label class="sr-only" for="question-output-format">输出格式</label>
+            <select id="question-output-format" v-model="selectedOutputFormat" class="chat__output-format" :disabled="streaming" aria-label="输出格式">
+              <option v-for="mode in OFFICE_OUTPUT_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
+            </select>
+            -->
+            <span class="chat__composer-hint">Enter 发送 · Shift+Enter 换行</span>
+            <span class="chat__composer-spacer"></span>
+            <span v-if="draft.length >= 900" class="chat__character-count">{{ draft.length }}/1000</span>
+            <AppButton v-if="streaming" class="chat__stop" variant="outline" size="sm" aria-label="停止回答" title="停止回答（Esc）" @click="stopStream"><AppIcon name="stop" :size="15" />停止</AppButton>
+            <AppButton v-else class="chat__send" variant="primary" size="sm" type="submit" :disabled="!draft.trim() || deletingSessions.has(sessionId)" aria-label="发送问题"><AppIcon name="moveUp" :size="19" /></AppButton>
+          </div>
+        </form>
+      </div></footer>
+    </section>
+  </div>
+  </div>
+</template>
+<style scoped src="../styles/chat-modern.css"></style>
 
 <style scoped>
-.chat {
-  display: block;
-  min-height: 0;
-}
-
-.chat__split {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.chat__sessions {
-  position: sticky;
-  top: calc(var(--topbar-height) + var(--space-5));
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-  max-height: calc(100vh - var(--topbar-height) - var(--space-8));
-  padding: var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface-warm);
-  overflow: hidden;
-}
-
-.chat__sessions-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.chat__icon-btn {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--ink-soft);
-}
-
-.chat__icon-btn:hover:not(:disabled) {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
-  color: var(--clay-deep);
-}
-
-.chat__session-list {
-  display: grid;
-  gap: var(--space-1);
-  overflow-y: auto;
-}
-
-.chat__session-item {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
-}
-
-.chat__session-item:hover {
-  background: var(--surface-hover);
-}
-
-.chat__session-item.is-current {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
-  color: var(--clay-deep);
-  font-weight: 600;
-}
-
-.chat__context-note {
-  margin: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line);
-  color: var(--ink-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-snug);
-}
-
-.chat__main {
-  display: flex;
-  flex-direction: column;
-  height: calc(100vh - var(--topbar-height) - var(--space-7));
-  min-height: 420px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
-}
-
-.chat__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--line);
-}
-
-.chat__identity {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.chat__avatar {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-sm);
-  background: var(--clay);
-  color: var(--ink-inverse);
-  font-family: var(--font-serif);
-  font-size: 17px;
-}
-
-.chat__identity h2 {
-  font-size: var(--text-md);
-}
-
-.chat__identity p {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-}
-
-.chat__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--olive);
-}
-
-.chat__head-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 0 0 auto;
-}
-
-.chat__scope-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 30px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-}
-
-.chat__scope-toggle:hover {
-  border-color: var(--clay-line);
-  color: var(--ink);
-}
-
-.chat__toggle-summary {
-  color: var(--ink-faint);
-  font-size: var(--text-xs);
-}
-
-.chat__sessions-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.chat__scope {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-warm);
-}
-
-.chat__scope-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-3);
-  margin: 0;
-}
-
-.chat__scope-grid dt {
-  color: var(--ink-faint);
-  font-size: var(--text-xs);
-}
-
-.chat__scope-grid dd {
-  margin: 2px 0 0;
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.chat__history {
-  height: 100%;
-  min-height: 0;
-  box-sizing: border-box;
-  overflow-y: scroll;
-  overscroll-behavior: contain;
-  scrollbar-color: var(--line-strong) transparent;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  padding: var(--space-6) clamp(var(--space-4), 3vw, var(--space-8));
-  background: linear-gradient(180deg, var(--surface), var(--surface-warm) 90%);
-}
-
-.chat__history::-webkit-scrollbar {
-  width: 12px;
-}
-
-.chat__history::-webkit-scrollbar-thumb {
-  min-height: 48px;
-  border: 4px solid transparent;
-  border-radius: var(--radius-pill);
-  background-clip: padding-box;
-  background-color: var(--line-strong);
-}
-
-.chat__history::-webkit-scrollbar-thumb:hover {
-  background-color: var(--clay);
-}
-
-.msg {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  max-width: 820px;
-  margin: 0 auto var(--space-6);
-}
-
-.msg--user {
-  justify-content: flex-end;
-}
-
-.msg__avatar {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  border-radius: var(--radius-sm);
-  background: var(--clay);
-  color: var(--ink-inverse);
-  font-family: var(--font-serif);
-  font-size: 14px;
-}
-
-.msg__avatar--user {
-  border-radius: 50%;
-  background: var(--surface-sunk);
-  color: var(--ink-soft);
-  font-family: var(--font-sans);
-  font-size: var(--text-xs);
-}
-
-.msg__body {
-  min-width: 0;
-  max-width: min(680px, 100%);
-}
-
-.msg__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
-}
-
-.msg__meta strong {
-  font-size: var(--text-sm);
-}
-
-.msg__meta span {
-  color: var(--ink-faint);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.msg__bubble {
-  padding: var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.msg__bubble--plain {
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
-
-.msg__bubble--user {
-  border-color: var(--line-strong);
-  background: var(--surface-sunk);
-}
-
-.msg__bubble.is-error {
-  border-color: var(--brick-line);
-  background: var(--brick-soft);
-}
-
-.msg__answer {
-  margin: 0;
-  color: var(--ink);
-  font-size: var(--text-md);
-  line-height: var(--leading-relaxed);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.msg__pending {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-}
-
-.typing {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.typing i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--clay);
-  animation: typing 1s ease-in-out infinite;
-}
-
-.typing i:nth-child(2) {
-  animation-delay: 0.12s;
-}
-
-.typing i:nth-child(3) {
-  animation-delay: 0.24s;
-}
-
-@keyframes typing {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: translateY(0);
-  }
-  50% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
-}
-
-.msg__evidence {
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--line-soft);
-  padding-top: var(--space-3);
-}
-
-.msg__evidence summary {
-  color: var(--clay-deep);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.evidence {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-left: 2px solid var(--clay-line);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--surface-warm);
-}
-
-.evidence__line {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  line-height: var(--leading-snug);
-}
-
-.evidence__line--quiet {
-  color: var(--ink-muted);
-}
-
-.evidence__line--warn {
-  color: var(--amber);
-}
-
-.evidence__sources {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.evidence__sources li strong {
-  display: block;
-  font-size: var(--text-sm);
-}
-
-.evidence__sources li span {
-  display: block;
-  margin-top: 2px;
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-snug);
-}
-
-.msg__actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line-soft);
-}
-
-.msg__actions .helper-text {
-  margin-right: auto;
-}
-
-.chat__suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-
-.chat__suggestions button {
-  min-height: 30px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
-}
-
-.chat__suggestions button:hover {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
-  color: var(--clay-deep);
-}
-
-.chat__composer {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.chat__composer textarea {
-  width: 100%;
-  min-height: 60px;
-  max-height: 180px;
-  padding: var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-  line-height: var(--leading-snug);
-  resize: vertical;
-}
-
-.chat__composer textarea:focus {
-  outline: none;
-  border-color: var(--clay);
-  box-shadow: var(--focus-ring);
-}
-
-.chat__composer-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.chat__composer-bar .helper-text:nth-of-type(1) {
-  margin-right: auto;
-}
-
-.chat__stream-status {
-  margin: 0;
-  color: var(--clay-deep);
-}
-
-@media (max-width: 1080px) {
-  .chat {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .chat__sessions {
-    position: static;
-    max-height: none;
-  }
-}
+.account-history-gate {padding:32px;display:grid;justify-content:start;gap:16px;}.account-history-warning {position:absolute;z-index:30;top:8px;left:24px;right:24px;padding:12px 16px;border:1px solid var(--brick-line);background:var(--surface);border-radius:8px;font-size:13px;}.account-history-warning button {margin-left:16px;text-decoration:underline;}
+</style>
+
+<style scoped>
+.chat-view-root {height:100%;min-height:0;position:relative;}
+.chat-view-root>.chat {height:100%;}
 </style>

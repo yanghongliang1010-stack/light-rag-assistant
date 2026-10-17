@@ -12,11 +12,13 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
-
-from app import execution_records, import_models  # noqa: F401
+# 原注册列表未包含新创作表；metadata 必须包含它们以支持迁移审计。
+# from app import catalog_models, execution_records, external_models, import_models
+from app import catalog_models, creative_models, execution_records, external_models, import_models  # noqa: F401
+from app import account_history  # noqa: F401
 from app.auth_bootstrap import metadata
 from app.settings import load_dotenv
+from sqlalchemy import engine_from_config, pool
 
 config = context.config
 if config.config_file_name is not None:

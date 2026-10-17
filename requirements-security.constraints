@@ -1,0 +1,4 @@
+# Security floors for installed/transitive packages; constraints do not install unused packages.
+# Reviewed 2026-10-11 against upstream advisories GHSA-5639-2j2p-m4mx and GHSA-fvww-7h3r-vfhp.
+Mako>=1.4.2
+langgraph-sdk>=0.4.4

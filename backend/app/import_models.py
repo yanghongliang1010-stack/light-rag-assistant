@@ -163,6 +163,12 @@ import_task = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("state_changed_at", DateTime(timezone=True), nullable=False),
     Column("claimed_at", DateTime(timezone=True), nullable=True),
+    Column("claim_token", Uuid(as_uuid=False), nullable=True),
+    Column("claim_expires_at", DateTime(timezone=True), nullable=True),
+    Column("dispatch_state", String(16), nullable=False, server_default="queued"),
+    Column("dispatch_attempts", Integer(), nullable=False, server_default="0"),
+    Column("last_dispatch_at", DateTime(timezone=True), nullable=True),
+    Column("dispatched_at", DateTime(timezone=True), nullable=True),
     Column("finished_at", DateTime(timezone=True), nullable=True),
     Column("failed_from_state", String(16), nullable=True),
     Column("failure_code", String(64), nullable=True),
@@ -175,6 +181,11 @@ import_task = Table(
     ),
     CheckConstraint("task_type = 'INGEST_AND_PUBLISH'", name="ck_import_task_type"),
     CheckConstraint("attempt_no >= 1", name="ck_import_task_attempt_no"),
+    CheckConstraint(
+        "dispatch_state IN ('pending', 'dispatching', 'queued')",
+        name="ck_import_task_dispatch_state",
+    ),
+    CheckConstraint("dispatch_attempts >= 0", name="ck_import_task_dispatch_attempts"),
     UniqueConstraint("batch_id", "attempt_no", name="uq_import_task_batch_attempt"),
     CheckConstraint("attempt_no <= 3", name="ck_import_task_attempt_no_upper"),
     Index(
@@ -270,6 +281,7 @@ product_snapshot = Table(
     Column("listed_price", Numeric(18, 4), nullable=False),
     Column("product_status", String(64), nullable=False),
     Column("department_name", String(128), nullable=False),
+    Column("description", String(2000), nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("data_version_id", "product_key", name="uq_product_snapshot_version_product"),
 )

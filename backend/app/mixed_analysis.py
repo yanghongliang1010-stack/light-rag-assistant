@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.agent_guards import EvidenceGuard, MixedOrganizerOutputGuard
 from app.authorized_rag import AuthorizedRagError, AuthorizedRagResult, AuthorizedRagService
 from app.llm_provider import (
     LLMProviderConfigurationError,
@@ -18,11 +19,12 @@ from app.llm_provider import (
     LLMProviderUnavailable,
     configured_llm_provider,
 )
-from app.prompt_contracts import MIXED_ORGANIZER_V1, build_mixed_organizer_context
+from app.prompt_contracts import MIXED_ORGANIZER_V2, build_mixed_organizer_context
 from app.structured_metrics import (
     ControlledMetricQueryService,
     MetricQueryResult,
     StructuredMetricError,
+    _format_metric_value,
     render_metric_query_result,
 )
 
@@ -60,9 +62,13 @@ class MixedEvidenceComposer(Protocol):
 class ConfiguredMixedEvidenceComposer:
     """调用经明确配置的本地或外部 OpenAI 兼容模型。"""
 
-    prompt_contract = MIXED_ORGANIZER_V1
+    prompt_contract = MIXED_ORGANIZER_V2
 
     def compose(self, question: str, bundle: MixedEvidenceBundle) -> MixedModelAnswer:
+        if not EvidenceGuard._metric_valid(bundle.metric_result) or not EvidenceGuard._rag_valid(
+            bundle.rag_result
+        ):
+            raise MixedModelError("MIXED_OUTPUT_EVIDENCE_INCOMPLETE")
         try:
             provider = configured_llm_provider()
         except LLMProviderConfigurationError as error:
@@ -81,8 +87,14 @@ class ConfiguredMixedEvidenceComposer:
                 else "LOCAL_MODEL_UNAVAILABLE"
             )
             raise MixedModelError(f"{prefix}:{error}") from error
+        verdict, payload = MixedOrganizerOutputGuard().validate(response.text, bundle)
+        if not verdict.passed or payload is None:
+            raise MixedModelError(verdict.reason_code or "MIXED_OUTPUT_INVALID")
+        text = render_guarded_mixed_output(bundle, payload)
+        if len(text) > 10_000:
+            raise MixedModelError("MIXED_OUTPUT_TOO_LARGE")
         return MixedModelAnswer(
-            text=response.text,
+            text=text,
             model_runtime_mode=response.runtime_mode,
             model_runtime_ref=response.runtime_ref,
             prompt_contract_version=self.prompt_contract.version,
@@ -152,4 +164,46 @@ def _build_evidence_message(question: str, bundle: MixedEvidenceBundle) -> str:
         knowledge_base_version=rag_evidence.knowledge_base_version_key,
         knowledge_base_id=rag_evidence.knowledge_base_version_id,
         retrieval_contract_version=rag_evidence.retrieval_contract_version,
+        organization_data=mixed_organizer_evidence(bundle),
+    )
+
+
+def mixed_organizer_evidence(bundle: MixedEvidenceBundle) -> dict[str, object]:
+    """The same source/date binding contract used by the prompt and output guard."""
+    metric = bundle.metric_result
+    return {
+        "structured_facts": [
+            {
+                "business_date": day.isoformat(),
+                "value": _format_metric_value(metric.plan.metric, value, metric.currency),
+            }
+            for day, value in metric.values_by_date
+        ],
+        "document_sources": [
+            {
+                "source_id": source.document_version_id,
+                "source_name": source.source,
+                "text": source.text,
+            }
+            for source in bundle.rag_result.sources
+        ],
+    }
+
+
+def render_guarded_mixed_output(bundle: MixedEvidenceBundle, payload: dict[str, object]) -> str:
+    """Only called after validation; numbers and labels are rendered by local code."""
+    references = {source.document_version_id: source for source in bundle.rag_result.sources}
+    quotes = "\n".join(
+        f"- {item['quote']}（来源：{references[item['source_id']].source}；文档版本：{item['source_id']}）"
+        for item in payload["document_quotes"]
+    )
+    evidence = bundle.rag_result.evidence
+    return (
+        "【结构化事实】\n"
+        + render_metric_query_result(bundle.metric_result)
+        + "\n【文档依据】\n"
+        + quotes
+        + f"\n知识库版本：{evidence.knowledge_base_version_key}（{evidence.knowledge_base_version_id}）。"
+        + "\n【限制】\n"
+        + "\n".join(payload["limitations"])
     )

@@ -8,7 +8,7 @@
 /** 管理员登录：受控初始化创建账号；登录失败保留服务端请求编号。 */
 import { ref, watch } from "vue";
 
-import { appState, closeLogin, notify, performLogin } from "../state/app.js";
+import { appState, closeLogin, performLogin } from "../state/app.js";
 import AppButton from "./ui/AppButton.vue";
 import AppDialog from "./ui/AppDialog.vue";
 import AppField from "./ui/AppField.vue";
@@ -35,8 +35,7 @@ async function submit() {
   busy.value = true;
   error.value = "";
   try {
-    const body = await performLogin(loginName.value.trim(), password.value);
-    notify(`已登录：${body.user_id}`, "success");
+    await performLogin(loginName.value.trim(), password.value);
     closeLogin();
     loginName.value = "";
     password.value = "";
@@ -52,9 +51,8 @@ async function submit() {
 <template>
   <AppDialog
     :open="appState.loginOpen"
-    eyebrow="管理员入口"
-    title="登录 QA Core"
-    description="管理员账号通过受控初始化创建；登录仅用于本机受控操作，不会写入页面日志。"
+    title="管理员登录"
+    :dismissible="!busy"
     @close="closeLogin"
   >
     <AppField label="用户名" required>
@@ -85,7 +83,7 @@ async function submit() {
       </template>
     </AppField>
     <template #footer>
-      <AppButton variant="ghost" size="sm" @click="closeLogin">取消</AppButton>
+      <AppButton variant="ghost" size="sm" :disabled="busy" @click="closeLogin">取消</AppButton>
       <AppButton variant="primary" :busy="busy" @click="submit">登录</AppButton>
     </template>
   </AppDialog>

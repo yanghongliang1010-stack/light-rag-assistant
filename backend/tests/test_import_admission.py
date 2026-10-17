@@ -125,7 +125,8 @@ class ImportAdmissionTests(unittest.TestCase):
         self.assertEqual(checkpoint["summary_json"], {"file_count": 1, "total_byte_count": 12})
 
     def test_broker_failure_keeps_the_committed_task_pending(self) -> None:
-        result = ImportAdmissionService(self.engine, FailingDispatcher()).admit(
+        service = ImportAdmissionService(self.engine, FailingDispatcher())
+        result = service.admit(
             submitted_by_user_id=SYNTHETIC_USER_ID,
             submission=self._submission(),
             staged_files=[self._file("PRODUCT_MASTER", "b" * 64)],
@@ -133,12 +134,31 @@ class ImportAdmissionTests(unittest.TestCase):
 
         self.assertEqual(result.dispatch_state, "pending_dispatch")
         with self.engine.connect() as connection:
-            self.assertEqual(
+            task = (
                 connection.execute(
-                    select(import_task.c.state).where(import_task.c.task_id == result.task_id)
-                ).scalar_one(),
-                "pending",
+                    select(import_task).where(import_task.c.task_id == result.task_id)
+                )
+                .mappings()
+                .one()
             )
+        self.assertEqual(task["state"], "pending")
+        self.assertEqual(task["dispatch_state"], "pending")
+        self.assertEqual(task["dispatch_attempts"], 1)
+
+        dispatcher = RecordingDispatcher(self.engine)
+        service.dispatcher = dispatcher
+        self.assertEqual(service.dispatch_pending(), 1)
+        self.assertEqual(dispatcher.task_ids, [result.task_id])
+        with self.engine.connect() as connection:
+            task = (
+                connection.execute(
+                    select(import_task).where(import_task.c.task_id == result.task_id)
+                )
+                .mappings()
+                .one()
+            )
+        self.assertEqual(task["dispatch_state"], "queued")
+        self.assertEqual(task["dispatch_attempts"], 2)
 
     def test_submission_validation_rejects_invalid_metadata_and_date_range_before_dispatch(
         self,
@@ -393,7 +413,9 @@ class ImportAdmissionTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0036_user_profile_preferences",
+                    # 原迁移头："0040_external_sync"
+                    # 旧迁移头："0041_creative_workspace"
+                    "0042_account_access_history",
                 )
                 names = {
                     row[0]

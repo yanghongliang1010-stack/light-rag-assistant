@@ -7,58 +7,208 @@
 /** 全站文案映射：与后端返回的枚举值一一对应，避免在组件里散落字符串。 */
 
 export const VIEW_TITLES = {
+  overview: "经营总览",
   question: "智能问答",
-  catalog: "商品与库存",
+  catalog: "商品",
+  creative: "创作工作台",
+  assets: "素材库",
+  creativeFlows: "流程编排",
+  ads: "智能投放",
   knowledge: "知识库",
-  import: "数据导入",
+  import: "外部数据接入",
   tasks: "任务中心",
   studio: "智能体中心",
   dashboard: "运行监控",
-  feedback: "反馈与设置",
+  feedback: "反馈",
   profile: "个人中心",
+  accounts: "账号管理",
 };
 
-export const VIEW_EYEBROWS = {
-  question: "受控运营会话",
-  catalog: "商品目录",
-  knowledge: "授权知识库",
-  import: "数据导入",
-  tasks: "任务中心",
-  studio: "智能体中心",
-  dashboard: "运行监控",
-  feedback: "反馈与设置",
-  profile: "账号与偏好",
-};
-
-/** 侧栏分组：与信息架构一致，业务数据在前、运行治理在后。 */
-export const NAV_SECTIONS = [
+/** One route catalogue drives both the navigation and command palette. */
+/* 原导航保留：问答工作流／运行／发布／评测现在由智能体页面页签进入。
+export const WORKSPACE_NAVIGATION = [
+  { label: "", items: [
+    { view:'overview',label:'经营总览',icon:'home',hint:'查看经营演示数据、订单与预算' },
+    { view: "question", label: "问答", icon: "chat", hint: "查询业务数据和资料" },
+    { view: "catalog", label: "商品", icon: "catalog", hint: "新增、编辑、导入并查询商品与库存" },
+  ] },
+  { label: "业务工作台", items: [
+    { view: "knowledge", label: "资料", icon: "book", hint: "编辑和发布知识库" },
+    { view: "import", label: "外部数据接入", icon: "import", hint: "管理外部 API 连接与同步状态" },
+    { view: "tasks", label: "任务", icon: "tasks", hint: "查看导入进度" },
+  ] },
+  { label: "电商创作", items: [
+    { view: "creative", label: "创作", icon: "spark", hint: "商品图片、视频和提示词模板" },
+    { view: "assets", label: "素材库", icon: "apps", hint: "上传、分类和复用图片与视频" },
+    { view: "creativeFlows", label: "流程编排", icon: "workflow", hint: "搭建创作和投放诊断流程" },
+    { view: "ads", label: "智能投放", icon: "trendUp", hint: "演示报表、协同诊断与预算预演" },
+  ] },
+  { label: "智能协作", items: [
+    { view: "studio", section: "agents", label: "智能体", icon: "agent", hint: "维护智能体版本" },
+    { view: "studio", section: "workflows", label: "工作流", icon: "workflow", hint: "维护执行图与版本" },
+    { view: "studio", section: "runs", label: "运行", icon: "play", hint: "查看执行记录" },
+    { view: "studio", section: "releases", label: "发布", icon: "check", hint: "批准、灰度与回滚" },
+    { view: "studio", section: "eval", label: "评测", icon: "gauge", hint: "查看评测基线" },
+  ] },
+  { label: "管理", items: [
+    { view: "dashboard", label: "监控", icon: "gauge", hint: "检查服务和依赖" },
+    { view: "feedback", label: "反馈", icon: "feedback", hint: "提交问题反馈" },
+    { view:'profile',label:'个人中心',icon:'user',hint:'设置界面偏好和查看账号' },
+  ] },
+];
+*/
+export const WORKSPACE_NAVIGATION = [
+  { label: "管理员", items: [{ view: "accounts", label: "账号管理", icon: "user", hint: "角色分配和账号状态" }] },
   {
-    key: "primary",
-    label: "",
-    items: [{ view: "question", label: "智能问答", icon: "chat", hint: "查询商品、库存、订单与运营规则" }],
-  },
-  {
-    key: "business",
-    label: "业务数据",
+    label: "工作台",
     items: [
-      { view: "catalog", label: "商品与库存", icon: "catalog", hint: "查看当前商品目录、价格与库存" },
-      { view: "knowledge", label: "知识库", icon: "book", hint: "维护已授权的规则、常见问题与运营资料" },
-      { view: "import", label: "数据导入", icon: "import", hint: "预检并提交新的业务数据批次" },
-      { view: "tasks", label: "任务中心", icon: "tasks", hint: "查看导入、评测和发布任务的进度" },
+      {
+        view: "overview",
+        label: "经营总览",
+        icon: "home",
+        hint: "经营数据与订单概览",
+      },
+      {
+        view: "question",
+        label: "问答",
+        icon: "chat",
+        hint: "查询已发布业务数据与资料",
+      },
     ],
   },
   {
-    key: "governance",
-    label: "运行与治理",
+    label: "内容生产",
     items: [
-      { view: "studio", label: "智能体中心", icon: "agent", hint: "维护智能体、工作流、权限与发布流程" },
-      { view: "dashboard", label: "运行监控", icon: "gauge", hint: "查看服务、工具与问答质量状态" },
-      { view: "feedback", label: "反馈与设置", icon: "feedback", hint: "提交需改进反馈，进入管理员处理队列" },
+      {
+        view: "catalog",
+        label: "商品",
+        icon: "catalog",
+        hint: "商品资料及商品、销量、库存手工上传",
+      },
+      {
+        view: "creative",
+        label: "创作",
+        icon: "spark",
+        hint: "图像、视频、模板与生成服务",
+      },
+      {
+        view: "assets",
+        label: "素材库",
+        icon: "apps",
+        hint: "上传、分类、关联商品及复用成品",
+      },
+      {
+        view: "creativeFlows",
+        label: "流程编排",
+        icon: "workflow",
+        hint: "创作与投放诊断流程",
+      },
+      {
+        view: "ads",
+        label: "智能投放",
+        icon: "trendUp",
+        hint: "报表、诊断及预算方案",
+      },
+    ],
+  },
+  {
+    label: "数据与知识",
+    items: [
+      {
+        view: "knowledge",
+        label: "资料",
+        icon: "book",
+        hint: "编辑和发布知识库",
+      },
+      {
+        view: "import",
+        label: "外部数据接入",
+        icon: "import",
+        hint: "外部 API 连接、只读同步与发布",
+      },
+      {
+        view: "tasks",
+        label: "任务",
+        icon: "tasks",
+        hint: "统一查看导入、创作和诊断任务",
+      },
+    ],
+  },
+  {
+    label: "智能协作",
+    items: [
+      {
+        view: "studio",
+        section: "agents",
+        label: "智能体",
+        icon: "agent",
+        hint: "问答智能体、流程、运行、发布和评测",
+        primaryGroup: true,
+      },
+      // 二级功能留在命令目录及智能体页签，左侧不重复放置。
+      {
+        view: "studio",
+        section: "workflows",
+        label: "工作流",
+        icon: "workflow",
+        hint: "维护问答执行图与版本",
+        secondary: true,
+      },
+      {
+        view: "studio",
+        section: "runs",
+        label: "运行",
+        icon: "play",
+        hint: "查看问答执行记录",
+        secondary: true,
+      },
+      {
+        view: "studio",
+        section: "releases",
+        label: "发布",
+        icon: "check",
+        hint: "问答候选、灰度与回滚",
+        secondary: true,
+      },
+      {
+        view: "studio",
+        section: "eval",
+        label: "评测",
+        icon: "gauge",
+        hint: "问答评测基线",
+        secondary: true,
+      },
+    ],
+  },
+  {
+    label: "管理",
+    items: [
+      {
+        view: "dashboard",
+        label: "监控",
+        icon: "gauge",
+        hint: "检查服务和依赖",
+      },
+      {
+        view: "feedback",
+        label: "反馈",
+        icon: "feedback",
+        hint: "提交和处理问题反馈",
+      },
+      {
+        view: "profile",
+        label: "个人中心",
+        icon: "user",
+        hint: "个人资料与界面偏好",
+      },
     ],
   },
 ];
 
 export const ANSWER_MODE_LABELS = {
+  office_catalog: "商品目录快照",
+  office_template: "空白办公模板",
+  office_provided_table: "用户表格整理",
   local_tool: "业务数据",
   authorized_rag: "授权知识库",
   evidence_unavailable: "数据待补充",
@@ -77,6 +227,7 @@ export const ANSWER_MODE_LABELS = {
 };
 
 export const INTENT_LABELS = {
+  office_document: "办公文件",
   structured_metric: "经营指标查询",
   rag_document: "授权资料问答",
   mixed_analysis: "数据与资料分析",
@@ -103,6 +254,8 @@ export const RETRIEVAL_MODE_LABELS = {
 };
 
 export const CACHE_STATUS_LABELS = {
+  negative_hit: "空结果缓存命中",
+  stale: "有效版本缓存，后台更新",
   miss: "本轮已生成并写入短时缓存",
   hit: "已加速：复用了同一数据版本下已核验的安全结果",
   coalesced: "已合并：正在等待相同请求的安全结果",
@@ -124,8 +277,9 @@ export const TOOL_DISPLAY_NAMES = {
 };
 
 export const DEGRADATION_LABELS = {
-  PI_RUNTIME_UNAVAILABLE: "外部模型暂时不可用，已切换到本地受控问答。",
-  MISSING_PRODUCT_PERFORMANCE_SNAPSHOT: "当前缺少商品级经营快照，不能把目录信息当作经营结论。",
+  PI_RUNTIME_UNAVAILABLE: "外部问答失败，已使用本地问答结果。",
+  MISSING_PRODUCT_PERFORMANCE_SNAPSHOT:
+    "当前缺少商品级经营快照，不能把目录信息当作经营结论。",
   MISSING_PRODUCT_SCOPE: "需要先确认要分析的商品。",
   MISSING_INVENTORY_SNAPSHOT: "当前没有库存快照，无法给出库存结论。",
 };
@@ -136,7 +290,7 @@ export const DATA_MODE_LABELS = {
   pilot_mock_public_synthetic: "本地模拟工具",
   pilot_published_data: "已发布数据",
   pilot_no_published_data: "等待发布",
-  pilot_status_unavailable: "暂时不可用",
+  pilot_status_unavailable: "读取失败",
 };
 
 export const DOMAIN_LABELS = {
@@ -168,12 +322,14 @@ export const AGENT_ROLE_LABELS = {
 };
 
 export const STUDIO_STATE_LABELS = {
+  completed: "已完成",
+  failed: "失败",
   ready: "已就绪",
   fixed_graph_ready: "固定图已就绪",
   disabled: "未启用",
   not_implemented: "未启用",
   local_single_workspace: "本机单工作区",
-  qa_core: "QA Core",
+  qa_core: "优点智能AI辅助系统",
   pi: "Pi Agent",
   multi_agent_fixed_graph: "固定图 Agent",
   multi_agent_supervisor: "Supervisor Agent",

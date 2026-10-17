@@ -39,6 +39,9 @@ async def _request(
 
 
 class _FeedbackAuthService:
+    def account_identity(self, user_id):
+        return {"login_name": user_id, "role": "admin"}
+
     def authenticated_user(self, token: str) -> str:
         if token == "synthetic-valid-session":
             return "owner.admin"

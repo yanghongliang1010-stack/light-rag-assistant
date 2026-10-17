@@ -30,6 +30,8 @@ from app.settings import load_dotenv
 load_dotenv()
 if os.getenv("QA_CORE_ENV", "").strip().lower() != "pilot":
     raise SystemExit("PILOT_ENVIRONMENT_REQUIRED")
+if not os.getenv("QA_CORE_DATABASE_URL", "").strip():
+    raise SystemExit("PILOT_DATABASE_URL_REQUIRED_FOR_AUTH")
 os.environ.update(
     {
         "QA_CORE_AGENT_RUNTIME": "pi",
@@ -98,10 +100,10 @@ chmod 600 "$PID_FILE" "$LOG_FILE"
 for _ in {1..45}; do
   if kill -0 "$server_pid" 2>/dev/null && \
     curl --fail --silent --connect-timeout 2 --max-time 2 \
-    "http://127.0.0.1:$PORT/api/v1/health/live" >/dev/null 2>&1; then
+    "http://127.0.0.1:$PORT/api/v1/health/ready" >/dev/null 2>&1; then
     print "Pilot Web 已启动：PID $server_pid"
     print "打开：http://127.0.0.1:$PORT/"
-    print "检查：curl http://127.0.0.1:$PORT/api/v1/health/live"
+    print "检查：curl http://127.0.0.1:$PORT/api/v1/health/ready"
     print "停止：zsh backend/scripts/stop_pilot_web.sh"
     exit 0
   fi

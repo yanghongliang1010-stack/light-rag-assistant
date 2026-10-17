@@ -63,7 +63,7 @@ from app.schemas import (
 )
 from app.service import AssistantResult
 from app.structured_metrics import MetricEvidence
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import create_engine
 
 
@@ -455,20 +455,20 @@ class ApiTests(unittest.TestCase):
 
     def test_test_environment_is_ready_only_for_public_demo(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "test"}, clear=True):
-            response = health_ready()
+            response = health_ready(Response())
         self.assertEqual(response.status, "ready")
         self.assertEqual(response.profile, "public_demo")
         self.assertEqual(response.components[0].name, "public_demo")
 
     def test_pilot_readiness_rejects_missing_operations_dependencies(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True):
-            response = health_ready()
+            response = health_ready(Response())
         self.assertEqual(response.status, "not_ready")
         self.assertEqual(response.profile, "pilot_operations")
         self.assertEqual(response.components[0].state, "UNAVAILABLE")
         self.assertEqual(response.components[1].state, "UNAVAILABLE")
 
-    def test_pilot_readiness_ready_when_database_and_redis_pass_worker_unverified(self) -> None:
+    def test_pilot_readiness_requires_worker_when_database_and_redis_pass(self) -> None:
         database = DependencyStatusResponse(
             name="database",
             state="READY",
@@ -489,8 +489,8 @@ class ApiTests(unittest.TestCase):
                 "app.readiness.get_mixed_model_settings", side_effect=RuntimeError("not configured")
             ),
         ):
-            response = health_ready()
-        self.assertEqual(response.status, "ready")
+            response = health_ready(Response())
+        self.assertEqual(response.status, "not_ready")
         self.assertEqual(response.profile, "pilot_operations")
         self.assertEqual(response.components[0].state, "READY")
         self.assertEqual(response.components[1].state, "READY")
@@ -533,8 +533,9 @@ class ApiTests(unittest.TestCase):
             patch.dict(os.environ, {"QA_CORE_ENV": "pilot"}, clear=True),
             patch("app.readiness._pilot_database_component", side_effect=database_probe),
             patch("app.readiness._pilot_redis_component", side_effect=redis_probe),
+            patch("app.readiness.worker_heartbeat_age_seconds", return_value=10),
         ):
-            response = health_ready()
+            response = health_ready(Response())
         self.assertEqual(response.status, "ready")
         self.assertEqual(
             [component.state for component in response.components[:2]], ["READY", "READY"]
@@ -556,7 +557,7 @@ class ApiTests(unittest.TestCase):
                 return_value={"MODEL_RUNTIME_MODE": "EXTERNAL_MODEL_APPROVED"},
             ),
         ):
-            response = health_ready()
+            response = health_ready(Response())
         self.assertEqual(response.components[3].state, "NOT_VERIFIED")
         self.assertIn("DeepSeek", response.components[3].reason)
 
@@ -578,7 +579,7 @@ class ApiTests(unittest.TestCase):
             patch("app.readiness._pilot_database_component", return_value=database),
             patch("app.readiness._pilot_redis_component", return_value=broker),
         ):
-            response = health_ready()
+            response = health_ready(Response())
         self.assertEqual(response.status, "not_ready")
         self.assertEqual(response.profile, "pilot_operations")
 
@@ -624,7 +625,7 @@ class ApiTests(unittest.TestCase):
 
     def test_unknown_environment_is_not_ready(self) -> None:
         with patch.dict(os.environ, {"QA_CORE_ENV": "staging"}, clear=True):
-            response = health_ready()
+            response = health_ready(Response())
         self.assertEqual(response.status, "not_ready")
         self.assertEqual(response.profile, "invalid_environment")
 
@@ -726,8 +727,9 @@ class ApiTests(unittest.TestCase):
         turn_id = "e4d68c18-3411-4212-8d0f-1d9d77d2ae5e"
         cancellation = Event()
         request = type("RequestStub", (), {"cookies": {}, "headers": {}})()
+        stream_key = ("local-unauthenticated", turn_id)
         with main_module._active_chat_streams_lock:
-            main_module._active_chat_streams[turn_id] = cancellation
+            main_module._active_chat_streams[stream_key] = cancellation
         try:
             with patch("app.main.auth_service", None):
                 response = cancel_chat_stream(turn_id, request)
@@ -737,7 +739,7 @@ class ApiTests(unittest.TestCase):
             self.assertTrue(cancellation.is_set())
         finally:
             with main_module._active_chat_streams_lock:
-                main_module._active_chat_streams.pop(turn_id, None)
+                main_module._active_chat_streams.pop(stream_key, None)
 
     def test_chat_exposes_safe_context_and_routes_product_analysis_followup(self) -> None:
         first = chat(

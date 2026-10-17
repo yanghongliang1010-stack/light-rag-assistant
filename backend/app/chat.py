@@ -4,7 +4,7 @@
 # 主要流程：由对应入口加载，完成本模块的输入校验、业务处理或回归验证。
 # 使用边界：仅处理本模块职责；修改后应运行关联自动化检查。
 # =============================================================================
-"""知识检索后的无 Key 兜底与可选云端模型回答。"""
+"""演示资料的检索式回答，以及受控 Provider 共用的 HTTPS 传输。"""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from urllib.request import Request, urlopen
 import certifi
 
 from app.retrieval import RetrievalOutcome, Retriever, SearchResult
-from app.settings import get_llm_settings
 
 _SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 
@@ -29,53 +28,19 @@ class Answer:
 
     text: str
     sources: list[SearchResult]
-    mode: str = "cloud_llm"
+    mode: str = "retrieval_fallback"
     retrieval_mode: str = "tfidf_local"
     rerank_applied: bool = False
     degraded_reason: str | None = None
 
 
 def answer_question(question: str, retriever: Retriever, top_k: int = 3) -> Answer:
-    """优先调用已配置云端模型；未配置时返回可追溯的检索式回答。"""
-    outcome = retriever.retrieve(question, top_k=top_k)
-    sources = outcome.results
-    try:
-        settings = get_llm_settings()
-    except RuntimeError:
-        return _retrieval_fallback(outcome)
-    body = {
-        "model": settings["LLM_MODEL"],
-        "temperature": 0.2,
-        "messages": [
-            {
-                "role": "system",
-                "content": "你是知识库助手。只能根据用户提供的资料回答。资料没有答案时，请明确说‘资料中没有足够信息’。回答使用简洁中文。",
-            },
-            {"role": "user", "content": _build_user_message(question, sources)},
-        ],
-    }
-    try:
-        response = _post_json(
-            str(settings["LLM_BASE_URL"]),
-            str(settings["LLM_API_KEY"]),
-            body,
-            timeout_seconds=float(settings.get("LLM_TIMEOUT_SECONDS", 30.0)),
-            max_retries=int(settings.get("LLM_MAX_RETRIES", 1)),
-        )
-    except RuntimeError:
-        return _retrieval_fallback(outcome)
-    try:
-        text = response["choices"][0]["message"]["content"].strip()
-    except (KeyError, IndexError, AttributeError):
-        return _retrieval_fallback(outcome)
-    return Answer(
-        text=text,
-        sources=sources,
-        mode="cloud_llm",
-        retrieval_mode=outcome.mode,
-        rerank_applied=outcome.rerank_applied,
-        degraded_reason=outcome.degraded_reason,
-    )
+    """Legacy documents have no formal authorization bundle: never send them to a model.
+
+    Explicitly authorized model organization uses ConfiguredMixedEvidenceComposer,
+    with versioned structured facts, source IDs and an executable output guard.
+    """
+    return _retrieval_fallback(retriever.retrieve(question, top_k=top_k))
 
 
 def _retrieval_fallback(outcome: RetrievalOutcome) -> Answer:
@@ -94,18 +59,13 @@ def _retrieval_fallback(outcome: RetrievalOutcome) -> Answer:
     excerpts = "\n".join(f"- {item.text}" for item in matched)
     retrieval_label = "云端语义检索" if outcome.mode.startswith("cloud_") else "本地检索"
     return Answer(
-        text=f"当前未启用或暂时无法使用生成模型，以下是{retrieval_label}到的相关原文：\n{excerpts}",
+        text=f"以下是{retrieval_label}到的相关原文：\n{excerpts}",
         sources=matched,
         mode="retrieval_fallback",
         retrieval_mode=outcome.mode,
         rerank_applied=outcome.rerank_applied,
         degraded_reason=outcome.degraded_reason,
     )
-
-
-def _build_user_message(question: str, sources: list[SearchResult]) -> str:
-    material = "\n\n".join(f"资料 {item.position}：{item.text}" for item in sources)
-    return f"问题：{question}\n\n可用资料：\n{material}"
 
 
 def _post_json(

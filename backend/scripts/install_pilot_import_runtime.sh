@@ -126,7 +126,15 @@ install_agent() {
   /usr/libexec/PlistBuddy -c "Add :RunAtLoad bool true" "$agent_path"
   /usr/libexec/PlistBuddy -c "Add :KeepAlive bool true" "$agent_path"
   /usr/libexec/PlistBuddy -c "Add :ThrottleInterval integer 5" "$agent_path"
-  /usr/libexec/PlistBuddy -c "Add :ProcessType string Background" "$agent_path"
+  # 原来所有进程一律为 Background；用户交互的 HTTP 服务需要及时响应。
+  # /usr/libexec/PlistBuddy -c "Add :ProcessType string Background" "$agent_path"
+  # 原只让Web使用Interactive：if [[ "$label" == "$LABEL_WEB" ]]; then
+  # Redis与Worker是交互链路的必要依赖，Background在本机负载下会节流并失去心跳。
+  if [[ "$label" == "$LABEL_WEB" || "$label" == "$LABEL_REDIS" || "$label" == "$LABEL_WORKER" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :ProcessType string Interactive" "$agent_path"
+  else
+    /usr/libexec/PlistBuddy -c "Add :ProcessType string Background" "$agent_path"
+  fi
   /usr/libexec/PlistBuddy -c "Add :StandardOutPath string $stdout_path" "$agent_path"
   /usr/libexec/PlistBuddy -c "Add :StandardErrorPath string $stderr_path" "$agent_path"
   /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables dict" "$agent_path"
@@ -150,7 +158,7 @@ install_agent() {
 }
 
 install_agent "$LABEL_REDIS" "$REDIS_ROOT/launchd.stdout.log" "$REDIS_ROOT/launchd.stderr.log" "$REDIS_SERVER" "$REDIS_CONFIG"
-install_agent "$LABEL_WORKER" "$WORKER_ROOT/launchd.stdout.log" "$WORKER_ROOT/launchd.stderr.log" "$PYTHON" -m celery -A app.celery_worker:celery_app worker -Q qa_core.ingestion --concurrency=1 --loglevel=INFO --hostname=qa-core-pilot@%h
+install_agent "$LABEL_WORKER" "$WORKER_ROOT/launchd.stdout.log" "$WORKER_ROOT/launchd.stderr.log" "$PYTHON" -m celery -A app.celery_worker:celery_app worker -B -Q qa_core.ingestion --concurrency=1 --loglevel=INFO --hostname=qa-core-pilot@%h
 
 # 登录服务已存在时，仅替换其导入开关；不会改变地址、账号或数据库配置。
 WEB_AGENT_PATH="$HOME/Library/LaunchAgents/$LABEL_WEB.plist"

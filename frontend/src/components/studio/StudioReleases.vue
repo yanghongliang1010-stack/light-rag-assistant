@@ -6,8 +6,6 @@
 -->
 <script setup>
 /** 发布治理：候选的门禁、批准、灰度与回滚；每一步都要求版本锁。 */
-import { computed } from "vue";
-
 import { studioStateLabel } from "../../state/labels.js";
 import AppButton from "../ui/AppButton.vue";
 import AppEmpty from "../ui/AppEmpty.vue";
@@ -16,15 +14,11 @@ import AppTag from "../ui/AppTag.vue";
 const props = defineProps({
   candidates: { type: Array, default: null },
   busyReleaseId: { type: String, default: "" },
+  busyAction: { type: String, default: "" },
+  actionsDisabled: { type: Boolean, default: false },
   unavailable: { type: Boolean, default: false },
 });
 const emit = defineEmits(["action"]);
-
-const hint = computed(() => {
-  if (props.unavailable) return "发布治理存储暂时不可用";
-  if (!props.candidates?.length) return "暂无发布候选";
-  return `共 ${props.candidates.length} 个候选`;
-});
 
 function nextRolloutPercent(candidate) {
   if (candidate.state === "approved") return 10;
@@ -53,9 +47,10 @@ function actionFor(candidate) {
 
 function gateTags(candidate) {
   const gates = candidate.gate_summary || {};
+  const labels = { route_accuracy: "路由准确率", tool_success_rate: "工具成功率", evidence_completeness: "证据完整率" };
   return ["route_accuracy", "tool_success_rate", "evidence_completeness"]
     .filter((name) => typeof gates[name] === "number")
-    .map((name) => `${name.replaceAll("_", " ")} ${Math.round(gates[name] * 100)}%`);
+    .map((name) => `${labels[name]} ${Math.round(gates[name] * 100)}%`);
 }
 
 function subject(candidate) {
@@ -67,6 +62,7 @@ function subject(candidate) {
 }
 
 function run(candidate, action, percent = null) {
+  if (props.busyReleaseId || props.actionsDisabled || !candidate.row_version) return;
   emit("action", {
     releaseId: candidate.release_id,
     action,
@@ -78,20 +74,18 @@ function run(candidate, action, percent = null) {
 
 <template>
   <div class="releases">
-    <p class="helper-text" role="status">{{ hint }}</p>
-
     <AppEmpty
       v-if="unavailable"
       icon="alert"
       tone="error"
-      title="发布治理暂时不可用"
-      description="需要 PostgreSQL 迁移与管理员登录；其余面板仍可使用。"
+      title="无法读取发布记录"
+      description="点击页面刷新重试。"
     />
     <AppEmpty
       v-else-if="!candidates || !candidates.length"
       icon="shield"
       title="暂无发布候选"
-      description="先在工作流或智能体的版本历史中登记稳定基线，再为草稿创建候选；候选需依次通过 G1–G7、人工批准、灰度与自动回滚。"
+      description="在智能体或工作流的版本记录中登记基线，再为草稿创建候选。"
     />
 
     <div v-else class="releases__list">
@@ -104,17 +98,16 @@ function run(candidate, action, percent = null) {
               }}
             </h3>
             <p class="helper-text">
-              灰度 {{ candidate.rollout_percent }}% · 版本锁 {{ candidate.workflow_row_version }} ·
+              灰度 {{ candidate.rollout_percent }}% ·
               健康失败 {{ candidate.health_failure_count }}
             </p>
           </div>
-          <AppTag :tone="candidate.state === 'rejected' || candidate.state === 'rolled_back' ? 'brick' : candidate.state === 'active' ? 'olive' : 'clay'">
+          <AppTag :tone="candidate.state === 'rejected' || candidate.state === 'rolled_back' ? 'brick' : candidate.state === 'active' ? 'olive' : 'amber'">
             {{ studioStateLabel(candidate.state) }}
           </AppTag>
         </header>
 
         <div class="candidate__gates">
-          <AppTag tone="outline" mono>快照 {{ candidate.baseline_ref }}</AppTag>
           <AppTag v-for="tag in gateTags(candidate)" :key="tag" tone="outline">{{ tag }}</AppTag>
         </div>
 
@@ -130,7 +123,8 @@ function run(candidate, action, percent = null) {
             v-if="actionFor(candidate)"
             :variant="actionFor(candidate).variant"
             size="sm"
-            :busy="busyReleaseId === candidate.release_id"
+            :disabled="Boolean(busyReleaseId) || actionsDisabled || !candidate.row_version"
+            :busy="busyReleaseId === candidate.release_id && busyAction === actionFor(candidate).action"
             @click="run(candidate, actionFor(candidate).action, actionFor(candidate).percent)"
           >
             {{ actionFor(candidate).label }}
@@ -139,12 +133,18 @@ function run(candidate, action, percent = null) {
             v-if="['approved', 'canary', 'active'].includes(candidate.state)"
             variant="danger"
             size="sm"
-            :busy="busyReleaseId === candidate.release_id"
+            :disabled="Boolean(busyReleaseId) || actionsDisabled || !candidate.row_version"
+            :busy="busyReleaseId === candidate.release_id && busyAction === 'rollback'"
             @click="run(candidate, 'rollback')"
           >
             回滚到稳定版本
           </AppButton>
         </div>
+        <details class="candidate__metadata">
+          <summary>版本锁与回滚基线</summary>
+          <p class="helper-text">候选锁 {{ candidate.row_version || '未提供' }} · 定义锁 {{ candidate.workflow_row_version }}</p>
+          <p class="helper-text">{{ candidate.baseline_ref }}</p>
+        </details>
       </article>
     </div>
   </div>
@@ -203,4 +203,7 @@ function run(candidate, action, percent = null) {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.candidate__head { flex-wrap: wrap; }
+.candidate__metadata summary { cursor: pointer; color: var(--ink-soft); font-size: var(--text-sm); }
+.candidate__metadata p { margin-top: var(--space-2); overflow-wrap: anywhere; }
 </style>

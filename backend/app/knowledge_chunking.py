@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from bisect import bisect_right
 from dataclasses import asdict, dataclass
 
 CONTENT_BLOCK_KINDS = frozenset({"text", "table", "image"})
@@ -26,6 +27,9 @@ MIN_PARENT_CHUNK_SIZE = 200
 MAX_PARENT_CHUNK_SIZE = 4_000
 MIN_CHILD_CHUNK_SIZE = 80
 MAX_CHILD_CHUNK_SIZE = 1_000
+_ASSET_REFERENCE = re.compile(r"[\w.-]+(?::[\w.-]+)?\Z")
+_SENTENCE_BOUNDARY = re.compile(r"[。！？!?][\"”’）)]*[ \t]*|(?<!\d)\.(?!\d)[ \t]*|\r\n|\r|\n")
+_WORD_BOUNDARY = re.compile(r"\s+")
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,8 @@ def normalize_chunking_config(config: ChunkingConfig | None = None) -> ChunkingC
     parent_size = candidate.parent_chunk_size
     child_size = candidate.child_chunk_size
     overlap = candidate.child_chunk_overlap
+    if any(type(value) is not int for value in (parent_size, child_size, overlap)):
+        raise KnowledgeChunkingError("CHUNKING_CONFIG_INVALID")
     if not MIN_PARENT_CHUNK_SIZE <= parent_size <= MAX_PARENT_CHUNK_SIZE:
         raise KnowledgeChunkingError("PARENT_CHUNK_SIZE_OUT_OF_RANGE")
     if not MIN_CHILD_CHUNK_SIZE <= child_size <= MAX_CHILD_CHUNK_SIZE:
@@ -139,6 +145,17 @@ def normalize_content_blocks(
             raise KnowledgeChunkingError("KNOWLEDGE_CONTENT_BLOCK_TEXT_REQUIRED")
         title = block.title.strip() if block.title and block.title.strip() else None
         asset_ref = block.asset_ref.strip() if block.asset_ref and block.asset_ref.strip() else None
+        if asset_ref is not None and (
+            len(asset_ref) > 128
+            or asset_ref in {".", ".."}
+            or not _ASSET_REFERENCE.fullmatch(asset_ref)
+            or (
+                ":" in asset_ref
+                and asset_ref.split(":", 1)[0].lower()
+                in {"http", "https", "file", "data", "ftp", "mailto", "javascript", "blob"}
+            )
+        ):
+            raise KnowledgeChunkingError("KNOWLEDGE_ASSET_REF_INVALID")
         if block.kind == "image" and not asset_ref:
             raise KnowledgeChunkingError("KNOWLEDGE_IMAGE_ASSET_REF_REQUIRED")
         normalized.append(
@@ -271,32 +288,32 @@ def _display_block_text(block: KnowledgeContentBlock) -> str:
 
 
 def _split_with_overlap(text: str, chunk_size: int, *, overlap: int) -> list[str]:
-    if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
+    if (
+        type(chunk_size) is not int
+        or type(overlap) is not int
+        or chunk_size <= 0
+        or overlap < 0
+        or overlap >= chunk_size
+    ):
         raise KnowledgeChunkingError("KNOWLEDGE_CHUNK_CONFIGURATION_INVALID")
-    normalized = text.strip()
-    if not normalized:
+    if not text.strip():
         return []
-    sentences = [
-        item.strip() for item in re.split(r"(?<=[。！？.!?])\s*|\n+", normalized) if item.strip()
-    ]
+    # Slice the original characters rather than stripping and joining sentences. Internal
+    # whitespace carries table rows, word boundaries and title/body separation.
+    sentence_ends = [match.end() for match in _SENTENCE_BOUNDARY.finditer(text)]
+    word_ends = [match.end() for match in _WORD_BOUNDARY.finditer(text)]
     chunks: list[str] = []
-    current = ""
-    for sentence in sentences:
-        remaining = sentence
-        while remaining:
-            capacity = chunk_size - len(current)
-            if len(remaining) <= capacity:
-                current += remaining
-                break
-            if current:
-                current += remaining[:capacity]
-                chunks.append(current)
-                current = current[-overlap:] if overlap else ""
-                remaining = remaining[capacity:]
-            else:
-                chunks.append(remaining[:chunk_size])
-                current = chunks[-1][-overlap:] if overlap else ""
-                remaining = remaining[chunk_size:]
-    if current:
-        chunks.append(current)
+    start = 0
+    while start < len(text):
+        end = min(start + chunk_size, len(text))
+        if end < len(text):
+            for boundaries in (sentence_ends, word_ends):
+                index = bisect_right(boundaries, end) - 1
+                if index >= 0 and boundaries[index] > start + overlap:
+                    end = boundaries[index]
+                    break
+        chunks.append(text[start:end])
+        if end == len(text):
+            break
+        start = end - overlap
     return chunks

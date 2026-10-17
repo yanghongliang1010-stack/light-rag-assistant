@@ -1,0 +1,414 @@
+/* 创作业务沿用现有经营工作台；只增加局部密度、编辑器及素材布局。 */
+.creative-page {
+  padding: 18px 24px 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  min-width: 0;
+  font-size: 13px;
+}
+.creative-page > * {
+  min-width: 0;
+}
+.creative-page h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+.creative-page h3 {
+  font-size: 13px;
+  margin: 0;
+}
+.creative-page p {
+  line-height: 1.7;
+}
+.creative-page button,
+.creative-page input,
+.creative-page select,
+.creative-page textarea {
+  font: inherit;
+}
+.creative-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.creative-toolbar p {
+  margin: 0;
+  color: var(--ink-muted);
+}
+.creative-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.creative-mode {
+  font-size: 11px;
+  border: 1px solid var(--amber-line);
+  background: var(--amber-soft);
+  color: var(--amber);
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.creative-tabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line-soft);
+  overflow: auto;
+}
+.creative-tabs button {
+  padding: 10px 0;
+  color: var(--ink-muted);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.creative-tabs button[aria-selected="true"] {
+  border-color: var(--seal);
+  color: var(--seal-deep);
+}
+.creative-form {
+  display: grid;
+  gap: 14px;
+}
+.creative-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.creative-field > span,
+.creative-search > span {
+  color: var(--ink-soft);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.creative-field input:not([type="checkbox"]),
+.creative-field select,
+.creative-field textarea,
+.creative-search input,
+.creative-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 8px 10px;
+}
+.creative-field textarea {
+  resize: vertical;
+  line-height: 1.65;
+  min-height: 90px;
+}
+.creative-field small,
+.creative-muted {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.creative-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.creative-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.7;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.creative-check input {
+  accent-color: var(--seal);
+  margin-top: 4px;
+}
+.creative-error {
+  color: var(--brick);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.creative-empty {
+  padding: 30px 10px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.creative-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 180px;
+}
+.creative-search input {
+  min-height: 34px;
+}
+.creative-filters {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.creative-filters .creative-search {
+  flex: 1;
+}
+.creative-filters select {
+  width: auto;
+  max-width: 190px;
+}
+.creative-link {
+  color: var(--seal-deep);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.creative-picker,
+.creative-result-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.creative-picker button {
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px;
+}
+.creative-picker button[aria-pressed="true"] {
+  border-color: var(--seal);
+  background: var(--seal-wash);
+}
+.creative-picker strong {
+  display: block;
+  margin: 10px 2px 6px;
+  font-size: 12px;
+}
+.creative-picker small {
+  margin: 2px;
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+.creative-runs > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 12px;
+}
+.creative-run-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 13px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.creative-run-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.creative-run-row strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+}
+.creative-run-row small {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.creative-status {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.creative-status[data-state="waiting_confirmation"] {
+  color: var(--amber);
+}
+.creative-status[data-state="completed"] {
+  color: var(--olive);
+}
+.creative-status[data-state="failed"] {
+  color: var(--brick);
+}
+.creative-run-meta {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.creative-step-list {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 16px;
+  gap: 8px;
+}
+.creative-step-list li {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.creative-step-list small {
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+.creative-step-list [data-state="completed"] {
+  border-color: var(--olive-line);
+}
+.creative-step-list [data-state="waiting_confirmation"] {
+  border-color: var(--amber-line);
+}
+.creative-step-list [data-state="failed"] {
+  border-color: var(--brick-line);
+}
+.creative-result-grid p {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.creative-agent-list {
+  display: grid;
+  gap: 0;
+}
+.creative-agent-list article {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 16px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12px;
+}
+.creative-agent-list p {
+  margin: 0;
+  color: var(--ink-muted);
+}
+.creative-table-wrap {
+  overflow: auto;
+}
+.creative-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 620px;
+}
+.creative-table th,
+.creative-table td {
+  text-align: left;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  font-weight: 400;
+}
+.creative-table th {
+  color: var(--ink-muted);
+  background: var(--surface-sunk);
+}
+.creative-table td {
+  font-variant-numeric: tabular-nums;
+}
+.creative-table td strong {
+  display: block;
+  font-weight: 500;
+}
+.creative-table td small {
+  display: block;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+.creative-paging {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--ink-muted);
+  gap: 10px;
+  padding-top: 12px;
+}
+.creative-inline-note {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin: 0;
+}
+.creative-doc {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  font-size: 12px;
+  background: var(--surface-sunk);
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+}
+.creative-section {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+}
+.creative-section > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.creative-section h2 {
+  font-size: 14px;
+  margin: 0;
+}
+@media (max-width: 1100px) {
+  .creative-picker,
+  .creative-result-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .creative-page {
+    padding: 16px 14px 24px;
+    gap: 16px;
+  }
+  .creative-fields {
+    grid-template-columns: 1fr;
+  }
+  .creative-toolbar {
+    align-items: flex-start;
+  }
+  .creative-filters .creative-search {
+    flex-basis: 100%;
+  }
+  .creative-filters select {
+    max-width: 100%;
+  }
+  .creative-agent-list article {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .creative-run-row {
+    gap: 8px;
+  }
+  .creative-run-row small {
+    line-height: 1.6;
+  }
+  .creative-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .creative-result-grid {
+    grid-template-columns: 1fr;
+  }
+  .creative-page input,
+  .creative-page select,
+  .creative-page .btn {
+    min-height: 40px;
+  }
+  .creative-section {
+    padding: 14px;
+  }
+}

@@ -12,7 +12,6 @@ from decimal import Decimal
 from pathlib import Path
 
 os.environ["RAG_PROVIDER"] = "local"
-from unittest.mock import patch
 
 from app.ai_metrics import ai_runtime_metrics
 from app.authorized_rag import (
@@ -496,8 +495,7 @@ class EcommerceAssistantTests(unittest.TestCase):
         self.assertIn("/api/v1/documents", result.answer)
 
     def test_knowledge_qa_works_without_api_key(self) -> None:
-        with patch("app.chat.get_llm_settings", side_effect=RuntimeError("missing")):
-            result = self.assistant.handle("s1", "答案为什么要返回来源？")
+        result = self.assistant.handle("s1", "答案为什么要返回来源？")
         self.assertEqual(result.answer_mode, "retrieval_fallback")
         self.assertIn("返回来源", result.answer)
         self.assertEqual(result.sources[0].source, "faq.txt")

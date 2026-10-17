@@ -56,7 +56,9 @@ class KnowledgeChunkingTests(unittest.TestCase):
         self.assertLess(len(source.matched_text or ""), len(source.text))
         self.assertIsNotNone(source.child_chunk_id)
         self.assertIsNotNone(source.parent_chunk_id)
-        self.assertEqual(result.evidence.retrieval_mode, "authorized_local_tfidf_parent_child_v2")
+        self.assertEqual(
+            result.evidence.retrieval_mode, "authorized_local_bm25_tfidf_rrf_parent_child_v4"
+        )
 
     def test_table_and_image_descriptions_are_chunked_and_retrievable_locally(self) -> None:
         service = _service(

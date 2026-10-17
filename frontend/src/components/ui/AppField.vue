@@ -36,6 +36,7 @@ const id = useId();
 <style scoped>
 .field {
   display: grid;
+  align-content: start;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -75,8 +76,8 @@ const id = useId();
 .field :deep(select),
 .field :deep(textarea) {
   width: 100%;
-  min-height: 36px;
-  padding: 7px var(--space-3);
+  min-height: 40px;
+  padding: 9px var(--space-3);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface);
@@ -94,7 +95,7 @@ const id = useId();
 .field :deep(select:focus),
 .field :deep(textarea:focus) {
   outline: none;
-  border-color: var(--clay);
+  border-color: var(--seal);
   box-shadow: var(--focus-ring);
 }
 

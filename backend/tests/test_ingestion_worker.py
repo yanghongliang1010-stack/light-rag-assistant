@@ -8,7 +8,7 @@ import csv
 import hashlib
 import tempfile
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -457,6 +457,62 @@ class IngestionWorkerTests(unittest.TestCase):
         self.assertEqual(tasks[0]["failure_code"], "WORKER_TIME_LIMIT_EXCEEDED")
         self.assertEqual(tasks[1]["state"], "pending")
         self.assertEqual(tasks[1]["attempt_no"], 2)
+
+    def test_duplicate_delivery_cannot_execute_while_worker_lease_is_active(self) -> None:
+        task_id = self._create_pending_task()
+        worker = IngestionWorker(self.engine, self.private_root)
+
+        claimed, claim_token = worker._claim(task_id, self.now)
+        duplicate = worker.run(task_id, now=self.now + timedelta(seconds=1))
+
+        self.assertEqual(claimed["state"], "validating")
+        self.assertIsNotNone(claim_token)
+        self.assertEqual(duplicate.state, "validating")
+        self.assertEqual(duplicate.index_result, "not_started")
+        with self.engine.connect() as connection:
+            self.assertEqual(len(connection.execute(select(data_version)).all()), 0)
+
+    def test_expired_worker_lease_is_reclaimed_and_completed(self) -> None:
+        task_id = self._create_pending_task()
+        worker = IngestionWorker(self.engine, self.private_root)
+        worker._claim(task_id, self.now)
+
+        recovered = worker.run(task_id, now=self.now + timedelta(minutes=31))
+
+        self.assertEqual(recovered.state, "completed")
+        with self.engine.connect() as connection:
+            task = (
+                connection.execute(select(import_task).where(import_task.c.task_id == task_id))
+                .mappings()
+                .one()
+            )
+        self.assertEqual(task["state"], "completed")
+        self.assertIsNone(task["claim_token"])
+        self.assertIsNone(task["claim_expires_at"])
+
+    def test_retry_resumes_candidate_committed_before_transient_publication_failure(self) -> None:
+        task_id = self._create_pending_task()
+        worker = IngestionWorker(self.engine, self.private_root)
+
+        with patch.object(worker.publication_service, "publish", side_effect=TimeoutError()):
+            first = worker.run(task_id, now=self.now)
+
+        self.assertEqual(first.state, "failed")
+        self.assertIsNotNone(first.retry_task_id)
+        with self.engine.connect() as connection:
+            candidate_before = connection.execute(select(data_version)).mappings().one()
+        self.assertEqual(candidate_before["visibility_state"], "candidate")
+
+        recovered = IngestionWorker(self.engine, self.private_root).run(
+            str(first.retry_task_id), now=self.now + timedelta(minutes=1)
+        )
+
+        self.assertEqual(recovered.state, "completed")
+        self.assertEqual(recovered.candidate_data_version_id, candidate_before["data_version_id"])
+        with self.engine.connect() as connection:
+            versions = connection.execute(select(data_version)).mappings().all()
+        self.assertEqual(len(versions), 1)
+        self.assertEqual(versions[0]["visibility_state"], "published")
 
     def test_transient_failures_stop_after_three_total_attempts(self) -> None:
         task_id = self._create_pending_task()

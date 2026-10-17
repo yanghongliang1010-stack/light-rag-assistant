@@ -139,6 +139,64 @@ class QueryResponseCacheTests(unittest.TestCase):
         self.assertEqual(snapshot["coalesced"], 31)
         self.assertEqual(snapshot["in_flight"], 0)
 
+    def test_clearing_during_computation_does_not_repopulate_with_the_old_result(self) -> None:
+        def compute() -> str:
+            self.cache.clear()
+            return "ok:old-definition"
+
+        self.request("Q-release", compute)
+        self.assertEqual(self.cache.snapshot()["entries"], 0)
+        current = self.request("Q-release", lambda: "ok:new-definition")
+        self.assertEqual(current.value, "ok:new-definition")
+        self.assertEqual(current.status, "miss")
+
+    def test_old_leader_cannot_replace_or_finish_a_new_generation(self) -> None:
+        old_started, finish_old = threading.Event(), threading.Event()
+        new_started, finish_new = threading.Event(), threading.Event()
+
+        def old_compute() -> str:
+            old_started.set()
+            self.assertTrue(finish_old.wait(2))
+            return "ok:old"
+
+        def new_compute() -> str:
+            new_started.set()
+            self.assertTrue(finish_new.wait(2))
+            return "ok:new"
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            previous = executor.submit(self.request, "Q-release", old_compute)
+            try:
+                self.assertTrue(old_started.wait(2))
+                self.cache.clear()
+                current = executor.submit(self.request, "Q-release", new_compute)
+                self.assertTrue(new_started.wait(1))
+                finish_old.set()
+                self.assertEqual(previous.result(timeout=2).value, "ok:old")
+                self.assertEqual(self.cache.snapshot()["in_flight"], 1)
+                finish_new.set()
+                self.assertEqual(current.result(timeout=2).value, "ok:new")
+            finally:
+                finish_old.set()
+                finish_new.set()
+        self.assertEqual(self.request("Q-release", lambda: "ok:unused").value, "ok:new")
+
+    def test_cacheability_exception_releases_the_inflight_slot(self) -> None:
+        def invalid_policy(_: str) -> bool:
+            raise ValueError("synthetic cacheability error")
+
+        with self.assertRaisesRegex(ValueError, "synthetic cacheability error"):
+            self.cache.get_or_compute(
+                scope="owner-a",
+                runtime_ref="v1",
+                version_ref="v1",
+                question="Q-policy",
+                enabled_for_request=True,
+                compute=lambda: "ok:answer",
+                cacheable=invalid_policy,
+            )
+        self.assertEqual(self.cache.snapshot()["in_flight"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

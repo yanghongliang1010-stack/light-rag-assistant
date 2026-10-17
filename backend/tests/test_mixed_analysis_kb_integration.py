@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from datetime import UTC, date, datetime
@@ -22,7 +23,10 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
-from app import import_models  # noqa: F401
+from app import (  # noqa: F401 - register FK targets for isolated execution
+    execution_records,
+    import_models,
+)
 from app.auth_bootstrap import metadata
 from app.knowledge_store import (
     DatabaseAuthorizedRagService,
@@ -117,7 +121,22 @@ class MixedAnalysisKbIntegrationTests(unittest.TestCase):
 
         mock_provider = MockProvider(
             LLMProviderResponse(
-                text="两日销售额合计 325.00；按已发布售后政策可七天无理由退货。",
+                text=json.dumps(
+                    {
+                        "structured_facts": [
+                            {"business_date": "2026-01-14", "value": "190.00"},
+                            {"business_date": "2026-01-15", "value": "135.00"},
+                        ],
+                        "document_quotes": [
+                            {
+                                "source_id": bundle.rag_result.sources[0].document_version_id,
+                                "quote": KB_DOCUMENT_TEXT,
+                            }
+                        ],
+                        "limitations": ["当前结果不是实时数据。"],
+                    },
+                    ensure_ascii=False,
+                ),
                 runtime_mode="LOCAL_MODEL_APPROVED",
                 runtime_ref="mock-local-v1",
                 prompt_tokens=10,
@@ -127,7 +146,10 @@ class MixedAnalysisKbIntegrationTests(unittest.TestCase):
         with patch("app.mixed_analysis.configured_llm_provider", return_value=mock_provider):
             answer = self.composer.compose("退货政策是什么", bundle)
 
-        self.assertEqual(answer.text, "两日销售额合计 325.00；按已发布售后政策可七天无理由退货。")
+        self.assertIn("2026-01-14 190.00", answer.text)
+        self.assertIn("2026-01-15 135.00", answer.text)
+        self.assertIn(KB_DOCUMENT_TEXT, answer.text)
+        self.assertNotIn("325.00", answer.text)
         self.assertEqual(answer.model_runtime_mode, "LOCAL_MODEL_APPROVED")
         self.assertEqual(answer.model_runtime_ref, "mock-local-v1")
         self.assertEqual(
@@ -135,6 +157,35 @@ class MixedAnalysisKbIntegrationTests(unittest.TestCase):
             ConfiguredMixedEvidenceComposer.prompt_contract.version,
         )
         self.assertIn(KB_VERSION_KEY, mock_provider.requests[0].user_message)
+
+    def test_model_computed_total_without_a_controlled_fact_is_rejected(self) -> None:
+        bundle = self.service.prepare("退货政策是什么")
+        provider = MockProvider(
+            LLMProviderResponse(
+                text=json.dumps(
+                    {
+                        "structured_facts": [
+                            {"business_date": "2026-01-14", "value": "325.00"},
+                            {"business_date": "2026-01-15", "value": "135.00"},
+                        ],
+                        "document_quotes": [
+                            {
+                                "source_id": bundle.rag_result.sources[0].document_version_id,
+                                "quote": KB_DOCUMENT_TEXT,
+                            }
+                        ],
+                        "limitations": ["当前结果不是实时数据。"],
+                    },
+                    ensure_ascii=False,
+                ),
+                runtime_mode="LOCAL_MODEL_APPROVED",
+                runtime_ref="mock-local-v2",
+            )
+        )
+        with patch("app.mixed_analysis.configured_llm_provider", return_value=provider):
+            with self.assertRaisesRegex(MixedModelError, "MIXED_OUTPUT_FACTS_UNSUPPORTED"):
+                self.composer.compose("退货政策是什么", bundle)
+        self.assertIn("190.00", render_evidence_only_bundle(bundle))
 
     def test_model_failure_degrades_to_local_evidence_without_conclusion(self) -> None:
         bundle = self.service.prepare("退货政策是什么")

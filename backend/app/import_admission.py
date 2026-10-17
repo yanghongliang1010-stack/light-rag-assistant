@@ -11,14 +11,14 @@ from __future__ import annotations
 import hashlib
 import os
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID, uuid4
 
 from celery import Celery
 from fastapi import UploadFile
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
@@ -48,6 +48,7 @@ MAX_IMPORT_FILE_BYTES = 100 * 1024 * 1024
 UPLOAD_CHUNK_BYTES = 1024 * 1024
 INGEST_TASK_NAME = "qa_core.ingest_and_publish"
 INGEST_QUEUE_NAME = "qa_core.ingestion"
+DISPATCH_LEASE = timedelta(minutes=1)
 
 
 class ImportAdmissionError(ValueError):
@@ -74,6 +75,7 @@ class ImportSubmission:
     business_date_start: date | None = None
     business_date_end: date | None = None
     complete_snapshot: bool = True
+    catalog_preview_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -242,11 +244,28 @@ class ImportAdmissionService:
                         created_at=received_at,
                         state_changed_at=received_at,
                         claimed_at=None,
+                        claim_token=None,
+                        claim_expires_at=None,
+                        dispatch_state="pending",
+                        dispatch_attempts=0,
+                        last_dispatch_at=None,
+                        dispatched_at=None,
                         finished_at=None,
                         failed_from_state=None,
                         failure_code=None,
                         created_by_user_id=submitted_by_user_id,
                     )
+                )
+                # 商品预览和任务在同一事务内登记，Worker 不会抢先读取未绑定的计划。
+                from app.catalog_service import register_import_plan
+
+                register_import_plan(
+                    connection,
+                    batch_id,
+                    submission,
+                    staged_files,
+                    submitted_by_user_id,
+                    received_at,
                 )
                 connection.execute(
                     import_task_checkpoint.insert().values(
@@ -269,20 +288,101 @@ class ImportAdmissionService:
             if existing is not None:
                 return existing
             raise
-        try:
-            self.dispatcher.dispatch(task_id)
-        except Exception:
-            return ImportAdmissionResult(
-                batch_id=batch_id,
-                task_id=task_id,
-                state="pending",
-                dispatch_state="pending_dispatch",
-            )
+        dispatch_state = self.dispatch_pending_task(task_id, now=received_at)
         return ImportAdmissionResult(
             batch_id=batch_id,
             task_id=task_id,
             state="pending",
-            dispatch_state="queued",
+            dispatch_state=dispatch_state,
+        )
+
+    def dispatch_pending_task(self, task_id: str, *, now: datetime | None = None) -> str:
+        """以短租约领取一条 Outbox 记录；发送失败后保留 pending 供扫描器重试。"""
+        canonical_task_id = str(UUID(task_id))
+        current_time = now or datetime.now(UTC)
+        stale_before = current_time - DISPATCH_LEASE
+        with self.engine.begin() as connection:
+            claimed = connection.execute(
+                update(import_task)
+                .where(
+                    import_task.c.task_id == canonical_task_id,
+                    import_task.c.state == "pending",
+                    or_(
+                        import_task.c.dispatch_state == "pending",
+                        (
+                            (import_task.c.dispatch_state == "dispatching")
+                            & or_(
+                                import_task.c.last_dispatch_at.is_(None),
+                                import_task.c.last_dispatch_at < stale_before,
+                            )
+                        ),
+                    ),
+                )
+                .values(
+                    dispatch_state="dispatching",
+                    dispatch_attempts=import_task.c.dispatch_attempts + 1,
+                    last_dispatch_at=current_time,
+                )
+            )
+            if claimed.rowcount != 1:
+                state = connection.execute(
+                    select(import_task.c.dispatch_state).where(
+                        import_task.c.task_id == canonical_task_id
+                    )
+                ).scalar_one_or_none()
+                return "queued" if state == "queued" else "pending_dispatch"
+        try:
+            self.dispatcher.dispatch(canonical_task_id)
+        except Exception:
+            with self.engine.begin() as connection:
+                connection.execute(
+                    update(import_task)
+                    .where(
+                        import_task.c.task_id == canonical_task_id,
+                        import_task.c.dispatch_state == "dispatching",
+                    )
+                    .values(dispatch_state="pending")
+                )
+            return "pending_dispatch"
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(import_task)
+                .where(
+                    import_task.c.task_id == canonical_task_id,
+                    import_task.c.dispatch_state == "dispatching",
+                )
+                .values(dispatch_state="queued", dispatched_at=current_time)
+            )
+        return "queued"
+
+    def dispatch_pending(self, *, limit: int = 50, now: datetime | None = None) -> int:
+        """扫描持久化 Outbox；可由 Celery Beat 重复执行。"""
+        current_time = now or datetime.now(UTC)
+        stale_before = current_time - DISPATCH_LEASE
+        with self.engine.connect() as connection:
+            task_ids = list(
+                connection.execute(
+                    select(import_task.c.task_id)
+                    .where(
+                        import_task.c.state == "pending",
+                        or_(
+                            import_task.c.dispatch_state == "pending",
+                            (
+                                (import_task.c.dispatch_state == "dispatching")
+                                & or_(
+                                    import_task.c.last_dispatch_at.is_(None),
+                                    import_task.c.last_dispatch_at < stale_before,
+                                )
+                            ),
+                        ),
+                    )
+                    .order_by(import_task.c.created_at)
+                    .limit(max(1, min(limit, 200)))
+                ).scalars()
+            )
+        return sum(
+            self.dispatch_pending_task(str(task_id), now=current_time) == "queued"
+            for task_id in task_ids
         )
 
     @staticmethod
@@ -293,6 +393,7 @@ class ImportAdmissionService:
                     import_batch.c.batch_id,
                     import_task.c.task_id,
                     import_task.c.state,
+                    import_task.c.dispatch_state,
                 )
                 .join(import_task, import_task.c.batch_id == import_batch.c.batch_id)
                 .where(import_batch.c.idempotency_key == idempotency_key)
@@ -333,6 +434,23 @@ def service_from_environment() -> tuple[ImportAdmissionService, PrivateImportSto
     )
 
 
+def dispatch_service_from_environment() -> ImportAdmissionService | None:
+    """为 Worker/Beat 构建只处理任务元数据的 Outbox 投递服务。"""
+    load_dotenv()
+    if os.getenv("QA_CORE_TESTING", "false").lower() == "true":
+        return None
+    if os.getenv("QA_CORE_ENV", "").strip().lower() != "pilot":
+        return None
+    database_url = os.getenv("QA_CORE_DATABASE_URL", "").strip()
+    redis_url = os.getenv("QA_CORE_REDIS_URL", "").strip()
+    enabled = os.getenv("QA_CORE_ENABLE_WORKER", "false").strip().lower() == "true"
+    if not database_url or not redis_url or not enabled:
+        return None
+    return ImportAdmissionService(
+        create_runtime_engine(database_url), CeleryTaskDispatcher(redis_url)
+    )
+
+
 def _validated_suffix(filename: str) -> str:
     if not filename or filename.startswith(".") or any(char in filename for char in "/\\"):
         raise ImportAdmissionError("UPLOAD_NAME_REJECTED")
@@ -358,6 +476,8 @@ def _validate_submission(
         raise ImportAdmissionError("BATCH_TYPE_NOT_ALLOWED")
     if submission.session_mode != "NO_SESSION":
         raise ImportAdmissionError("SESSION_MODE_NOT_ALLOWED")
+    if submission.source_system.startswith("catalog__"):
+        raise ImportAdmissionError("IMPORT_METADATA_REJECTED")
     for value in (
         submission.source_system,
         submission.source_export_id,

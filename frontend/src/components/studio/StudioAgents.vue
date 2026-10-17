@@ -6,10 +6,11 @@
 -->
 <script setup>
 /** 智能体目录：左侧按域选择，右侧查看职责规范、工具权限与版本维护。 */
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
 import { api } from "../../api/client.js";
-import { notify } from "../../state/app.js";
+import { appState, notify } from "../../state/app.js";
+import { createInteractionGuard, createRequestRevision, prepareDraft, sameDraft } from "../../state/studio-requests.js";
 import { AGENT_ROLE_LABELS, DOMAIN_ORDER, domainLabel, studioStateLabel, toolLabel } from "../../state/labels.js";
 import AppButton from "../ui/AppButton.vue";
 import AppEmpty from "../ui/AppEmpty.vue";
@@ -19,20 +20,35 @@ import AppTag from "../ui/AppTag.vue";
 
 const props = defineProps({
   agents: { type: Array, default: null },
-  definitionStoreState: { type: String, default: "" },
 });
 
+const emit = defineEmits(["changed"]);
 const selectedKey = ref("");
 const filter = ref("");
 const history = reactive({ items: [], open: false, loading: false, error: "" });
 const draftOpen = ref(false);
-const draftForm = reactive({ source_version: "", version: "", display_name: "", description: "" });
+const draftForms = reactive({});
+const selectionRevision = createRequestRevision();
 const draftBusy = ref("");
+const versionBusy = ref("");
+let historySequence = 0;
 const draftResult = reactive({ tone: "", text: "" });
 const copiedPath = ref("");
+let copiedPathTimer;
+const interaction = createInteractionGuard(() => appState.authEpoch);
+const candidateForm = ref(null);
+const candidateError = ref("");
 
 const list = computed(() => props.agents || []);
 const selected = computed(() => list.value.find((agent) => agent.agent_key === selectedKey.value) || list.value[0] || null);
+watch(selected, (agent) => {
+  if (agent && !draftForms[agent.agent_key]) draftForms[agent.agent_key] = {
+    source_version: agent.version, version: "", display_name: agent.display_name, description: agent.description,
+  };
+}, { immediate: true, flush: "sync" });
+const draftForm = computed(() => draftForms[selected.value?.agent_key] || {});
+watch(draftForm, () => { draftResult.text = ""; }, { deep: true });
+onBeforeUnmount(() => { historySequence += 1; selectionRevision.invalidate(); interaction.dispose(); clearTimeout(copiedPathTimer); });
 
 watch(
   list,
@@ -45,19 +61,18 @@ watch(
   { immediate: true },
 );
 
-watch(selected, (agent) => {
+watch(() => selected.value ? `${selected.value.agent_key}@${selected.value.version}` : "", () => {
+  selectionRevision.invalidate();
+  historySequence++;
   history.open = false;
   history.items = [];
   history.error = "";
+  history.loading = false;
   draftOpen.value = false;
   draftResult.text = "";
-  if (agent) {
-    draftForm.source_version = agent.version;
-    draftForm.version = "";
-    draftForm.display_name = agent.display_name;
-    draftForm.description = agent.description;
-  }
-});
+  candidateForm.value = null;
+  candidateError.value = "";
+}, { immediate: true });
 
 const grouped = computed(() => {
   const keyword = filter.value.trim().toLocaleLowerCase("zh-CN");
@@ -75,6 +90,7 @@ const grouped = computed(() => {
 
 async function copyPath(path) {
   if (!path) return;
+  const stillCurrent = interaction.capture();
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(path);
@@ -86,124 +102,147 @@ async function copyPath(path) {
       temporary.style.opacity = "0";
       document.body.appendChild(temporary);
       temporary.select();
-      document.execCommand("copy");
-      temporary.remove();
+      let copied;
+      try { copied = document.execCommand("copy"); } finally { temporary.remove(); }
+      if (!copied) throw new Error("COPY_FAILED");
     }
+    if (!stillCurrent()) return;
     copiedPath.value = path;
-    window.setTimeout(() => {
+    clearTimeout(copiedPathTimer);
+    copiedPathTimer = window.setTimeout(() => {
       if (copiedPath.value === path) copiedPath.value = "";
     }, 1400);
   } catch {
-    notify("复制失败，请手动选择路径文本。", "error");
+    if (stillCurrent()) notify("复制失败，请手动选择路径文本。", "error");
   }
 }
 
-async function toggleHistory() {
+async function toggleHistory(refresh = false) {
+  const sequence = ++historySequence;
   const agent = selected.value;
   if (!agent) return;
-  if (history.open) {
+  if (history.open && !refresh) {
     history.open = false;
+    history.loading = false;
     return;
   }
   history.open = true;
   history.loading = true;
   history.error = "";
   try {
-    history.items = await api.agentVersions(agent.agent_key);
+    const result = await api.agentVersions(agent.agent_key);
+    if (!Array.isArray(result)) throw new Error("版本记录格式错误，请重试。");
+    if (sequence === historySequence) history.items = result;
   } catch (error) {
-    history.error = error.message;
-    history.items = [];
+    if (sequence === historySequence) { history.error = error.message; history.items = []; }
   } finally {
-    history.loading = false;
+    if (sequence === historySequence) history.loading = false;
   }
 }
 
-async function validateDraft() {
+async function submitDraft(action) {
+  if (draftBusy.value || versionBusy.value || !selected.value) return;
   const agent = selected.value;
-  if (!agent) return;
-  draftBusy.value = "validate";
+  const raw = { ...draftForm.value };
+  const snapshot = prepareDraft(raw);
+  if (snapshot.error) { draftResult.tone = "error"; draftResult.text = snapshot.error; return; }
+  const revision = selectionRevision.next();
+  const stillCurrent = interaction.capture();
+  const isCurrent = () => stillCurrent() && selectionRevision.current(revision) && sameDraft(raw, draftForm.value);
+  draftBusy.value = action;
   draftResult.tone = "";
-  draftResult.text = "正在校验…";
+  draftResult.text = "";
   try {
-    const body = await api.validateAgentDraft(agent.agent_key, { ...draftForm });
+    const body = await (action === "validate"
+      ? api.validateAgentDraft(agent.agent_key, snapshot.body)
+      : api.createAgentDraft(agent.agent_key, snapshot.body));
+    if (!stillCurrent()) return;
+    if (action === "create") {
+      if (!isCurrent() || appState.view !== "studio" || appState.studioSection !== "agents") notify(`已创建草稿 ${body.agent_key}@${body.version}。`, "success");
+      emit("changed");
+    }
+    if (!isCurrent()) return;
     draftResult.tone = "ok";
-    draftResult.text = `校验通过：${(body.checks || []).join("、")}`;
+    draftResult.text = action === "validate" ? "校验通过" : `${body.version} 草稿已创建`;
+    if (action === "create") await toggleHistory(true);
   } catch (error) {
+    if (!isCurrent()) return;
     draftResult.tone = "error";
     draftResult.text = error.message;
   } finally {
     draftBusy.value = "";
   }
 }
-
-async function createDraft() {
-  const agent = selected.value;
-  if (!agent) return;
-  draftBusy.value = "create";
-  draftResult.tone = "";
-  draftResult.text = "正在创建草稿…";
-  try {
-    const body = await api.createAgentDraft(agent.agent_key, { ...draftForm });
-    draftResult.tone = "ok";
-    draftResult.text = `${body.agent_key}@${body.version} 草稿已创建`;
-    notify(`已创建草稿 ${body.agent_key}@${body.version}。`, "success");
-    history.open = false;
-    await toggleHistory();
-  } catch (error) {
-    draftResult.tone = "error";
-    draftResult.text = error.message;
-  } finally {
-    draftBusy.value = "";
-  }
-}
+function validateDraft() { return submitDraft("validate"); }
+function createDraft() { return submitDraft("create"); }
 
 async function registerBaseline(version, rowVersion) {
+  if (draftBusy.value || versionBusy.value) return;
   const agent = selected.value;
   if (!agent || !rowVersion) {
-    notify("Agent 版本锁缺失，请刷新后重试。", "error");
+    notify("智能体版本锁缺失，请刷新后重试。", "error");
     return;
   }
+  versionBusy.value = "baseline";
+  const stillCurrent = interaction.capture();
   try {
     await api.agentReleaseBaseline(agent.agent_key, {
       agent_version: version,
       expected_agent_row_version: rowVersion,
     });
+    if (!stillCurrent()) return;
     notify(`${agent.agent_key}@${version} 已登记为稳定回滚基线。`, "success");
-    await toggleHistory();
+    emit("changed");
   } catch (error) {
-    notify(error.message, "error");
+    if (stillCurrent()) notify(error.message, "error");
+  } finally {
+    if (stillCurrent() && selected.value?.agent_key === agent.agent_key && history.open) await toggleHistory(true);
+    versionBusy.value = "";
   }
 }
 
-async function createCandidate(version, rowVersion) {
+function prepareCandidate(version, rowVersion) {
+  const planned = new Date(Date.now() + 10 * 60 * 1000);
+  const localDate = new Date(planned.getTime() - planned.getTimezoneOffset() * 60 * 1000);
+  candidateForm.value = { version, rowVersion, effectiveFrom: localDate.toISOString().slice(0, 16) };
+  candidateError.value = "";
+}
+
+async function createCandidate() {
+  if (draftBusy.value || versionBusy.value) return;
+  const { version, rowVersion, effectiveFrom: scheduled } = candidateForm.value || {};
   const agent = selected.value;
   if (!agent || !rowVersion) {
-    notify("Agent 版本锁缺失，请刷新后重试。", "error");
+    notify("智能体版本锁缺失，请刷新后重试。", "error");
     return;
   }
-  const value = window.prompt("请输入生效时间（本机时区，留空表示 10 分钟后）：", "");
-  if (value === null) return;
-  let effectiveFrom;
-  if (!value.trim()) {
-    effectiveFrom = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  } else {
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) {
-      notify("生效时间格式无效。", "error");
-      return;
-    }
-    effectiveFrom = parsed.toISOString();
+  const parsed = new Date(scheduled);
+  if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+    candidateError.value = "选择晚于当前时间的生效时间。";
+    return;
   }
+  const effectiveFrom = parsed.toISOString();
+  versionBusy.value = "candidate";
+  const stillCurrent = interaction.capture();
   try {
     await api.agentReleaseCandidate(agent.agent_key, {
       agent_version: version,
       expected_agent_row_version: rowVersion,
       effective_from: effectiveFrom,
     });
+    if (!stillCurrent()) return;
     notify(`${agent.agent_key}@${version} 候选已创建，下一步执行 G1–G4。`, "success");
-    await toggleHistory();
+    emit("changed");
+    if (selected.value?.agent_key === agent.agent_key) candidateForm.value = null;
   } catch (error) {
-    notify(error.message, "error");
+    if (stillCurrent()) notify(error.message, "error");
+  } finally {
+    if (stillCurrent() && selected.value?.agent_key === agent.agent_key && history.open) {
+      await toggleHistory(true);
+      const current = history.items.find((item) => item.version === version);
+      if (current && candidateForm.value?.version === version) candidateForm.value.rowVersion = current.row_version;
+    }
+    versionBusy.value = "";
   }
 }
 </script>
@@ -214,7 +253,7 @@ async function createCandidate(version, rowVersion) {
       v-if="!list.length"
       icon="agent"
       title="暂无已登记智能体"
-      description="控制面为空时不会展示任何角色；请检查定义存储与迁移状态。"
+      description="检查智能体定义后刷新。"
     />
 
     <AppSplit
@@ -239,6 +278,7 @@ async function createCandidate(version, rowVersion) {
               class="agents__item"
               :class="{ 'is-selected': selected && agent.agent_key === selected.agent_key }"
               type="button"
+              :aria-pressed="selected && agent.agent_key === selected.agent_key"
               @click="selectedKey = agent.agent_key"
             >
               <strong>{{ agent.display_name }}</strong>
@@ -254,7 +294,6 @@ async function createCandidate(version, rowVersion) {
       <article v-if="selected" class="agents__detail">
         <header class="agents__detail-head">
           <div>
-            <p class="eyebrow">当前智能体</p>
             <h3>{{ selected.display_name }}</h3>
             <p class="helper-text">{{ selected.description }}</p>
           </div>
@@ -271,31 +310,25 @@ async function createCandidate(version, rowVersion) {
           <span class="mono">{{ selected.agent_key }}@{{ selected.version }}</span>
         </div>
 
-        <section class="agents__block">
-          <header class="agents__block-head">
-            <h4>工具权限</h4>
-            <span class="helper-text">执行前再次校验</span>
-          </header>
+        <details class="agents__block">
+          <summary>工具权限 · {{ (selected.tool_names || []).length }} 项</summary>
           <div class="agents__tags">
             <AppTag v-for="name in selected.tool_names || []" :key="name" tone="outline">
               {{ toolLabel(name) }}
             </AppTag>
             <AppTag v-if="!(selected.tool_names || []).length" tone="neutral">未配置业务工具</AppTag>
           </div>
-        </section>
+        </details>
 
-        <section class="agents__block">
-          <header class="agents__block-head">
-            <h4>技能规范</h4>
-            <span class="helper-text">{{ (selected.skills || []).length }} 项</span>
-          </header>
+        <details class="agents__block">
+          <summary>技能规范 · {{ (selected.skills || []).length }} 项</summary>
           <div v-if="(selected.skills || []).length" class="skills">
             <article v-for="skill in selected.skills" :key="skill.name" class="skill">
               <header>
                 <strong>{{ skill.title || skill.name }}</strong>
                 <AppTag tone="outline" mono>{{ skill.name }}</AppTag>
               </header>
-              <p class="helper-text">{{ skill.description || "尚未登记职责摘要。" }}</p>
+              <p class="helper-text">{{ skill.description || "未填写说明" }}</p>
               <p class="helper-text">内容版本 {{ skill.revision || "未登记" }}</p>
               <div class="skill__source">
                 <code>{{ skill.source_path }}</code>
@@ -305,11 +338,11 @@ async function createCandidate(version, rowVersion) {
               </div>
             </article>
           </div>
-          <AppEmpty v-else icon="book" title="尚未绑定技能规范" description="技能规范细化职责与拒答口径，不会放宽执行约束。" />
-        </section>
+          <AppEmpty v-else icon="book" title="未绑定技能规范" />
+        </details>
 
         <div v-if="selected.row_version" class="agents__actions">
-          <AppButton variant="outline" size="sm" @click="toggleHistory">
+          <AppButton variant="outline" size="sm" @click="toggleHistory()">
             {{ history.open ? "收起版本与发布" : "版本与发布" }}
           </AppButton>
           <AppButton variant="ghost" size="sm" @click="draftOpen = !draftOpen">
@@ -319,10 +352,13 @@ async function createCandidate(version, rowVersion) {
 
         <div v-if="history.open" class="agents__history">
           <p v-if="history.loading" class="helper-text">正在读取版本…</p>
-          <p v-else-if="history.error" class="helper-text agents__error">{{ history.error }}</p>
+          <div v-else-if="history.error" role="alert">
+            <p class="helper-text agents__error">{{ history.error }}</p>
+            <AppButton variant="outline" size="sm" @click="toggleHistory(true)">重试</AppButton>
+          </div>
           <template v-else>
             <p class="helper-text">
-              共保留 {{ history.items.length }} 个版本。草稿只允许名称与说明变更，Skill 与权限继承；发布需经 G1–G7、人工批准、灰度与自动回滚。
+              草稿创建候选后，在发布页完成评测与批准。
             </p>
             <ol class="versions">
               <li v-for="item in history.items" :key="item.version" class="version">
@@ -336,6 +372,7 @@ async function createCandidate(version, rowVersion) {
                   v-if="item.state === 'registered'"
                   variant="outline"
                   size="sm"
+                  :disabled="Boolean(draftBusy || versionBusy)"
                   @click="registerBaseline(item.version, item.row_version)"
                 >
                   登记稳定基线
@@ -344,7 +381,8 @@ async function createCandidate(version, rowVersion) {
                   v-else-if="item.state === 'draft'"
                   variant="outline"
                   size="sm"
-                  @click="createCandidate(item.version, item.row_version)"
+                  :disabled="Boolean(draftBusy || versionBusy)"
+                  @click="prepareCandidate(item.version, item.row_version)"
                 >
                   创建发布候选
                 </AppButton>
@@ -353,9 +391,21 @@ async function createCandidate(version, rowVersion) {
           </template>
         </div>
 
+        <form v-if="candidateForm" class="agents__candidate-form" @submit.prevent="createCandidate">
+          <AppField :label="`${candidateForm.version} 计划生效时间`" :error="candidateError" required>
+            <template #default="{ id }">
+              <input :id="id" v-model="candidateForm.effectiveFrom" type="datetime-local" required :disabled="Boolean(versionBusy)" @input="candidateError = ''" />
+            </template>
+          </AppField>
+          <div class="agents__actions">
+            <AppButton type="submit" variant="primary" size="sm" :busy="versionBusy === 'candidate'" :disabled="Boolean(draftBusy || versionBusy)">确认创建候选</AppButton>
+            <AppButton variant="ghost" size="sm" :disabled="Boolean(versionBusy)" @click="candidateForm = null">取消</AppButton>
+          </div>
+        </form>
+
         <form v-if="draftOpen && selected.row_version" class="agents__draft" @submit.prevent="createDraft">
           <p class="helper-text">
-            在线维护只能复制当前版本并调整名称与说明；职责、技能规范、工具权限和只读边界必须继承。
+            仅修改名称与说明，权限与技能继承来源版本。
           </p>
           <div class="agents__draft-grid">
             <AppField label="来源版本">
@@ -365,30 +415,30 @@ async function createCandidate(version, rowVersion) {
             </AppField>
             <AppField label="新草稿版本" required hint="例如 v2">
               <template #default="{ id }">
-                <input :id="id" v-model="draftForm.version" maxlength="16" placeholder="v2" />
+                <input :id="id" v-model="draftForm.version" maxlength="16" placeholder="v2" required pattern="v[1-9][0-9]*" :disabled="Boolean(draftBusy)" />
               </template>
             </AppField>
           </div>
           <AppField label="显示名称" required>
             <template #default="{ id }">
-              <input :id="id" v-model="draftForm.display_name" maxlength="128" />
+              <input :id="id" v-model="draftForm.display_name" maxlength="128" required :disabled="Boolean(draftBusy)" />
             </template>
           </AppField>
           <AppField label="说明" required>
             <template #default="{ id }">
-              <textarea :id="id" v-model="draftForm.description" maxlength="512" rows="3"></textarea>
+              <textarea :id="id" v-model="draftForm.description" maxlength="512" rows="3" required :disabled="Boolean(draftBusy)"></textarea>
             </template>
           </AppField>
           <div class="agents__draft-actions">
-            <AppButton variant="outline" size="sm" :busy="draftBusy === 'validate'" @click="validateDraft">
+            <AppButton variant="outline" size="sm" :disabled="Boolean(draftBusy || versionBusy)" :busy="draftBusy === 'validate'" @click="validateDraft">
               校验草稿
             </AppButton>
-            <AppButton variant="primary" size="sm" type="submit" :busy="draftBusy === 'create'">
+            <AppButton variant="primary" size="sm" type="submit" :disabled="Boolean(draftBusy || versionBusy)" :busy="draftBusy === 'create'">
               创建草稿
             </AppButton>
             <span
               v-if="draftResult.text"
-              class="helper-text"
+              class="helper-text" role="status"
               :class="{ 'agents__error': draftResult.tone === 'error' }"
             >
               {{ draftResult.text }}
@@ -396,13 +446,7 @@ async function createCandidate(version, rowVersion) {
           </div>
         </form>
 
-        <p v-else-if="selected.row_version" class="helper-text">
-          {{
-            definitionStoreState === "postgresql_persisted"
-              ? "该智能体支持在线维护草稿与发布治理。"
-              : "当前从代码注册表加载，暂不支持在线维护定义。"
-          }}
-        </p>
+
       </article>
       </template>
     </AppSplit>
@@ -412,7 +456,7 @@ async function createCandidate(version, rowVersion) {
 <style scoped>
 .agents__directory {
   position: sticky;
-  top: calc(var(--topbar-height) + var(--space-5));
+  top: 16px;
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4);
@@ -435,6 +479,7 @@ async function createCandidate(version, rowVersion) {
   gap: var(--space-3);
   max-height: 58vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .agents__group {
@@ -474,20 +519,19 @@ async function createCandidate(version, rowVersion) {
   background: var(--surface-hover);
 }
 
+/* 选中项沿用全局的朱砂书签语言。 */
 .agents__item.is-selected {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
-  color: var(--clay-deep);
+  border-color: var(--seal-line);
+  background: var(--seal-wash);
+
+  color: var(--seal-deep);
 }
 
 .agents__detail {
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5) var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-hair);
 }
 
 .agents__detail-head {
@@ -498,7 +542,7 @@ async function createCandidate(version, rowVersion) {
 }
 
 .agents__detail-head h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
 }
 
@@ -515,21 +559,10 @@ async function createCandidate(version, rowVersion) {
 }
 
 .agents__block {
-  display: grid;
-  gap: var(--space-3);
+  display: block;
 }
-
-.agents__block-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.agents__block-head h4 {
-  font-size: var(--text-base);
-  font-weight: 600;
-}
+.agents__block summary { cursor: pointer; font-size: var(--text-sm); color: var(--ink-soft); }
+.agents__block[open] summary { margin-bottom: var(--space-3); }
 
 .agents__tags {
   display: flex;
@@ -610,13 +643,14 @@ async function createCandidate(version, rowVersion) {
   gap: var(--space-3);
 }
 
+/* 草稿区是工作区，不是主操作或当前项：用纸色与发丝线承载。 */
 .agents__draft {
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4);
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--clay-soft);
+  background: var(--surface-warm);
 }
 
 .agents__draft-grid {
@@ -636,4 +670,10 @@ async function createCandidate(version, rowVersion) {
   color: var(--brick);
 }
 
+.agents__detail-head { flex-wrap: wrap; }
+.agents__detail { min-width: 0; }
+.agents__detail p { overflow-wrap: anywhere; }
+.agents__facts { padding: var(--space-2) 0; border: 0; background: transparent; gap: var(--space-3); }
+.agents__candidate-form { display: grid; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--line-soft); }
+@media (max-width: 1080px) { .agents__groups { max-height: 210px; } .agents__directory { position: static; } .agents__detail { padding: var(--space-4); } }
 </style>

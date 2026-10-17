@@ -9,11 +9,14 @@
 import asyncio
 import json
 import os
+import re
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 from threading import Event, Lock
 from time import perf_counter
-from uuid import uuid4
+from urllib.parse import quote
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import (
     FastAPI,
@@ -32,20 +35,41 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from app.account_access import list_accounts, requires_admin, update_account
+from app.account_history import AccountHistory, HistoryConflict
 from app.agent_lifecycle import AgentLifecycleError, AgentLifecycleService
 from app.agent_runtime import AgentRuntimeRequest, runtime_from_environment
 from app.agent_skill_registry import skill_details_for
 from app.ai_metrics import ai_runtime_metrics
+from app.auth_registration import (
+    TERMS_VERSION,
+    RegistrationError,
+    RegistrationService,
+    account_registration_schema_ready,
+    registration_schema_ready,
+    registration_settings,
+)
 from app.auth_service import (
     SESSION_COOKIE_NAME,
     AuthenticationError,
     AuthenticationService,
     service_from_environment,
 )
+from app.catalog_commerce import CatalogCommerce
+from app.catalog_csv import (
+    DEFAULT_CATALOG_SOURCE,
+    MAX_CATALOG_BYTES,
+    PRODUCT_CATALOG_SCHEMA,
+    CatalogError,
+)
+from app.catalog_schemas import CreateCatalogProduct, EditCatalogProduct
+from app.catalog_service import CatalogService, catalog_ready
 from app.commerce import CommerceStore, catalog_source_from_environment
+from app.creative_api import install_creative_api
 from app.document_store import MAX_DOCUMENT_BYTES, DocumentStore
 from app.domain_services import domain_services_from_environment
 from app.execution_records import recorder_from_environment
+from app.external_connections import ExternalConnections
 from app.feedback_store import (
     FeedbackRecord,
     FeedbackStoreError,
@@ -102,6 +126,15 @@ from app.observability import (
     log_event,
     new_correlation_id,
 )
+from app.office_documents import (
+    OfficeContent,
+    OfficeDocumentError,
+    OfficeDocumentStore,
+    content_from_response,
+    office_intent,
+    provided_content,
+    template_content,
+)
 from app.operational_observability import (
     ImprovementCandidate,
     OperationalAlert,
@@ -114,7 +147,7 @@ from app.persistent_memory import (
     repository_from_environment as conversation_context_repository_from_environment,
 )
 from app.pi_rpc_gateway import pi_gateway_from_environment
-from app.query_response_cache import QueryResponseCache
+from app.query_response_cache import CacheBusyError, QueryResponseCache
 from app.query_versions import resolve_current_published_data_version
 from app.readiness import liveness, readiness
 from app.release_gates import (
@@ -131,8 +164,10 @@ from app.release_governance import (
 from app.release_selector import ReleaseWorkflowSelector
 from app.routing import Intent, route_question
 from app.schemas import (
+    AccountAccessUpdateRequest,
     AccountPreferenceUpdateRequest,
     AccountProfileResponse,
+    AccountRegistrationRequest,
     AgentDefinitionResponse,
     AgentDraftCreateRequest,
     AgentEvalBaselineResponse,
@@ -176,13 +211,20 @@ from app.schemas import (
     MemoryClearResponse,
     MetricEvidenceResponse,
     MultiAgentPlatformStatusResponse,
+    OfficeDownloadRequest,
+    OfficeTableResponse,
     OperationalAlertAcknowledgeRequest,
     OperationalAlertResponse,
     OperationalTrendPointResponse,
     OrderResponse,
+    PersonalHistoryUpdateRequest,
     ProductResponse,
     RagEvidenceResponse,
     ReadinessResponse,
+    RegistrationCodeRequest,
+    RegistrationCodeResponse,
+    RegistrationRequest,
+    RegistrationStatusResponse,
     ReleaseActionRequest,
     ReleaseBaselineRequest,
     ReleaseCandidateCreateRequest,
@@ -215,7 +257,7 @@ from app.write_operation_contract import (
 )
 
 app = FastAPI(
-    title="NES-AI 电商智能问答 Core",
+    title="优点智能AI",
     description="意图路由、只读工具、会话记忆和可降级 RAG。",
     version="1.4.0",
 )
@@ -224,6 +266,11 @@ load_dotenv()
 configure_private_file_logging_from_environment()
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+# 创作与投放复用现有鉴权数据库；按登录服务实际装配延迟取引擎。
+
+creative_service_factory, creative_worker = install_creative_api(
+    app, lambda: auth_service.engine if globals().get("auth_service") is not None else None
+)
 store = DocumentStore(Path("data"))
 feedback_store = feedback_store_from_environment()
 operational_observability_store = observability_store_from_environment()
@@ -236,11 +283,18 @@ conversation_memory = ConversationMemory(
     retain_recent_turns=tool_mock_system is not None,
     context_repository=conversation_context_repository_from_environment(),
 )
-query_response_cache: QueryResponseCache[ChatResponse] = QueryResponseCache.from_environment()
+query_response_cache: QueryResponseCache[ChatResponse] = QueryResponseCache.from_environment(
+    serializer=lambda response: response.model_dump_json(),
+    deserializer=ChatResponse.model_validate_json,
+)
+office_documents = OfficeDocumentStore()
 commerce_store = (
     tool_mock_system.commerce
     if tool_mock_system is not None
     else CommerceStore(Path("data"), catalog_source=catalog_source_from_environment())
+)
+commerce_store = CatalogCommerce(
+    commerce_store, lambda: _require_catalog(), lambda: globals().get("auth_service") is not None
 )
 structured_metrics = (
     tool_mock_system.retail_metrics
@@ -263,6 +317,8 @@ assistant = EcommerceAssistant(
     commerce_store,
     conversation_memory,
     structured_metrics=structured_metrics,
+    finance_metrics=domain_services.finance_metrics if domain_services is not None else None,
+    crm_metrics=domain_services.crm_metrics if domain_services is not None else None,
     authorized_rag=authorized_rag,
     mixed_analysis=(
         MixedAnalysisService(structured_metrics, authorized_rag)
@@ -324,7 +380,7 @@ agent_lifecycle_service = (
 )
 multi_agent_run_recorder = run_recorder_from_environment()
 # 仅保存活跃流的随机客户端轮次与取消信号；不保存问题、答案或模型正文。
-_active_chat_streams: dict[str, Event] = {}
+_active_chat_streams: dict[tuple[str, str], Event] = {}
 _active_chat_streams_lock = Lock()
 
 
@@ -334,7 +390,8 @@ def _reload_engines() -> None:
         multi_agent_engine, \
         multi_agent_supervisor_engine, \
         release_gate_evaluator, \
-        agent_lifecycle_service
+        agent_lifecycle_service, \
+        agent_runtime
     release_gate_evaluator = ReleaseGateEvaluator(
         control_plane=multi_agent_control_plane,
         tool_registry=pi_tool_registry,
@@ -347,9 +404,6 @@ def _reload_engines() -> None:
         )
     if pi_gateway is not None:
         pi_gateway.set_control_plane(multi_agent_control_plane)
-    # 工作流/Skill/权限的激活会改变可执行语义；即使运行时引用字符串不变，
-    # 已有短时结果也不能跨版本继续复用。
-    query_response_cache.clear()
     multi_agent_engine = _build_multi_agent_engine(multi_agent_control_plane)
     multi_agent_supervisor_engine = (
         SupervisorExecutionEngine(
@@ -363,6 +417,18 @@ def _reload_engines() -> None:
         and os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() in {"supervisor", "pi"}
         else None
     )
+    # API dispatches through this adapter, which holds engine references.  Updating
+    # the engine globals alone leaves actual queries on the previous definition.
+    agent_runtime = runtime_from_environment(
+        assistant,
+        pi_gateway=pi_gateway,
+        run_recorder=multi_agent_run_recorder,
+        multi_agent_engine=multi_agent_engine,
+        supervisor_engine=multi_agent_supervisor_engine,
+    )
+    # Invalidate only after the replacement is ready, so calls made during reload
+    # cannot populate the new cache generation using the previous runtime.
+    query_response_cache.clear()
 
 
 def _build_multi_agent_engine(control_plane) -> FixedGraphExecutionEngine | None:
@@ -412,6 +478,7 @@ agent_runtime = runtime_from_environment(
 )
 auth_service = service_from_environment()
 import_admission = import_service_from_environment()
+AUTH_CHECK_TIMEOUT_SECONDS = 10
 
 
 @app.on_event("shutdown")
@@ -432,7 +499,19 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
     with correlation_context(correlation_id):
         try:
             if _requires_authenticated_user(request):
-                response = _authenticate_api_request(request)
+                # 原同步鉴权会在SQL等待期间阻塞事件循环和所有匿名探针。
+                # response = _authenticate_api_request(request)
+                try:
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(_authenticate_api_request, request),
+                        timeout=AUTH_CHECK_TIMEOUT_SECONDS,
+                    )
+                except TimeoutError:
+                    response = _error_response(
+                        request,
+                        status_code=503,
+                        detail="登录状态暂时无法验证，请稍后重试。",
+                    )
                 if response is None:
                     response = await call_next(request)
             else:
@@ -500,33 +579,25 @@ def _is_api_metric_request(path: str) -> bool:
 
 
 def _requires_authenticated_user(request: Request) -> bool:
-    """配置认证数据库后保护业务查询与资料接口。"""
+    """配置认证数据库后默认保护全部业务 API，只显式放行公开探针和登录。"""
     if auth_service is None:
         return False
-    return request.url.path in {
-        "/chat",
-        "/documents",
-        "/api/v1/chat",
-        "/api/v1/chat/stream",
-        "/api/v1/documents",
-        "/api/v1/imports",
-        "/api/v1/knowledge-bases",
-    } or request.url.path.startswith(
-        (
-            "/api/v1/chat/sessions/",
-            "/api/v1/chat/streams/",
-            "/api/v1/products",
-            "/api/v1/orders",
-            "/api/v1/imports",
-            "/api/v1/agents",
-            "/api/v1/agent-runs",
-            "/api/v1/workflows",
-            "/api/v1/agent-plans",
-            "/api/v1/feedback",
-            "/api/v1/admin/feedback",
-            "/api/v1/releases",
-        )
-    )
+    if request.method == "OPTIONS":
+        return False
+    path = request.url.path.rstrip("/") or "/"
+    if path in {
+        "/health",
+        "/ready",
+        "/api/v1/health/live",
+        "/api/v1/health/ready",
+        "/api/v1/auth/login",
+        "/api/v1/auth/registration/status",
+        "/api/v1/auth/registration/code",
+        "/api/v1/auth/registration",
+        "/api/v1/auth/accounts",
+    }:
+        return False
+    return path in {"/chat", "/documents"} or path.startswith("/api/v1/")
 
 
 def _authenticate_api_request(request: Request) -> Response | None:
@@ -537,12 +608,17 @@ def _authenticate_api_request(request: Request) -> Response | None:
         )
     try:
         request.state.user_id = auth_service.authenticated_user(token)  # type: ignore[union-attr]
+        identity = auth_service.account_identity(request.state.user_id)
+        request.state.role = identity["role"]
+        request.state.login_name = identity["login_name"]
     except AuthenticationError:
         return _error_response(
             request,
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="登录状态无效或已过期，请重新登录。",
         )
+    if requires_admin(request.url.path, request.method) and request.state.role != "admin":
+        return _error_response(request, status_code=403, detail="此功能仅管理员可使用。")
     return None
 
 
@@ -577,7 +653,11 @@ async def handled_http_exception(request: Request, error: StarletteHTTPException
         detail = error.detail
     else:
         detail = "请求无法完成，请检查后重试。"
-    return _error_response(request, status_code=error.status_code, detail=detail)
+    response = _error_response(request, status_code=error.status_code, detail=detail)
+    for name, value in (error.headers or {}).items():
+        if name.lower() in {"retry-after", "www-authenticate"}:
+            response.headers[name] = value
+    return response
 
 
 @app.exception_handler(RequestValidationError)
@@ -588,6 +668,17 @@ async def invalid_request(request: Request, _: RequestValidationError) -> JSONRe
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail="请求参数不符合要求，请检查后重试。",
     )
+
+
+@app.exception_handler(CacheBusyError)
+async def cache_capacity_error(request: Request, _: CacheBusyError) -> JSONResponse:
+    response = _error_response(
+        request,
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="请求处理中，请稍后重试。",
+    )
+    response.headers["Retry-After"] = "1"
+    return response
 
 
 @app.exception_handler(Exception)
@@ -616,6 +707,30 @@ def _require_auth_service() -> AuthenticationService:
             detail="认证服务尚未配置。",
         )
     return auth_service
+
+
+def _require_registration_service() -> RegistrationService:
+    service = _require_auth_service()
+    registration = RegistrationService(service.engine)
+    if not registration.ready or not registration_schema_ready(service.engine):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="注册暂不可用，请联系管理员完成邮件配置和数据库升级。",
+        )
+    return registration
+
+
+def _registration_http_error(error: RegistrationError) -> HTTPException:
+    detail = str(error)
+    if "频繁" in detail or "达上限" in detail:
+        code = status.HTTP_429_TOO_MANY_REQUESTS
+    elif "暂不可用" in detail or "邮件发送失败" in detail:
+        code = status.HTTP_503_SERVICE_UNAVAILABLE
+    elif "被使用" in detail:
+        code = status.HTTP_409_CONFLICT
+    else:
+        code = status.HTTP_400_BAD_REQUEST
+    return HTTPException(status_code=code, detail=detail)
 
 
 def _require_import_admission() -> tuple[object, object]:
@@ -680,10 +795,157 @@ def _knowledge_publish_error_detail(error: KnowledgeStoreError) -> str:
     """避免向页面回显内部校验码、指纹或既有资料元数据。"""
     if str(error) == "KNOWLEDGE_DOCUMENT_CONTENT_DUPLICATED":
         return "检测到重复资料：上传文件或内容已经存在，未进行切分或写入。"
+    if str(error) == "KNOWLEDGE_BASE_CHANGED":
+        return "知识库已更新，请刷新当前资料后重新发布。"
+    if str(error) == "KNOWLEDGE_DOCUMENT_REFERENCE_UNAVAILABLE":
+        return "保留资料已失效或不可复用，请刷新当前资料。"
+    if str(error) == "KNOWLEDGE_DOCUMENT_SOURCE_DUPLICATED":
+        return "资料名称重复，替换资料前请取消保留同名旧资料。"
     return "资料或版本信息不符合发布规则。"
 
 
-@app.post("/api/v1/auth/login", response_model=AuthSessionResponse, summary="管理员登录")
+@app.get(
+    "/api/v1/auth/registration/status",
+    response_model=RegistrationStatusResponse,
+    summary="读取公开注册状态",
+)
+# 原邮箱注册状态判断：
+# def registration_status(response: Response) -> RegistrationStatusResponse:
+#     settings = registration_settings()
+#     available = bool(
+#         auth_service is not None
+#         and settings.ready
+#         and registration_schema_ready(auth_service.engine)
+#     )
+#     issue_csrf_cookie(response)
+#     return RegistrationStatusResponse(
+#         available=available,
+#         terms_version=TERMS_VERSION,
+#         message=""
+#         if available
+#         else "邮箱验证码注册暂未开放，请联系管理员配置邮件服务并升级数据库。",
+#         login_available=auth_service is not None,
+#         mock_experience_available=auth_service is None and mock_system is not None,
+#         shared_workspace=True,
+#     )
+def registration_status(response: Response) -> RegistrationStatusResponse:
+    settings = registration_settings()
+    available = bool(
+        auth_service is not None
+        and settings.enabled
+        and account_registration_schema_ready(auth_service.engine)
+    )
+    issue_csrf_cookie(response)
+    return RegistrationStatusResponse(
+        available=available,
+        terms_version=TERMS_VERSION,
+        message="" if available else "账号注册暂未开放，请联系管理员。",
+        login_available=auth_service is not None,
+        mock_experience_available=auth_service is None and mock_system is not None,
+        shared_workspace=True,
+        registration_mode="account_password",
+    )
+
+
+@app.post(
+    "/api/v1/auth/registration/code",
+    response_model=RegistrationCodeResponse,
+    summary="发送注册邮箱验证码",
+)
+def send_registration_code(
+    payload: RegistrationCodeRequest,
+    request: Request,
+) -> RegistrationCodeResponse:
+    require_csrf(request)
+    client_key = request.client.host if request.client else "unknown"
+    try:
+        result = _require_registration_service().send_code(payload.email, client_key)
+    except RegistrationError as error:
+        raise _registration_http_error(error) from None
+    return RegistrationCodeResponse(
+        message="如果此邮箱可以注册，验证码已发送；已注册账号请返回密码登录。",
+        retry_after_seconds=result.retry_after_seconds,
+    )
+
+
+@app.post(
+    "/api/v1/auth/registration",
+    response_model=AuthSessionResponse,
+    summary="注册并登录工作区账号",
+)
+def register_account(
+    payload: RegistrationRequest,
+    request: Request,
+    response: Response,
+) -> AuthSessionResponse:
+    require_csrf(request)
+    service = _require_auth_service()
+    try:
+        session = _require_registration_service().register(
+            login_name=payload.login_name,
+            email=payload.email,
+            password=payload.password,
+            password_confirmation=payload.password_confirmation,
+            code=payload.code,
+            terms_accepted=payload.terms_accepted,
+            terms_version=payload.terms_version,
+            session_ttl=service.session_ttl,
+        )
+    except RegistrationError as error:
+        raise _registration_http_error(error) from None
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session.token,
+        httponly=True,
+        samesite="strict",
+        secure=https_enabled(),
+        max_age=int(service.session_ttl.total_seconds()),
+        path="/",
+    )
+    issue_csrf_cookie(response)
+    return _auth_identity_response(session.user_id)
+
+
+def _auth_identity_response(user_id):
+    identity = _require_auth_service().account_identity(user_id)
+    return AuthSessionResponse(user_id=user_id, **identity)
+
+
+@app.post(
+    "/api/v1/auth/accounts",
+    response_model=AuthSessionResponse,
+    status_code=201,
+    summary="账号密码注册并登录普通用户",
+)
+def register_password_account(
+    payload: AccountRegistrationRequest, request: Request, response: Response
+):
+    require_csrf(request)
+    service = _require_auth_service()
+    if not account_registration_schema_ready(service.engine):
+        raise HTTPException(503, "账号数据库尚未准备好。")
+    try:
+        session = RegistrationService(service.engine).register_account(
+            **payload.model_dump(),
+            client_key=request.client.host if request.client else "unknown",
+            session_ttl=service.session_ttl,
+        )
+    except RegistrationError as error:
+        raise _registration_http_error(error) from None
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session.token,
+        httponly=True,
+        samesite="strict",
+        secure=https_enabled(),
+        max_age=int(service.session_ttl.total_seconds()),
+        path="/",
+    )
+    issue_csrf_cookie(response)
+    return _auth_identity_response(session.user_id)
+
+
+@app.post("/api/v1/auth/login", response_model=AuthSessionResponse, summary="账号密码登录")
 def login(payload: LoginRequest, response: Response) -> AuthSessionResponse:
     try:
         session = _require_auth_service().login(payload.login_name, payload.password)
@@ -699,7 +961,7 @@ def login(payload: LoginRequest, response: Response) -> AuthSessionResponse:
         path="/",
     )
     issue_csrf_cookie(response)
-    return AuthSessionResponse(user_id=session.user_id)
+    return _auth_identity_response(session.user_id)
 
 
 @app.post("/api/v1/auth/logout", status_code=status.HTTP_204_NO_CONTENT, summary="退出登录")
@@ -709,6 +971,7 @@ def logout(request: Request, response: Response) -> Response:
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if token:
         service.logout(token)
+    office_documents.discard_owner(_response_cache_scope(request))
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")
     response.delete_cookie("qa_core_csrf", path="/")
     response.status_code = status.HTTP_204_NO_CONTENT
@@ -721,7 +984,15 @@ def current_user(request: Request) -> AuthSessionResponse:
     # 认证库。向页面返回固定的本地体验身份，避免前端把未配置的认证服务
     # 误当成需要输入真实管理员账号；该身份不授予任何 Pilot 数据访问权限。
     if auth_service is None and mock_system is not None:
-        return AuthSessionResponse(user_id=MOCK_EXPERIENCE_USER_ID)
+        mock_login_required = (
+            os.getenv("QA_CORE_MOCK_LOGIN_REQUIRED", "false").strip().lower() == "true"
+        )
+        return AuthSessionResponse(
+            user_id=MOCK_EXPERIENCE_USER_ID,
+            role="admin",
+            login_name="mock.local",
+            status="mock_login_required" if mock_login_required else "authenticated",
+        )
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。")
@@ -729,7 +1000,7 @@ def current_user(request: Request) -> AuthSessionResponse:
         user_id = _require_auth_service().authenticated_user(token)
     except AuthenticationError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="需要登录。") from None
-    return AuthSessionResponse(user_id=user_id)
+    return _auth_identity_response(user_id)
 
 
 def _authenticated_profile_user_id(request: Request) -> str:
@@ -757,9 +1028,60 @@ def account_profile(request: Request) -> AccountProfileResponse:
             login_name="mock.local",
             account_state="active",
             identity_state="mock_local_experience",
+            role="admin",
             preference_persistence="mock_ephemeral",
         )
     return _account_profile_response(_authenticated_profile_user_id(request))
+
+
+@app.get("/api/v1/auth/history", summary="读取本人数据库问答历史")
+def personal_history(request: Request):
+    return AccountHistory(_require_auth_service().engine).load(
+        _authenticated_profile_user_id(request)
+    )
+
+
+@app.put("/api/v1/auth/history", summary="保存本人数据库问答历史")
+def save_personal_history(payload: PersonalHistoryUpdateRequest, request: Request):
+    require_csrf(request)
+    user = _authenticated_profile_user_id(request)
+    try:
+        return AccountHistory(_require_auth_service().engine).save(
+            user, payload.workspace, payload.revision
+        )
+    except HistoryConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@app.get("/api/v1/admin/accounts", summary="管理员读取账号目录，不返回密码或邮箱")
+def admin_accounts(request: Request):
+    if getattr(request.state, "role", None) != "admin":
+        raise HTTPException(403, "需要管理员权限。")
+    return list_accounts(_require_auth_service().engine)
+
+
+@app.patch("/api/v1/admin/accounts/{user_id}", summary="管理员调整角色或停用账号")
+def admin_account_access(user_id: UUID, payload: AccountAccessUpdateRequest, request: Request):
+    require_csrf(request)
+    if getattr(request.state, "role", None) != "admin":
+        raise HTTPException(403, "需要管理员权限。")
+    try:
+        update_account(
+            _require_auth_service().engine,
+            request.state.user_id,
+            str(user_id),
+            payload.role,
+            payload.account_state,
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from None
+    return {"updated": True}
 
 
 @app.put(
@@ -919,6 +1241,18 @@ def update_feedback(
     return _feedback_response(record)
 
 
+@app.get("/api/v1/admin/observability/cache", summary="查看缓存保护状态与聚合计数")
+def get_cache_observability(request: Request) -> dict:
+    _feedback_actor(request)
+    knowledge = assistant.authorized_rag
+    return {
+        "query_response": query_response_cache.snapshot(),
+        "knowledge": knowledge.cache_snapshot()
+        if callable(getattr(knowledge, "cache_snapshot", None))
+        else None,
+    }
+
+
 @app.get(
     "/api/v1/admin/observability/trends",
     response_model=list[OperationalTrendPointResponse],
@@ -1068,12 +1402,17 @@ async def admit_import(
     business_date_start: date | None = Form(None),
     business_date_end: date | None = Form(None),
     complete_snapshot: bool = Form(True),
+    catalog_preview_id: str | None = Form(None),
 ) -> ImportAdmissionResponse:
     """先持久化待处理任务，再向受控队列投递其内部 ID。"""
     require_csrf(request)
     if len(files) != len(entity_kinds):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="文件类型参数不匹配。"
+        )
+    if source_system.startswith("external__"):
+        raise HTTPException(
+            status_code=403, detail="外部来源由同步接口维护，不能通过手工上传覆盖。"
         )
     service, storage = _require_import_admission()
     staged_files = []
@@ -1091,12 +1430,16 @@ async def admit_import(
                 business_date_start=business_date_start,
                 business_date_end=business_date_end,
                 complete_snapshot=complete_snapshot,
+                catalog_preview_id=catalog_preview_id,
             ),
             staged_files=staged_files,
             correlation_id=_correlation_id(request),
         )
         if result.reused:
             storage.remove(staged_files)
+    except CatalogError as error:
+        storage.remove(staged_files)
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
     except ImportAdmissionError as error:
         storage.remove(staged_files)
         raise HTTPException(
@@ -1118,9 +1461,26 @@ async def preview_import(
     files: list[UploadFile] = File(...),
     entity_kinds: list[str] = Form(...),
     schema_version: str = Form(..., min_length=1, max_length=64),
+    source_system: str = Form(DEFAULT_CATALOG_SOURCE, min_length=1, max_length=64),
 ) -> ImportPreviewResponse:
     """只读取受限 CSV 片段，绝不创建批次、保存文件或返回原始行。"""
     require_csrf(request)
+    if schema_version == PRODUCT_CATALOG_SCHEMA:
+        if source_system.startswith("external__"):
+            raise HTTPException(
+                status_code=403, detail="外部来源由同步接口维护，手工上传请选择工作区来源。"
+            )
+        if len(files) != 1 or entity_kinds != ["PRODUCT_MASTER"]:
+            raise HTTPException(status_code=400, detail="请选择一份商品主表 CSV。")
+        if not (files[0].filename or "").lower().endswith(".csv"):
+            raise HTTPException(status_code=400, detail="商品主表仅支持 UTF-8 CSV。")
+        try:
+            payload = await files[0].read(MAX_CATALOG_BYTES + 1)
+            return ImportPreviewResponse(
+                **_require_catalog().preview(payload, source_system, request.state.user_id)
+            )
+        except CatalogError as error:
+            raise HTTPException(status_code=error.status, detail=str(error)) from error
     try:
         result = await preview_import_files(
             files=files, entity_kinds=entity_kinds, schema_version=schema_version
@@ -1147,6 +1507,86 @@ async def preview_import(
 def get_import_capabilities() -> ImportCapabilityCatalogResponse:
     """仅返回本地静态目录；不探测、授权或连接任何第三方系统。"""
     return ImportCapabilityCatalogResponse(**import_capabilities())
+
+
+# 原外部接口将领域错误直接交给通用 HTTP 处理器，503 提示会被隐藏：
+# except CatalogError as error:
+#     raise HTTPException(status_code=error.status, detail=str(error)) from error
+# 新接口仅返回服务内部定义的可公开领域错误；未知异常仍由通用处理器隐藏。
+def _external_connections():
+    service, storage = _require_import_admission()
+    return ExternalConnections(service, storage)
+
+
+def _external_error(request: Request, error: CatalogError) -> JSONResponse:
+    return _error_response(request, status_code=error.status, detail=str(error))
+
+
+@app.get("/api/v1/external/capabilities", summary="外部接口接入目录")
+def external_capabilities():
+    return ExternalConnections.capabilities()
+
+
+@app.get("/api/v1/external/connections", summary="当前账号的外部连接状态")
+def external_connection_list(request: Request):
+    try:
+        return _external_connections().list(request.state.user_id)
+    except CatalogError as error:
+        return _external_error(request, error)
+
+
+@app.post("/api/v1/external/connections", status_code=201, summary="保存外部 API 连接配置")
+def external_connection_create(request: Request, payload: ImportConnectorDraftCreateRequest):
+    require_csrf(request)
+    try:
+        return _external_connections().create(payload.model_dump(), request.state.user_id)
+    except CatalogError as error:
+        return _external_error(request, error)
+    except ImportConnectorDraftError as error:
+        raise HTTPException(status_code=400, detail="连接配置未通过校验。") from error
+
+
+@app.post("/api/v1/external/connections/{connection_id}/test", summary="验证只读连接，不更新商品")
+def external_connection_test(connection_id: UUID, request: Request):
+    require_csrf(request)
+    try:
+        return _external_connections().test(str(connection_id), request.state.user_id)
+    except CatalogError as error:
+        return _external_error(request, error)
+
+
+@app.post(
+    "/api/v1/external/connections/{connection_id}/sync",
+    status_code=202,
+    summary="同步外部商品，经校验后发布",
+)
+async def external_connection_sync(connection_id: UUID, request: Request):
+    require_csrf(request)
+    try:
+        return await _external_connections().sync(str(connection_id), request.state.user_id)
+    except CatalogError as error:
+        return _external_error(request, error)
+
+
+@app.put(
+    "/api/v1/external/connections/{connection_id}/demo-version", summary="切换公开合成演示资料版本"
+)
+def external_connection_version(connection_id: UUID, request: Request, version: str = Query(...)):
+    require_csrf(request)
+    try:
+        return _external_connections().set_demo_version(
+            str(connection_id), request.state.user_id, version
+        )
+    except CatalogError as error:
+        return _external_error(request, error)
+
+
+@app.get("/api/v1/external/connections/{connection_id}/history", summary="同步记录与已发布批次")
+def external_connection_history(connection_id: UUID, request: Request):
+    try:
+        return _external_connections().history(str(connection_id), request.state.user_id)
+    except CatalogError as error:
+        return _external_error(request, error)
 
 
 @app.get(
@@ -1191,6 +1631,23 @@ def create_import_connector_draft(
     return ImportConnectorDraftSummaryResponse(**draft.__dict__)
 
 
+@app.post("/api/v1/knowledge-bases/file-preview", summary="本地解析办公知识资料")
+async def preview_knowledge_document(request: Request, file: UploadFile = File(...)) -> dict:
+    from starlette.concurrency import run_in_threadpool
+
+    from app.knowledge_file_parser import MAX_BYTES, KnowledgeFileError, preview_knowledge_file
+
+    require_csrf(request)
+    _feedback_actor(request)
+    try:
+        data = await file.read(MAX_BYTES + 1)
+        return await run_in_threadpool(preview_knowledge_file, file.filename or "", data)
+    except KnowledgeFileError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    finally:
+        await file.close()
+
+
 @app.post(
     "/api/v1/knowledge-bases/duplicates",
     response_model=KnowledgeDuplicateCheckResponse,
@@ -1230,6 +1687,8 @@ def publish_knowledge_base(
         publication = _require_knowledge_publisher().publish(
             version_key=payload.version_key,
             documents=_knowledge_document_inputs(payload.documents),
+            base_version_id=payload.base_version_id,
+            retained_document_version_ids=tuple(payload.retained_document_version_ids),
             chunking_config=ChunkingConfig(
                 parent_chunk_size=payload.chunking_config.parent_chunk_size,
                 child_chunk_size=payload.chunking_config.child_chunk_size,
@@ -1238,15 +1697,15 @@ def publish_knowledge_base(
         )
     except KnowledgeStoreError as error:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=409 if str(error) == "KNOWLEDGE_BASE_CHANGED" else 400,
             detail=_knowledge_publish_error_detail(error),
         ) from error
-    # 授权知识库版本切换后不复用旧版本的短时回答；跨进程场景仍由版本化键隔离。
-    query_response_cache.clear()
+    # 发布器已在数据库提交后失效所有相关缓存；回传清理状态便于运维重试。
     return KnowledgeBasePublishResponse(
         knowledge_base_version_id=publication.knowledge_base_version_id,
         version_key=publication.version_key,
         document_count=publication.document_count,
+        cache_cleanup_state=publication.cache_cleanup_state,
         chunking_config={
             "parent_chunk_size": publication.chunking_config.parent_chunk_size,
             "child_chunk_size": publication.chunking_config.child_chunk_size,
@@ -1261,10 +1720,16 @@ def publish_knowledge_base(
     summary="查看授权知识库版本",
 )
 def list_knowledge_bases(
-    request: Request, limit: int = Query(default=20, ge=1, le=50)
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    query: str = Query(default="", max_length=128),
+    current_only: bool = Query(default=False),
 ) -> list[KnowledgeBaseVersionSummaryResponse]:
     """仅返回版本与资料登记摘要，不返回正文、内容指纹或检索文本。"""
-    versions = _require_knowledge_publisher().list_versions(limit=limit)
+    versions = _require_knowledge_publisher().list_versions(
+        limit=limit, offset=offset, query=query, current_only=current_only
+    )
     return [
         KnowledgeBaseVersionSummaryResponse(
             knowledge_base_version_id=version.knowledge_base_version_id,
@@ -1282,6 +1747,8 @@ def list_knowledge_bases(
                     "source_name": document.source_name,
                     "document_kind": document.document_kind,
                     "authorization_scope_ref": document.authorization_scope_ref,
+                    "document_version_id": document.document_version_id,
+                    "reusable": document.reusable,
                 }
                 for document in version.documents
             ],
@@ -1290,18 +1757,40 @@ def list_knowledge_bases(
     ]
 
 
+@app.post("/api/v1/knowledge-bases/cache-cleanup", summary="重试知识缓存维护")
+def retry_knowledge_cache_cleanup(request: Request) -> dict:
+    require_csrf(request)
+    _feedback_actor(request)
+    try:
+        _require_knowledge_publisher().retry_cache_cleanup()
+    except Exception as error:
+        raise HTTPException(
+            status_code=503, detail="缓存维护失败，请稍后重试。", headers={"Retry-After": "1"}
+        ) from error
+    return {"cache_cleanup_state": "completed"}
+
+
 @app.get(
     "/api/v1/imports/tasks",
     response_model=list[ImportTaskStatusResponse],
     summary="查看当前管理员的导入任务状态",
 )
 def list_import_tasks(
-    request: Request, limit: int = Query(default=20, ge=1, le=50)
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    state_filter: str = Query(
+        default="", alias="state", pattern="^(|all|active|failed|cancelled|completed)$"
+    ),
+    query: str = Query(default="", max_length=128),
 ) -> list[ImportTaskStatusResponse]:
     """仅展示当前管理员创建的任务，不返回文件或业务数据。"""
-    statuses = _require_import_status_service().list_for_user(request.state.user_id, limit=limit)
+    statuses = _require_import_status_service().list_for_user(
+        request.state.user_id, limit=limit, offset=offset, state_filter=state_filter, query=query
+    )
     return [
         ImportTaskStatusResponse(
+            target_module=task_status.target_module,
             task_id=task_status.task_id,
             batch_id=task_status.batch_id,
             state=task_status.state,
@@ -1407,8 +1896,10 @@ async def health_live() -> LivenessResponse:
 
 @app.get("/ready", response_model=ReadinessResponse, summary="依赖就绪检查（兼容入口）")
 @app.get("/api/v1/health/ready", response_model=ReadinessResponse, summary="当前范围依赖就绪检查")
-def health_ready() -> ReadinessResponse:
-    return readiness()
+def health_ready(response: Response) -> ReadinessResponse:
+    result = readiness()
+    response.status_code = 200 if result.status == "ready" else 503
+    return result
 
 
 @app.get(
@@ -1740,6 +2231,11 @@ def _release_detail_response(candidate: ReleaseCandidate) -> ReleaseCandidateDet
 
 def _release_error(error: ReleaseGovernanceError) -> HTTPException:
     code = str(error)
+    if code == "RELEASE_BOOTSTRAP_ALREADY_INITIALIZED":
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="稳定基线已经登记，无需重复操作。请为草稿创建发布候选。",
+        )
     if code in {"RELEASE_CANDIDATE_NOT_FOUND", "RELEASE_WORKFLOW_NOT_FOUND"}:
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="发布候选或工作流版本不存在。"
@@ -2655,6 +3151,7 @@ def _run_chat_request_uncached(
                 document_version_id=source.document_version_id,
                 child_chunk_id=source.child_chunk_id,
                 parent_chunk_id=source.parent_chunk_id,
+                context_parent_chunk_ids=list(source.context_parent_chunk_ids),
                 content_kind=source.content_kind,
             )
             for source in result.sources
@@ -2749,6 +3246,7 @@ def _response_cache_runtime_ref() -> str:
             str(getattr(agent_runtime, "runtime_name", "qa_core")),
             str(getattr(agent_runtime, "runtime_ref", "qa-core-native-v1")),
             os.getenv("QA_CORE_AGENT_RUNTIME", "qa_core").strip().lower() or "qa_core",
+            "evidence-coverage-v1",
         )
     )
 
@@ -2776,14 +3274,38 @@ def _response_cache_version_ref() -> str:
                 )
     else:
         parts.append("structured-data:not-configured")
-    knowledge_base = getattr(authorized_rag, "knowledge_base", None)
-    if knowledge_base is not None:
-        parts.append(
-            "knowledge-base:"
-            f"{knowledge_base.knowledge_base_version_id}:{knowledge_base.version_key}:"
-            f"{knowledge_base.retrieval_contract_version}"
-        )
-    else:
+    for domain, attribute in (("finance", "finance_metrics"), ("crm", "crm_metrics")):
+        service = getattr(domain_services, attribute, None) or getattr(assistant, attribute, None)
+        if service is None:
+            continue
+        try:
+            current = resolve_current_published_data_version(
+                service.engine, source_system=service.source_system
+            )
+        except Exception:
+            parts.append(f"{domain}-data:unavailable")
+        else:
+            parts.append(
+                f"{domain}-data:{current['data_version_id']}:{current['version_key']}"
+                if current
+                else f"{domain}-data:none"
+            )
+    knowledge_services = {
+        id(service): service
+        for service in (authorized_rag, getattr(assistant, "authorized_rag", None))
+        if service is not None
+    }
+    for service in knowledge_services.values():
+        knowledge_base = getattr(service, "knowledge_base", None)
+        if callable(getattr(service, "cache_revision", None)):
+            parts.append("database-knowledge:" + str(service.cache_revision()))
+        elif knowledge_base is not None:
+            parts.append(
+                "knowledge-base:"
+                f"{knowledge_base.knowledge_base_version_id}:{knowledge_base.version_key}:"
+                f"{knowledge_base.retrieval_contract_version}"
+            )
+    if not knowledge_services:
         # 数据库知识库发布走主动清理；旧式本地资料按摘要变化隔离。
         documents = store.list()
         parts.append(
@@ -2820,10 +3342,116 @@ def _restore_cached_chat_context(cached: ChatResponse, request: ChatRequest) -> 
     )
 
 
+def _run_chat_with_document(
+    request: ChatRequest, *, cache_scope: str, cancellation=None, idempotency_key=None
+) -> ChatResponse:
+    try:
+        intent = office_intent(request.question, request.output_format)
+        if intent.format is None:
+            return _run_chat_request(
+                request,
+                cache_scope=cache_scope,
+                cancellation=cancellation,
+                idempotency_key=idempotency_key,
+            )
+        if intent.template:
+            content = template_content(request.question, intent.template)
+            response = ChatResponse(
+                answer=content.answer,
+                sources=[],
+                session_id=request.session_id,
+                answer_mode="office_template",
+                intent="office_document",
+            )
+        elif intent.provided:
+            content = provided_content(request.question)
+            response = ChatResponse(
+                answer=content.answer,
+                sources=[],
+                session_id=request.session_id,
+                answer_mode="office_provided_table",
+                intent="office_document",
+            )
+        elif intent.catalog and re.search(r"商品目录|商品清单|所有商品|全部商品", intent.query):
+            products = commerce_store.list_products()
+            table = OfficeTableResponse(
+                title="商品目录",
+                columns=["商品编号", "商品名称", "价格（元）", "商品状态"],
+                rows=[[item.product_id, item.name, item.price, item.status] for item in products],
+                total_rows=len(products),
+            )
+            content = OfficeContent(
+                "商品目录",
+                request.question,
+                f"已整理 {len(products)} 个商品。",
+                [table],
+                [
+                    {
+                        "filename": commerce_store.catalog_source_label,
+                        "text": "本次读取的商品目录快照；不表示实时库存。",
+                    }
+                ],
+            )
+            response = ChatResponse(
+                answer=content.answer,
+                sources=[],
+                session_id=request.session_id,
+                answer_mode="office_catalog",
+                intent="office_document",
+            )
+        else:
+            response = _run_chat_request(
+                request.model_copy(update={"question": intent.query, "output_format": "text"}),
+                cache_scope=cache_scope,
+                cancellation=cancellation,
+                idempotency_key=idempotency_key,
+            )
+            content = content_from_response(request.question, response)
+        if cancellation is not None and cancellation.is_set():
+            return response
+        document = office_documents.create(cache_scope, content, intent.format)
+        return response.model_copy(update={"document": document})
+    except OfficeDocumentError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+
+
+@app.post("/api/v1/chat/documents/{document_id}/download", summary="下载本轮办公文件快照")
+def download_office_document(
+    document_id: str, payload: OfficeDownloadRequest, request: Request
+) -> Response:
+    if auth_service is not None:
+        require_csrf(request)
+    try:
+        data, filename, mime_type = office_documents.download(
+            document_id, _response_cache_scope(request), payload.format
+        )
+    except OfficeDocumentError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return Response(
+        data,
+        media_type=mime_type,
+        headers={
+            "Content-Disposition": f"attachment; filename=office-document.{payload.format}; filename*=UTF-8''{quote(filename)}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @app.post("/chat", response_model=ChatResponse, summary="电商问答（兼容入口）")
 @app.post("/api/v1/chat", response_model=ChatResponse, summary="电商问答与只读工具路由")
 def chat(request: ChatRequest, http_request: Request = None) -> ChatResponse:
-    return _run_chat_request(request, cache_scope=_response_cache_scope(http_request))
+    if auth_service is not None and http_request is not None:
+        require_csrf(http_request)
+    internal_request = request.model_copy(
+        update={
+            "session_id": _conversation_session_ref(request.session_id, http_request),
+        }
+    )
+    response = _run_chat_with_document(
+        internal_request, cache_scope=_response_cache_scope(http_request)
+    )
+    return response.model_copy(update={"session_id": request.session_id})
 
 
 def _stream_event(name: str, payload: dict[str, object]) -> str:
@@ -2842,13 +3470,18 @@ async def chat_stream(
     不伪造逐字模型输出。固定图收到取消后停止 fan-in/重试；已经进入不可中断
     第三方 I/O 的调用只能自行收尾，其结果不会再写回本条浏览器流。
     """
+    if auth_service is not None and http_request is not None:
+        require_csrf(http_request)
     cancellation = Event()
+    stream_key = (_response_cache_scope(http_request), request.client_turn_id)
+    internal_session = _conversation_session_ref(request.session_id, http_request)
+    internal_turn = _conversation_turn_ref(request.client_turn_id, http_request)
     with _active_chat_streams_lock:
-        if request.client_turn_id in _active_chat_streams:
+        if stream_key in _active_chat_streams:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="该对话轮次正在处理中。"
             )
-        _active_chat_streams[request.client_turn_id] = cancellation
+        _active_chat_streams[stream_key] = cancellation
 
     async def events():
         try:
@@ -2860,10 +3493,14 @@ async def chat_stream(
                 },
             )
             response = await asyncio.to_thread(
-                _run_chat_request,
-                ChatRequest(question=request.question, session_id=request.session_id),
+                _run_chat_with_document,
+                ChatRequest(
+                    question=request.question,
+                    session_id=internal_session,
+                    output_format=request.output_format,
+                ),
                 cancellation=cancellation,
-                idempotency_key=request.client_turn_id,
+                idempotency_key=internal_turn,
                 cache_scope=_response_cache_scope(http_request),
             )
             if cancellation.is_set():
@@ -2875,14 +3512,20 @@ async def chat_stream(
                     },
                 )
                 return
-            yield _stream_event("complete", response.model_dump(mode="json"))
+            public_response = response.model_copy(update={"session_id": request.session_id})
+            yield _stream_event("complete", public_response.model_dump(mode="json"))
+        except CacheBusyError:
+            yield _stream_event(
+                "error", {"detail": "请求处理中，请稍后重试。", "retry_after_seconds": 1}
+            )
         except HTTPException as error:
             yield _stream_event("error", {"detail": str(error.detail)})
         except Exception:
             yield _stream_event("error", {"detail": "问答服务暂时不可用，请稍后重试。"})
         finally:
             with _active_chat_streams_lock:
-                _active_chat_streams.pop(request.client_turn_id, None)
+                if _active_chat_streams.get(stream_key) is cancellation:
+                    _active_chat_streams.pop(stream_key, None)
 
     return StreamingResponse(
         events(),
@@ -2897,13 +3540,32 @@ def _response_cache_scope(request: Request | None) -> str:
     return str(user_id).strip() if user_id else "local-unauthenticated"
 
 
+def _conversation_session_ref(session_id: str, request: Request | None) -> str:
+    """认证主体与客户端会话共同确定内部上下文；公开 API 保持客户端编号。"""
+    owner = getattr(getattr(request, "state", None), "user_id", None)
+    normalized = session_id.strip()
+    if not owner or not normalized or len(normalized) > 80:
+        # 无效编号仍由既有 Memory 校验拒绝，不因摘要转换而变为合法编号。
+        return session_id
+    material = json.dumps([str(owner), normalized], ensure_ascii=False).encode("utf-8")
+    return sha256(material).hexdigest()
+
+
+def _conversation_turn_ref(turn_id: str, request: Request | None) -> str:
+    """保持 UUID 幂等合同，并防止不同认证主体复用同一执行引用。"""
+    owner = getattr(getattr(request, "state", None), "user_id", None)
+    if not owner:
+        return turn_id
+    return str(uuid5(NAMESPACE_URL, json.dumps([str(owner), turn_id])))
+
+
 @app.post("/api/v1/chat/streams/{client_turn_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
 def cancel_chat_stream(client_turn_id: str, request: Request) -> Response:
     """请求停止一个活跃浏览器轮次；未知或已完成轮次保持幂等。"""
     if auth_service is not None:
         require_csrf(request)
     with _active_chat_streams_lock:
-        cancellation = _active_chat_streams.get(client_turn_id)
+        cancellation = _active_chat_streams.get((_response_cache_scope(request), client_turn_id))
     if cancellation is not None:
         cancellation.set()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -2919,21 +3581,113 @@ def clear_chat_memory(session_id: str, request: Request) -> MemoryClearResponse:
     if auth_service is not None:
         require_csrf(request)
     try:
-        cleared = conversation_memory.clear(session_id)
+        cleared = conversation_memory.clear(_conversation_session_ref(session_id, request))
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     return MemoryClearResponse(session_id=session_id, cleared=cleared)
 
 
-@app.get("/api/v1/products", response_model=list[ProductResponse], summary="只读查询商品")
-def search_products(keyword: str = Query(default="", max_length=100)) -> list[ProductResponse]:
-    return [ProductResponse(**item.__dict__) for item in commerce_store.search_products(keyword)]
+# 原实现从只读 JSON 获取商品，无法显示已经导入的数据：
+# return [ProductResponse(**item.__dict__) for item in commerce_store.search_products(keyword)]
+_catalog_service = None
 
 
-@app.get(
-    "/api/v1/products/{product_id}", response_model=ProductResponse, summary="按编号只读查询商品"
-)
-def get_product(product_id: str) -> ProductResponse:
+def _require_catalog():
+    global _catalog_service
+    if auth_service is None:
+        raise HTTPException(status_code=503, detail="商品维护需要已配置的管理员登录与数据库。")
+    if _catalog_service is None or _catalog_service.engine is not auth_service.engine:
+        if not catalog_ready(auth_service.engine):
+            raise HTTPException(
+                status_code=503, detail="商品目录数据库尚未升级，请完成 0039 迁移后重启服务。"
+            )
+        _catalog_service = CatalogService(auth_service.engine)
+    return _catalog_service
+
+
+@app.get("/api/v1/catalog/config", summary="商品目录能力与来源")
+def catalog_config():
+    service = _require_catalog()
+    sources = sorted(
+        {
+            r["source_system"]
+            for r in service.list()
+            if not r["source_system"].startswith("external__")
+        }
+        | {DEFAULT_CATALOG_SOURCE}
+    )
+    return {
+        "default_source_system": DEFAULT_CATALOG_SOURCE,
+        "sources": sources,
+        "revision": service.revision(),
+        "mode": "demo" if mock_system is not None else "workspace",
+    }
+
+
+@app.get("/api/v1/catalog/revision", summary="商品目录视图版本")
+def catalog_revision():
+    return {"revision": _require_catalog().revision()}
+
+
+@app.get("/api/v1/catalog/imports", summary="商品相关导入记录")
+def catalog_imports(task_id: UUID | None = Query(default=None)):
+    return _require_catalog().imports(str(task_id) if task_id else "")
+
+
+@app.get("/api/v1/products", summary="查询已发布商品目录")
+def search_products(
+    keyword: str = Query(default="", max_length=100),
+    source_system: str = Query(default="", max_length=64),
+    batch_id: UUID | None = Query(default=None),
+):
+    if auth_service is None and mock_system is not None:
+        return [
+            ProductResponse(**item.__dict__) for item in commerce_store.search_products(keyword)
+        ]
+    return _require_catalog().list(
+        keyword, source_system, batch_id=str(batch_id) if batch_id else ""
+    )
+
+
+def _catalog_save(request, payload, key=None):
+    require_csrf(request)
+    try:
+        service = _require_catalog()
+        saved_key = service.save(
+            payload.model_dump(),
+            request.state.user_id,
+            key=key,
+            idempotency_key=request.headers.get("Idempotency-Key", "")[:128],
+        )
+        from app.query_response_cache import invalidate_cache_namespace
+
+        cleanup = "completed"
+        try:
+            invalidate_cache_namespace("query-response")
+        except Exception:
+            cleanup = "failed"
+        return {**service.get(saved_key), "cache_cleanup_state": cleanup}
+    except CatalogError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+
+
+@app.post("/api/v1/products", status_code=201, summary="新增本系统商品资料")
+def create_catalog_product(request: Request, payload: CreateCatalogProduct):
+    return _catalog_save(request, payload)
+
+
+@app.patch("/api/v1/products/{product_key}", summary="编辑本系统商品资料")
+def edit_catalog_product(product_key: UUID, request: Request, payload: EditCatalogProduct):
+    return _catalog_save(request, payload, key=str(product_key))
+
+
+@app.get("/api/v1/products/{product_id}", summary="按目录身份或编号查询商品")
+def get_product(product_id: str):
+    if auth_service is not None:
+        try:
+            return _require_catalog().get(product_id)
+        except CatalogError as error:
+            raise HTTPException(status_code=error.status, detail=str(error)) from error
     product = commerce_store.get_product(product_id)
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="未找到商品")

@@ -95,6 +95,7 @@ def run_cache_load() -> dict[str, Any]:
                                 "question": QUESTION,
                                 "session_id": f"cache-load-{worker_index}-{request_index}",
                             },
+                            csrf=True,
                         )
                         elapsed_ms = (time.perf_counter() - started) * 1_000
                         if status != 200:

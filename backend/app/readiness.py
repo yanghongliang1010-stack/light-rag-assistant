@@ -14,11 +14,17 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from pathlib import Path
 
 import redis
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from sqlalchemy import text
+from sqlalchemy.engine import Connection
 
-from app.auth_bootstrap import database_is_at_auth_foundation
 from app.runtime_reliability import create_runtime_engine, get_celery_reliability_settings
 from app.schemas import DependencyStatusResponse, LivenessResponse, ReadinessResponse
 from app.settings import get_mixed_model_settings
@@ -62,18 +68,14 @@ def readiness() -> ReadinessResponse:
             broker_future = executor.submit(_pilot_redis_component)
             database = database_future.result()
             broker = broker_future.result()
+        components = [database, broker, _pilot_worker_component(), _pilot_external_ai_component()]
         return ReadinessResponse(
             status="ready"
-            if database.state == "READY" and broker.state == "READY"
+            if all(item.state == "READY" for item in components if item.required)
             else "not_ready",
             environment=environment,
             profile="pilot_operations",
-            components=[
-                database,
-                broker,
-                _pilot_worker_component(),
-                _pilot_external_ai_component(),
-            ],
+            components=components,
         )
 
     external_ai = _local_external_ai_component()
@@ -135,6 +137,7 @@ def _pilot_redis_component() -> DependencyStatusResponse:
             redis_url,
             socket_connect_timeout=settings.redis_connect_timeout_seconds,
             socket_timeout=settings.redis_socket_timeout_seconds,
+            retry=Retry(NoBackoff(), 0),
         )
         if client.ping() is not True:
             raise RuntimeError("redis ping failed")
@@ -196,12 +199,12 @@ def _pilot_database_component() -> DependencyStatusResponse:
     try:
         engine = create_runtime_engine(database_url)
         with engine.connect() as connection:
-            if not database_is_at_auth_foundation(connection):
+            if not _database_schema_is_current(connection):
                 return DependencyStatusResponse(
                     name="database",
                     state="UNAVAILABLE",
                     required=True,
-                    reason="Pilot 数据库迁移版本不兼容登录。",
+                    reason="Pilot 数据库尚未匹配当前应用迁移头；请先按备份与迁移流程升级。",
                 )
             active_admin_count = connection.execute(
                 text("SELECT count(*) FROM app_user WHERE account_state = 'active'")
@@ -227,7 +230,23 @@ def _pilot_database_component() -> DependencyStatusResponse:
         name="database",
         state="READY",
         required=True,
-        reason="本机认证库、兼容迁移和活动管理员已通过只读检查。",
+        reason="本机数据库、当前应用迁移头和活动管理员已通过只读检查。",
+    )
+
+
+@lru_cache(maxsize=1)
+def _application_heads() -> tuple[str, ...]:
+    return tuple(
+        ScriptDirectory(str(Path(__file__).resolve().parents[1] / "migrations")).get_heads()
+    )
+
+
+def _database_schema_is_current(connection: Connection) -> bool:
+    """认证兼容不代表导入、偏好和发布表已就绪；只接受唯一当前迁移头。"""
+    expected = _application_heads()
+    return (
+        len(expected) == 1
+        and MigrationContext.configure(connection).get_current_heads() == expected
     )
 
 
@@ -238,7 +257,7 @@ def _pilot_worker_component() -> DependencyStatusResponse:
         return DependencyStatusResponse(
             name="worker",
             state="NOT_VERIFIED",
-            required=False,
+            required=True,
             reason="尚未发现可验证的 Pilot Worker 心跳；Worker 未启动、刚重启或心跳文件不可读时均会如此显示。",
         )
     maximum_age = heartbeat_max_age_seconds()
@@ -246,12 +265,12 @@ def _pilot_worker_component() -> DependencyStatusResponse:
         return DependencyStatusResponse(
             name="worker",
             state="UNAVAILABLE",
-            required=False,
+            required=True,
             reason=f"Pilot Worker 心跳已超过 {maximum_age} 秒，无法证明其仍在消费导入队列。",
         )
     return DependencyStatusResponse(
         name="worker",
         state="READY",
-        required=False,
+        required=True,
         reason=f"Pilot Worker 最近 {age_seconds} 秒内已写入最小存活心跳；这不替代导入任务端到端验收。",
     )

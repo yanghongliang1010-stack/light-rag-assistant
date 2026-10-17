@@ -1,9 +1,13 @@
 <!--
+旧实现已注释：手工文件与连接草稿曾共用此页面。
+按负责人要求保留旧代码；下方新实现只管理外部 API，手工表单迁到 ManualBusinessUpload.vue。
+旧注释边界用全角尖括号表示，避免嵌套 HTML 注释提前结束。
+〈!--
   QA Core 模块说明：frontend/src/views/ImportView.vue
   模块职责：承载运营控制台的独立业务页面与用户操作流程。
   主要流程：由前端或本地运行时装配并完成受控交互。
   使用边界：不承载未授权的数据访问或业务决策。
--->
+--〉
 <script setup>
 /**
  * 数据导入工作区。
@@ -438,4 +442,72 @@ onMounted(() => { loadCapabilities(); loadConnectorDrafts(); });
 .preview__file header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 @media (max-width: 1100px) { .import__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .import__connector-workbench { grid-template-columns: 1fr; } .import__connector-catalog { border-right: 0; border-bottom: 1px solid var(--line); } .import__connector-list { max-height: 260px; } }
 @media (max-width: 620px) { .import__mode-tabs, .import__steps, .import__grid { width: 100%; grid-template-columns: 1fr; } .import__mode { min-width: 0; } .import__steps { gap: var(--space-3); } .import__login-state, .import__draft, .import__section-head, .import__form-head, .import__selected-connector { align-items: flex-start; flex-direction: column; } .import__connector-config { padding: var(--space-4); } }
+</style>
+
+-->
+
+<!-- 外部数据接入只管理 API 连接与同步；所有手工操作位于商品页。 -->
+<script setup>
+import {computed,onMounted,onBeforeUnmount,reactive,ref,watch} from 'vue';
+import ExternalCreativeConnection from '../components/creative/ExternalCreativeConnection.vue';
+import {api} from '../api/client.js';
+import {appState,notify,setView} from '../state/app.js';
+import {catalogChanged,openCatalogBatch} from '../state/catalog-workspace.js';
+import AppCard from '../components/ui/AppCard.vue';
+import AppButton from '../components/ui/AppButton.vue';
+import AppField from '../components/ui/AppField.vue';
+import AppTag from '../components/ui/AppTag.vue';
+import AppEmpty from '../components/ui/AppEmpty.vue';
+import AppDialog from '../components/ui/AppDialog.vue';
+const capabilities=ref({connectors:[],datasets:[]}),connections=ref([]),loading=ref(false),error=ref(''),busy=ref(''),query=ref(''),selected=ref(''),records=ref(null),recordConnection=ref(null);
+const form=reactive({connection_name:'',resource_reference:'',authorization_method:'',authorization_scope_ref:'',sync_mode:'api_poll'});
+let epochSequence=0,timer,disposed=false;
+const connectorDrafts=new Map();
+const connector=computed(()=>capabilities.value.connectors.find(c=>c.key===selected.value));
+const filtered=computed(()=>capabilities.value.connectors.filter(c=>`${c.display_name} ${c.category}`.toLowerCase().includes(query.value.toLowerCase())));
+const canSave=computed(()=>connector.value&&form.connection_name.trim()&&form.resource_reference.trim()&&form.authorization_method&&form.authorization_scope_ref.trim()&&!busy.value);
+const labels={configured:'待测试',connected:'已连接',syncing:'同步中',error:'连接异常'};
+function label(row){return row.mode==='real'&&row.state==='configured'?'待授权':labels[row.state]||row.state;}
+async function refresh(){
+ const current=++epochSequence,epoch=appState.authEpoch;loading.value=true;error.value='';
+ try{const [caps,rows]=await Promise.all([api.externalCapabilities(),api.externalConnections()]);if(current!==epochSequence||epoch!==appState.authEpoch||disposed)return;capabilities.value=caps;connections.value=rows;if(!selected.value)choose(caps.connectors[0]);}
+ catch(failure){if(current===epochSequence&&epoch===appState.authEpoch)error.value=failure.message;}
+ finally{if(current===epochSequence)loading.value=false;schedule();}
+}
+// 原代码：function choose(row){if(!row||busy.value)return;selected.value=row.key;Object.assign(form,{connection_name:row.display_name+' · 商品',resource_reference:row.category==='演示'?'catalog-v1':'',authorization_method:row.auth_methods[0]?.key||'',authorization_scope_ref:row.category==='演示'?'public-synthetic':'',sync_mode:row.sync_modes[0]?.key||'api_poll'});}
+// 原切换平台直接重建表单；保留每个平台本次登录的独立草稿。
+function choose(row){if(!row||busy.value||row.key===selected.value)return;if(selected.value)connectorDrafts.set(selected.value,{...form});selected.value=row.key;Object.assign(form,connectorDrafts.get(row.key)||{connection_name:row.display_name+' · 商品',resource_reference:row.category==='演示'?'catalog-v1':'',authorization_method:row.auth_methods[0]?.key||'',authorization_scope_ref:row.category==='演示'?'public-synthetic':'',sync_mode:row.sync_modes[0]?.key||'api_poll'});}
+async function save(){if(!canSave.value)return;busy.value='save';error.value='';const epoch=appState.authEpoch;try{await api.createExternalConnection({...form,connector_key:selected.value,upload_profile_key:'product_catalog',schedule_key:'manual'});if(epoch!==appState.authEpoch)return;notify('连接配置已保存，请测试连接。','success');await refresh();}catch(failure){if(epoch===appState.authEpoch)error.value=failure.message;}finally{if(epoch===appState.authEpoch)busy.value='';}}
+async function action(row,kind){if(busy.value)return;const epoch=appState.authEpoch;busy.value=row.connection_id;error.value='';try{if(kind==='test'){const result=await api.testExternalConnection(row.connection_id);if(epoch===appState.authEpoch)notify('连接验证通过，可读取 '+result.product_count+' 个商品'+(result.mode==='demo'?'（演示数据）。':'。'),'success');}else{await api.syncExternalConnection(row.connection_id);if(epoch===appState.authEpoch)notify('同步已提交，发布成功后自动更新商品。','success');}if(epoch===appState.authEpoch)await refresh();}catch(failure){if(epoch===appState.authEpoch){error.value=failure.message;try{const rows=await api.externalConnections();if(epoch===appState.authEpoch)connections.value=rows;}catch{} }}finally{if(epoch===appState.authEpoch)busy.value='';}}
+async function switchVersion(row){if(busy.value)return;busy.value=row.connection_id;error.value='';const epoch=appState.authEpoch;try{await api.externalDemoVersion(row.connection_id,row.resource_reference==='catalog-v1'?'catalog-v2':'catalog-v1');if(epoch===appState.authEpoch)await refresh();}catch(failure){if(epoch===appState.authEpoch)error.value=failure.message;}finally{if(epoch===appState.authEpoch)busy.value='';}}
+async function history(row){const epoch=appState.authEpoch;try{const result=await api.externalHistory(row.connection_id);if(epoch===appState.authEpoch){recordConnection.value=row;records.value=result;}}catch(failure){if(epoch===appState.authEpoch)error.value=failure.message;}}
+function schedule(){clearTimeout(timer);if(disposed||document.hidden||appState.view!=='import'||!connections.value.some(row=>row.state==='syncing'))return;timer=setTimeout(async()=>{const epoch=appState.authEpoch;try{const rows=await api.externalConnections();if(epoch!==appState.authEpoch||disposed)return;const completed=rows.some(row=>row.state==='connected'&&connections.value.some(old=>old.connection_id===row.connection_id&&old.state==='syncing'));connections.value=rows;if(completed)catalogChanged();}catch(failure){if(epoch===appState.authEpoch)error.value=failure.message;}schedule();},1500);}
+// 原页面只在首次打开读取连接；恢复可见时重新读取同步状态。
+function resumeConnections(){if(!document.hidden&&appState.view==='import')refresh();}
+onMounted(()=>{document.addEventListener('visibilitychange',resumeConnections);refresh();});watch(()=>appState.view,view=>{if(view==='import')refresh();else clearTimeout(timer);});watch(()=>appState.authEpoch,()=>{epochSequence++;clearTimeout(timer);connectorDrafts.clear();selected.value='';Object.assign(form,{connection_name:'',resource_reference:'',authorization_method:'',authorization_scope_ref:'',sync_mode:'api_poll'});connections.value=[];records.value=null;busy.value='';});onBeforeUnmount(()=>{disposed=true;epochSequence++;clearTimeout(timer);document.removeEventListener('visibilitychange',resumeConnections);});
+defineExpose({refresh});
+const connectionSection = ref("business");
+</script>
+<template>
+ <div class="view-root external">
+  <!-- 原广告连接与业务连接纵向堆叠：<ExternalCreativeConnection /> -->
+  <nav class="creative-tabs external__tabs" aria-label="外部接入类型"><button type="button" :aria-selected="connectionSection==='business'" @click="connectionSection='business'">业务数据</button><button type="button" :aria-selected="connectionSection==='creative'" @click="connectionSection='creative'">创作与投放</button></nav>
+  <ExternalCreativeConnection v-show="connectionSection==='creative'" />
+  <div v-show="connectionSection==='business'" class="external__business">
+  <div class="external__intro"><p>连接外部系统，校验并发布数据后自动更新商品。手工新增和文件上传都在商品页完成。</p><AppButton variant="outline" size="sm" @click="setView('catalog')">前往商品</AppButton></div>
+  <p v-if="error" role="alert" class="form-note form-note--error">{{error}}</p>
+  <AppCard title="外部 API 连接"><template #actions><AppButton size="sm" :busy="loading" @click="refresh">刷新</AppButton></template>
+   <div class="external__workbench"><aside class="external__providers"><label><span class="sr-only">搜索外部系统</span><input v-model="query" aria-label="搜索外部系统" placeholder="搜索系统，例如飞书、ERP"></label><button v-for="item in filtered" :key="item.key" :class="{'is-selected':selected===item.key}" @click="choose(item)"><strong>{{item.display_name}}</strong><small>{{item.category}} · {{item.availability==='available'?'可演示同步':'需配置适配器及授权'}}</small></button><AppEmpty v-if="!filtered.length" title="没有匹配的系统"/></aside>
+    <form v-if="connector" class="external__config" @submit.prevent="save"><header><div><h3>{{connector.display_name}}</h3><p>{{connector.transport}}</p></div><AppTag :tone="connector.category==='演示'?'amber':'neutral'">{{connector.category==='演示'?'演示数据':'待授权'}}</AppTag></header>
+     <fieldset :disabled="Boolean(busy)"><div class="external__fields"><AppField label="连接名称" required><template #default="{id}"><input :id="id" v-model="form.connection_name" maxlength="128"></template></AppField><AppField label="同步目标"><template #default="{id}"><input :id="id" value="商品资料 → 商品" readonly></template></AppField><AppField label="数据资源标识" required :hint="connector.resource_reference_hint"><template #default="{id}"><input :id="id" v-model="form.resource_reference" maxlength="128" :placeholder="connector.category==='演示'?'catalog-v1':'表格、店铺或资源 ID'"></template></AppField><AppField label="接入方式"><template #default="{id}"><select :id="id" v-model="form.sync_mode"><option v-for="mode in connector.sync_modes" :key="mode.key" :value="mode.key">{{mode.display_name}}</option></select></template></AppField><AppField label="授权方式"><template #default="{id}"><select :id="id" v-model="form.authorization_method"><option v-for="method in connector.auth_methods" :key="method.key" :value="method.key">{{method.display_name}}</option></select></template></AppField><AppField label="授权登记编号" required hint="登记数据用途与授权范围；此处不填写密码或 Token。"><template #default="{id}"><input :id="id" v-model="form.authorization_scope_ref" maxlength="128"></template></AppField></div></fieldset>
+     <p class="external__note">{{connector.category==='演示'?'本机模拟 API 用于验证完整同步流程。切换 catalog-v1 / catalog-v2 可演示商品新增与更新。':'保存配置不代表已连通。完成平台适配器和授权后，才能测试连接及同步；真实接口失败不会返回演示数据。'}}</p><div><AppButton variant="primary" type="submit" :disabled="!canSave" :busy="busy==='save'">保存连接</AppButton></div>
+    </form></div>
+  </AppCard>
+  <AppCard title="已配置连接"><div v-if="connections.length" class="external__connections"><article v-for="row in connections" :key="row.connection_id"><header><div><strong>{{row.connection_name}}</strong><small>{{row.mode==='demo'?'演示 API':'外部系统'}} · {{row.resource_reference}}</small></div><AppTag :tone="row.state==='connected'?'olive':row.state==='error'?'brick':'amber'">{{label(row)}}{{row.mode==='demo'?' · 演示':''}}</AppTag></header><p v-if="row.last_success_at">最近成功同步：{{new Date(row.last_success_at).toLocaleString('zh-CN')}}</p><p v-else>尚无成功发布记录。</p><p v-if="row.error" class="form-note form-note--error">{{row.error}}</p><div class="external__actions"><AppButton size="sm" :disabled="Boolean(busy)||row.state==='syncing'" @click="action(row,'test')">测试连接</AppButton><AppButton variant="primary" size="sm" :disabled="Boolean(busy)||!row.tested_at||row.state==='syncing'" @click="action(row,'sync')">开始同步</AppButton><AppButton variant="ghost" size="sm" @click="history(row)">同步记录</AppButton><AppButton v-if="row.mode==='demo'" variant="ghost" size="sm" :disabled="Boolean(busy)||row.state==='syncing'" @click="switchVersion(row)">切换演示版本</AppButton></div></article></div><AppEmpty v-else title="尚未配置外部连接" description="选择系统并保存配置，然后验证连接。"/></AppCard>
+  </div>
+  <AppDialog :open="Boolean(records)" title="同步记录" :description="recordConnection?.connection_name||''" width="680px" @close="records=null"><div class="external__history"><article v-for="record in records" :key="record.sync_id"><strong>{{{completed:'已发布',failed:'未发布',pending:'等待处理',processing:'处理中',validating:'校验中',indexing:'发布核验'}[record.task_state]||record.state}}</strong><p>{{record.remote_version||'未读取版本'}} · {{new Date(record.started_at).toLocaleString('zh-CN')}}</p><p v-if="record.error" role="alert">{{record.error}}</p><p v-if="record.summary">新增 {{record.summary.created||0}} 个 / 更新 {{record.summary.updated||0}} 个</p><AppButton v-if="record.task_state==='completed'" variant="outline" size="sm" @click="records=null;openCatalogBatch(record.batch_id)">查看商品</AppButton></article><AppEmpty v-if="records?.length===0" title="暂无同步记录"/></div></AppDialog>
+ </div>
+</template>
+<style scoped>
+.external{gap:20px}.external__intro{display:flex;gap:18px;align-items:center;justify-content:space-between}.external__intro p{font-size:12px;color:var(--ink-muted);margin:0;line-height:1.7}.external__workbench{display:grid;grid-template-columns:240px minmax(0,1fr);gap:22px}.external__providers{display:grid;align-content:start;gap:8px;max-height:560px;overflow:auto}.external__providers input{width:100%;padding:9px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:5px;margin-bottom:8px}.external__providers button{text-align:left;padding:12px;border:1px solid transparent;border-radius:5px}.external__providers button.is-selected{border-color:var(--seal-line);background:var(--seal-wash)}.external__providers strong{display:block;font-size:12px;font-weight:500}.external__providers small{display:block;margin-top:5px;color:var(--ink-muted);font-size:10px;line-height:1.5}.external__config{display:grid;gap:18px;align-content:start}.external__config header,.external__connections header{display:flex;justify-content:space-between;gap:18px}.external__config header,.external__connections header{align-items:flex-start}.external__config h3{font-size:17px;margin:0 0 5px;font-weight:500}.external__config header p{margin:0;font-size:11px;color:var(--ink-muted)}.external__config fieldset{border:0;margin:0;padding:0}.external__fields{display:grid;grid-template-columns:1fr 1fr;gap:18px}.external__note{padding:12px;border:1px solid var(--line);border-radius:5px;line-height:1.7;color:var(--ink-muted);font-size:12px;margin:0}.external__connections{display:grid;gap:16px}.external__connections article{padding:16px;border:1px solid var(--line);border-radius:6px}.external__connections strong{font-size:14px;font-weight:500}.external__connections small{display:block;color:var(--ink-muted);font-size:11px;margin-top:6px}.external__connections p,.external__history p{font-size:12px;color:var(--ink-muted);line-height:1.6;margin:12px 0}.external__actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.external__history article{padding:12px 0;border-bottom:1px solid var(--line)}@media(max-width:1000px){.external__workbench{grid-template-columns:180px 1fr}.external__fields{grid-template-columns:1fr}}@media(max-width:650px){.external__workbench{grid-template-columns:1fr}.external__providers{max-height:220px}.external__intro{align-items:flex-start;flex-direction:column}.external__actions{gap:6px}}
 </style>

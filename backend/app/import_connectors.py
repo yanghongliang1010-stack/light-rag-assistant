@@ -201,6 +201,10 @@ def import_capabilities() -> dict[str, object]:
 
 def connector_definition(connector_key: str) -> dict[str, object] | None:
     """按稳定键解析一个目录项，仅供本地连接草稿校验使用。"""
+    from app.external_providers import DEMO_CONNECTOR, DEMO_CONNECTOR_KEY
+
+    if connector_key == DEMO_CONNECTOR_KEY:
+        return dict(DEMO_CONNECTOR)
     for connector in _CONNECTORS:
         if connector["key"] == connector_key:
             return {
@@ -216,6 +220,12 @@ def connector_definition(connector_key: str) -> dict[str, object] | None:
 
 def manual_upload_profile(profile_key: str) -> dict[str, object] | None:
     """按稳定键解析上传资料类型，避免连接草稿接收未知领域。"""
+    if profile_key == "product_catalog":
+        return {
+            "key": "product_catalog",
+            "schema_version": "qa-core-product-catalog-v1",
+            "entity_kinds": ["PRODUCT_MASTER"],
+        }
     for profile in _MANUAL_UPLOAD_PROFILES:
         if profile["key"] == profile_key:
             return dict(profile)

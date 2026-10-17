@@ -43,13 +43,24 @@ from app.mixed_analysis import (
 from app.observability import log_event
 from app.product_performance import ProductPerformanceSnapshotService
 from app.retrieval import SearchResult
-from app.routing import Intent, RouteDecision, route_question
+from app.routing import (
+    TREND_RANGE_PATTERN,
+    Intent,
+    RouteDecision,
+    _mock_inventory_snapshot_enabled,
+    route_question,
+)
 from app.structured_metrics import (
+    CRM_METRIC_AGGREGATIONS,
+    FINANCE_METRIC_AGGREGATIONS,
+    RETAIL_METRIC_AGGREGATIONS,
     ControlledMetricQueryService,
     MetricEvidence,
     StructuredMetricError,
     render_metric_query_result,
+    render_trend_query_result,
 )
+from app.tool_registry import ToolAccessContext, create_read_only_tool_registry
 from app.tools import choose_tool, execute_tool
 
 _AFTERSALES_RULE_PHRASES = (
@@ -104,6 +115,8 @@ class EcommerceAssistant:
         memory: ConversationMemory,
         *,
         structured_metrics: ControlledMetricQueryService | None = None,
+        finance_metrics: ControlledMetricQueryService | None = None,
+        crm_metrics: ControlledMetricQueryService | None = None,
         authorized_rag: AuthorizedRagService | None = None,
         mixed_analysis: MixedAnalysisService | None = None,
         mixed_evidence_composer: MixedEvidenceComposer | None = None,
@@ -114,6 +127,8 @@ class EcommerceAssistant:
         self.commerce = commerce
         self.memory = memory
         self.structured_metrics = structured_metrics
+        self.finance_metrics = finance_metrics
+        self.crm_metrics = crm_metrics
         self.authorized_rag = authorized_rag
         self.mixed_analysis = mixed_analysis
         self.mixed_evidence_composer = mixed_evidence_composer
@@ -137,8 +152,17 @@ class EcommerceAssistant:
             result = self._human_confirmation(session_id, question, resolved, decision)
         elif decision.intent == Intent.SYSTEM_INFO:
             result = self._system_info(session_id, question, resolved, decision)
-        elif decision.intent == Intent.STRUCTURED_METRIC:
+        elif decision.intent in {
+            Intent.STRUCTURED_METRIC,
+            Intent.TREND_METRIC,
+            Intent.FINANCE_METRIC,
+            Intent.CRM_METRIC,
+        }:
             result = self._structured_metric(session_id, question, resolved, decision)
+        elif decision.intent in {Intent.EXPENSE_QUERY, Intent.LEAD_QUERY, Intent.REFUND_QUERY}:
+            result = self._native_unavailable(
+                session_id, question, resolved, decision, "SNAPSHOT_SERVICE_NOT_CONFIGURED"
+            )
         elif decision.intent == Intent.RAG_DOCUMENT:
             result = self._rag_document(session_id, question, resolved, decision)
         elif decision.intent == Intent.MIXED_ANALYSIS:
@@ -152,6 +176,8 @@ class EcommerceAssistant:
             result = self._document_management(session_id, question, resolved, decision)
         elif decision.intent == Intent.PRODUCT_QUERY:
             result = self._product_query(session_id, question, resolved, decision)
+        elif decision.intent == Intent.INVENTORY_QUERY:
+            result = self._inventory_query(session_id, question, resolved, decision)
         elif decision.intent == Intent.PRODUCT_ANALYSIS:
             result = self._product_analysis(session_id, question, resolved, decision)
         elif decision.intent == Intent.ORDER_QUERY:
@@ -298,16 +324,39 @@ class EcommerceAssistant:
             sources=rag_result.sources,
             answer_mode="authorized_rag",
             retrieval_mode=rag_result.evidence.retrieval_mode,
+            rerank_applied=True,
             rag_evidence=rag_result.evidence,
         )
 
     def _structured_metric(
         self, session_id: str, question: str, resolved: str, decision: RouteDecision
     ) -> AssistantResult:
-        if self.structured_metrics is None:
-            return self._formal_route_boundary(session_id, question, resolved, decision)
+        service, tool_name, allowed_metrics = {
+            Intent.STRUCTURED_METRIC: (
+                self.structured_metrics,
+                "query_metric",
+                RETAIL_METRIC_AGGREGATIONS,
+            ),
+            Intent.TREND_METRIC: (
+                self.structured_metrics,
+                "query_metric",
+                RETAIL_METRIC_AGGREGATIONS,
+            ),
+            Intent.FINANCE_METRIC: (
+                self.finance_metrics,
+                "query_finance_metric",
+                FINANCE_METRIC_AGGREGATIONS,
+            ),
+            Intent.CRM_METRIC: (self.crm_metrics, "query_crm_metric", CRM_METRIC_AGGREGATIONS),
+        }[decision.intent]
+        if service is None:
+            return self._native_unavailable(
+                session_id, question, resolved, decision, "METRIC_SERVICE_NOT_CONFIGURED"
+            )
         try:
-            metric_result = self.structured_metrics.execute_question(resolved)
+            metric_result = service.execute_question(resolved)
+            if metric_result.plan.metric not in allowed_metrics:
+                raise StructuredMetricError("METRIC_NOT_ALLOWLISTED")
         except StructuredMetricError as error:
             boundary = structured_error_boundary(str(error))
             self.memory.record(session_id, question, boundary.answer)
@@ -319,15 +368,48 @@ class EcommerceAssistant:
                 answer_mode=boundary.answer_mode,
                 degraded_reason=boundary.reason_code,
             )
-        answer = render_metric_query_result(metric_result)
+        # Domain intents remain finance/CRM even when their validated SQL plan
+        # covers a near-N-day trend, so presentation follows the question scope.
+        is_trend = TREND_RANGE_PATTERN.search(resolved) is not None
+        answer = (
+            render_trend_query_result(metric_result)
+            if is_trend
+            else render_metric_query_result(metric_result)
+        )
         self.memory.record(session_id, question, answer)
         return self._result(
             answer,
             decision,
             session_id,
             resolved,
-            answer_mode="controlled_metric",
+            tool_name=tool_name,
+            tool_names=(tool_name,),
+            answer_mode="controlled_trend" if is_trend else "controlled_metric",
             metric_evidence=metric_result.evidence,
+        )
+
+    def _native_unavailable(
+        self,
+        session_id: str,
+        question: str,
+        resolved: str,
+        decision: RouteDecision,
+        reason_code: str,
+    ) -> AssistantResult:
+        boundary = unavailable_boundary(reason_code)
+        answer = (
+            "当前无法回答：该业务域的指标查询服务未配置。"
+            if reason_code == "METRIC_SERVICE_NOT_CONFIGURED"
+            else boundary.answer
+        )
+        self.memory.record(session_id, question, answer)
+        return self._result(
+            answer,
+            decision,
+            session_id,
+            resolved,
+            answer_mode=boundary.answer_mode,
+            degraded_reason=boundary.reason_code,
         )
 
     def _formal_route_boundary(
@@ -381,7 +463,7 @@ class EcommerceAssistant:
     ) -> AssistantResult:
         """解释当前能力边界，不依赖知识库或触发模型调用。"""
         answer = (
-            "我是 QA Core 零售运营助手。涉及“结构化经营数据 + 已授权运营资料”的"
+            "我是优点智能AI辅助系统的零售运营助手。涉及“结构化经营数据 + 已授权运营资料”的"
             "混合问答，当前使用 DeepSeek deepseek-v4-flash 组织已验证证据；"
             "商品、订单、销量和销售额等事实仍由本地受控数据与规则计算，不由模型猜测。\n\n"
             "你可以直接问：指定日期的销售额或销量、商品或订单查询、已发布的运营规则与 SOP。"
@@ -438,7 +520,7 @@ class EcommerceAssistant:
             shown = products[:3]
             answer = (
                 "；".join(
-                    f"{item.product_id} {item.name}，价格 {item.price:.2f} 元，库存 {item.stock}，状态 {item.status}"
+                    f"{item.product_id} {item.name}，价格 {item.price:.2f} 元，库存 {item.stock if item.stock is not None else '暂无快照'}，状态 {item.status}"
                     for item in shown
                 )
                 + f"。数据来源：{self.commerce.catalog_source_label}。"
@@ -453,6 +535,78 @@ class EcommerceAssistant:
             tool_name="get_product" if product_id else "search_products",
             tool_names=("get_product",) if product_id else ("search_products",),
             tool_argument=product_id or question,
+        )
+
+    def _inventory_query(
+        self, session_id: str, question: str, resolved: str, decision: RouteDecision
+    ) -> AssistantResult:
+        # A catalog's stock field is only a snapshot in explicitly enabled
+        # public Mock modes. Recheck here so a stale route cannot bypass it.
+        if self.commerce.catalog_source != "database" and (
+            not _mock_inventory_snapshot_enabled() or self.commerce.catalog_source != "bundled"
+        ):
+            return self._native_unavailable(
+                session_id, question, resolved, decision, "MISSING_INVENTORY_SNAPSHOT"
+            )
+        if self.commerce.catalog_source == "database" and not any(
+            item.stock is not None for item in self.commerce.list_products()
+        ):
+            return self._native_unavailable(
+                session_id, question, resolved, decision, "MISSING_INVENTORY_SNAPSHOT"
+            )
+        registry = create_read_only_tool_registry(
+            commerce=self.commerce,
+            structured_metrics=self.structured_metrics,
+            finance_metrics=self.finance_metrics,
+            crm_metrics=self.crm_metrics,
+            authorized_rag=self.authorized_rag,
+        )
+        result = registry.execute(
+            "list_inventory", {}, context=ToolAccessContext(actor_role="owner")
+        )
+        if not result.success or result.data is None:
+            return self._native_unavailable(
+                session_id,
+                question,
+                resolved,
+                decision,
+                result.error_code or "TOOL_EXECUTION_UNAVAILABLE",
+            )
+        items = result.data["items"]
+        if items:
+            entries = "\n".join(
+                f"- {item['product_id']} {item['name']}：库存 {item['stock']}，状态 {item['status']}"
+                for item in items
+            )
+            label = (
+                "已发布库存快照"
+                if self.commerce.catalog_source == "database"
+                else "公开合成库存快照"
+            )
+            answer = f"{label}（展示 {len(items)} 项）：\n{entries}"
+        else:
+            answer = (
+                "已提供快照的商品中没有可用库存。"
+                if self.commerce.catalog_source == "database"
+                else "公开合成库存快照中没有可用库存。"
+            )
+        answer += (
+            f"\n\n来源：{result.data['source_system']}；"
+            f"版本：{result.data['data_version_key']}。"
+            + (
+                "这是已提供的库存快照，不表示实时库存。"
+                if self.commerce.catalog_source == "database"
+                else "仅用于公开合成测试。"
+            )
+        )
+        self.memory.record(session_id, question, answer)
+        return self._result(
+            answer,
+            decision,
+            session_id,
+            resolved,
+            tool_name="list_inventory",
+            tool_names=("list_inventory",),
         )
 
     def _product_analysis(

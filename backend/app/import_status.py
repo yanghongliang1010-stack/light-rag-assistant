@@ -11,10 +11,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.engine import Engine
 
-from app.import_models import import_failure_report, import_task, import_task_checkpoint
+from app.import_models import (
+    import_failure_report,
+    import_file,
+    import_task,
+    import_task_checkpoint,
+)
 from app.ingestion_checkpoints import (
     CANDIDATE_VERSION_ALLOCATED,
     INDEX_REQUIREMENT_DECIDED,
@@ -85,6 +90,7 @@ class ImportTaskStatus:
     recommended_action: str | None
     can_retry: bool
     can_cancel: bool
+    target_module: str | None = None
 
 
 class ImportStatusService:
@@ -93,16 +99,55 @@ class ImportStatusService:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
 
-    def list_for_user(self, user_id: str, *, limit: int = 20) -> list[ImportTaskStatus]:
+    def list_for_user(
+        self,
+        user_id: str,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+        state_filter: str = "",
+        query: str = "",
+    ) -> list[ImportTaskStatus]:
         if not 1 <= limit <= 50:
             raise ValueError("IMPORT_STATUS_LIMIT_REJECTED")
+        if type(offset) is not int or not 0 <= offset <= 100_000 or len(query) > 128:
+            raise ValueError("IMPORT_STATUS_LIMIT_REJECTED")
+        statement = select(import_task).where(import_task.c.created_by_user_id == user_id)
+        if state_filter == "active":
+            statement = statement.where(
+                import_task.c.state.in_(["pending", "validating", "processing", "indexing"])
+            )
+        elif state_filter == "cancelled":
+            statement = statement.where(import_task.c.failure_code == "CANCELLED_BY_OWNER")
+        elif state_filter == "failed":
+            statement = statement.where(
+                import_task.c.state == "failed",
+                or_(
+                    import_task.c.failure_code.is_(None),
+                    import_task.c.failure_code != "CANCELLED_BY_OWNER",
+                ),
+            )
+        elif state_filter == "completed":
+            statement = statement.where(import_task.c.state == "completed")
+        elif state_filter not in {"", "all"}:
+            raise ValueError("IMPORT_STATUS_FILTER_REJECTED")
+        if query:
+            statement = statement.where(
+                or_(
+                    import_task.c.task_id.contains(query, autoescape=True),
+                    import_task.c.batch_id.contains(query, autoescape=True),
+                )
+            )
         with self.engine.connect() as connection:
             tasks = (
                 connection.execute(
-                    select(import_task)
-                    .where(import_task.c.created_by_user_id == user_id)
-                    .order_by(import_task.c.created_at.desc(), import_task.c.attempt_no.desc())
+                    statement.order_by(
+                        import_task.c.created_at.desc(),
+                        import_task.c.attempt_no.desc(),
+                        import_task.c.task_id.desc(),
+                    )
                     .limit(limit)
+                    .offset(offset)
                 )
                 .mappings()
                 .all()
@@ -111,6 +156,11 @@ class ImportStatusService:
 
     def _status_for_task(self, connection, task) -> ImportTaskStatus:
         task_id = str(task["task_id"])
+        kinds = set(
+            connection.execute(
+                select(import_file.c.entity_kind).where(import_file.c.batch_id == task["batch_id"])
+            ).scalars()
+        )
         checkpoints = (
             connection.execute(
                 select(
@@ -155,7 +205,7 @@ class ImportStatusService:
             state_changed_at=task["state_changed_at"],
             finished_at=task["finished_at"],
             completed_step_count=len(completed_steps),
-            total_step_count=len(_CHECKPOINTS),
+            total_step_count=len(_CHECKPOINTS) - (1 if kinds == {"PRODUCT_MASTER"} else 0),
             latest_completed_step=completed_steps[-1] if completed_steps else None,
             completed_steps=completed_steps,
             failed_step=(
@@ -167,4 +217,5 @@ class ImportStatusService:
             recommended_action=str(report["recommended_action"]) if report is not None else None,
             can_retry=(state == "failed" and not cancelled and int(task["attempt_no"]) < 3),
             can_cancel=state == "pending",
+            target_module="catalog" if "PRODUCT_MASTER" in kinds else None,
         )

@@ -1,162 +1,49 @@
-/*
- * QA Core 模块说明：frontend/src/styles/tokens.css
- * 模块职责：承载运营控制台的应用装配、状态或样式逻辑。
- * 主要流程：由前端或本地运行时装配并完成受控交互。
- * 使用边界：不承载未授权的数据访问或业务决策。
- */
-/*
- * QA Core 设计令牌（唯一来源）。
- *
- * 方向：暖米白纸感 + 陶土橙，去饱和、低对比装饰、无渐变无发光，
- * 靠留白、细分隔线与字重层级建立“精装台账”的高级感。
- * 任何组件只允许引用这里的令牌，不得写死颜色、字号或间距。
- */
-
+/* Spatial Atelier: daylight coral/raspberry/butter and dusk graphite/copper/jade.
+ * Legacy semantic token names remain compatible with the existing business components. */
 :root {
-  /* —— 底色与面板：纸感层级，从上到下逐渐下沉 —— */
-  --canvas: #f6f1e7;
-  --canvas-deep: #efe7d9;
-  --surface: #fffdfa;
-  --surface-warm: #fbf7f0;
-  --surface-sunk: #f2eadc;
-  --surface-hover: #f7f0e4;
-
-  /* —— 文字：深咖啡，永远不用纯黑 —— */
-  --ink: #2a231d;
-  --ink-soft: #574a3f;
-  --ink-muted: #8a7a6b;
-  --ink-faint: #a89a8b;
-  --ink-inverse: #fdf8f0;
-
-  /* —— 分隔线与描边：暖灰亚麻色 —— */
-  --line: #e6dbc9;
-  --line-soft: #efe6d8;
-  --line-strong: #d5c4a9;
-
-  /* —— 主色：陶土橙（主要动作、当前项、强调） —— */
-  --clay: #c4653b;
-  --clay-deep: #a04f2b;
-  --clay-soft: #f5e4d8;
-  --clay-line: #e0bda6;
-
-  /* —— 语义色：橄榄绿 / 琥珀 / 砖红，全部去饱和 —— */
-  --olive: #6e7f52;
-  --olive-soft: #e9eddc;
-  --olive-line: #cbd4b4;
-  --amber: #a97a24;
-  --amber-soft: #f6ead1;
-  --amber-line: #e0c795;
-  --brick: #a8442f;
-  --brick-soft: #f6e0d8;
-  --brick-line: #e0b6a8;
-  --slate: #6b6f76;
-  --slate-soft: #ecebe8;
-
-  /* —— 图表与进度用的中性阶梯 —— */
-  --step-1: #c4653b;
-  --step-2: #d08a5f;
-  --step-3: #c9a173;
-  --step-4: #a9a487;
-  --step-5: #8d9184;
-
-  /* —— 字体：衬线用于标题与大数字，无衬线用于界面正文 —— */
-  --font-serif: "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, "Times New Roman", serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue",
-    "Microsoft YaHei", sans-serif;
-  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
-
-  --text-xs: 11.5px;
-  --text-sm: 12.5px;
-  --text-base: 13.5px;
-  --text-md: 15px;
-  --text-lg: 17px;
-  --text-xl: 21px;
-  --text-2xl: 27px;
-  --text-3xl: 34px;
-
-  --leading-tight: 1.28;
-  --leading-snug: 1.45;
-  --leading-normal: 1.62;
-  --leading-relaxed: 1.78;
-
-  --tracking-wide: 0.08em;
-  --tracking-tight: -0.01em;
-
-  /* —— 间距刻度 —— */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-7: 32px;
-  --space-8: 40px;
-  --space-9: 56px;
-
-  /* —— 形状：克制圆角 + 暖色极浅阴影 —— */
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
-  --radius-pill: 999px;
-
-  --shadow-hair: 0 1px 2px rgba(74, 52, 34, 0.05);
-  --shadow-card: 0 1px 2px rgba(74, 52, 34, 0.05), 0 10px 28px -22px rgba(74, 52, 34, 0.5);
-  --shadow-pop: 0 2px 6px rgba(74, 52, 34, 0.08), 0 22px 48px -26px rgba(74, 52, 34, 0.55);
-
-  /* —— 动效：短、稳、无弹跳 —— */
-  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
-  --dur-fast: 120ms;
-  --dur: 170ms;
-  --dur-slow: 260ms;
-
-  /* —— 布局刻度 —— */
-  --rail-width: 232px;
-  --rail-width-compact: 68px;
-  --aside-width: 272px;
-  --topbar-height: 62px;
-  --content-max: 1560px;
-
-  /* —— 可访问性 —— */
-  --focus-ring: 0 0 0 3px rgba(196, 101, 59, 0.28);
+  color-scheme: light;
+  --app-background-opacity: 1;
+  --app-surface-alpha: 1;
+  --paper: rgb(249 244 237 / var(--app-surface-alpha));
+  --paper-deep: rgb(251 228 207 / var(--app-surface-alpha));
+  --surface: rgb(255 253 249 / var(--app-surface-alpha));
+  --surface-warm: rgb(255 247 235 / var(--app-surface-alpha));
+  --surface-sunk: rgb(244 238 230 / var(--app-surface-alpha));
+  --surface-hover: #f7eee4;
+  --ink: #342c27; --ink-soft: #605348; --ink-muted: #716458; --ink-faint: #77685c; --ink-inverse: #fff;
+  --line: #e0d4c6; --line-soft: #eee5db; --line-strong: #cbbbAA;
+  --seal: #bd472b; --seal-deep: #9d3520; --seal-wash: #fce9df; --seal-line: #ecc1aa; --seal-solid: #bd472b; --seal-ink: #fff;
+  --citron: #ffd56d; --pink: #ef477d; --stage-blue: #fa6236; --stage-ink: #fff8ed; --cyan: #167e90; --cyan-soft: #e4f8fa; --coral: #ed7456; --coral-soft: #fff0e9; --orbit-halo: #ef477d;
+  --olive: #187d70; --olive-soft: #e6f6f1; --olive-line: #bfe4db;
+  --amber: #a06524; --amber-soft: #fff3e5; --amber-line: #ebd2b0;
+  --brick: #b34355; --brick-soft: #fff0f2; --brick-line: #efc4cc;
+  --slate: #836351; --slate-soft: #eef0f7;
+  --step-1: #fa6236; --step-2: #8d80f3; --step-3: #167e90; --step-4: #ed7456; --step-5: #868ca4;
+  --rail-bg: #fff8ed; --rail-surface: #fff0df; --rail-text: #3b2219; --rail-muted: #565663; --rail-line: #dcbda7; --rail-active: #fa6236; --rail-bookmark: #fa6236;
+  --font-sans: "Avenir Next", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  --font-serif: var(--font-sans); --font-display: var(--font-sans);
+  --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 16px; --text-lg: 18px; --text-xl: 20px; --text-2xl: 24px; --text-3xl: 30px; --text-hero: clamp(30px, 3.3vw, 48px);
+  --leading-tight: 1.28; --leading-snug: 1.45; --leading-normal: 1.62; --leading-relaxed: 1.78;
+  --tracking-wide: .025em; --tracking-tight: -.025em;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px; --space-9: 56px;
+  --radius-sm: 8px; --radius: 8px; --radius-lg: 12px; --radius-pill: 999px;
+  --shadow-hair: none; --shadow-card: none; --shadow-pop: 0 12px 36px rgb(54 36 19 / .17);
+  --ease: cubic-bezier(.2,.7,.3,1); --ease-stamp: cubic-bezier(.16,1,.3,1); --dur-fast: 120ms; --dur: 180ms; --dur-slow: 320ms;
+  --rail-width: 192px; --rail-width-compact: 68px; --aside-width: 240px; --topbar-height: 68px; --content-max: 1440px;
+  --focus-ring: 0 0 0 3px rgb(189 71 43 / .18);
 }
-
-/* 个人中心保存为“深色”时仅切换设计令牌，不改变组件结构或业务数据。 */
 :root[data-theme="dark"] {
-  --canvas: #201d1a;
-  --canvas-deep: #29241f;
-  --surface: #2b2723;
-  --surface-warm: #302a25;
-  --surface-sunk: #201d1a;
-  --surface-hover: #393129;
-  --ink: #f2e9dc;
-  --ink-soft: #ddcfbf;
-  --ink-muted: #b5a594;
-  --ink-faint: #958574;
-  --ink-inverse: #2a231d;
-  --line: #4d4136;
-  --line-soft: #3b332c;
-  --line-strong: #6c5a49;
-  --clay: #d57a4f;
-  --clay-deep: #e7a078;
-  --clay-soft: #483329;
-  --clay-line: #895d47;
-  --olive: #b2c58e;
-  --olive-soft: #36402b;
-  --olive-line: #667653;
-  --amber: #e0b76b;
-  --amber-soft: #4b3c22;
-  --amber-line: #8a6a38;
-  --brick: #e18470;
-  --brick-soft: #4e2e29;
-  --brick-line: #8e5146;
-  --slate: #c0c4cc;
-  --slate-soft: #34363a;
+  color-scheme: dark;
+  --paper: rgb(25 34 30 / var(--app-surface-alpha)); --paper-deep: rgb(27 37 32 / var(--app-surface-alpha));
+  --surface: rgb(36 46 40 / var(--app-surface-alpha)); --surface-warm: rgb(41 51 45 / var(--app-surface-alpha)); --surface-sunk: rgb(27 37 32 / var(--app-surface-alpha)); --surface-hover: #344239;
+  --ink: #f5f0e5; --ink-soft: #dbddd0; --ink-muted: #b6c0b5; --ink-faint: #aab5a9;
+  --line: #566255; --line-soft: #3b493e; --line-strong: #707b6d;
+  --seal: #ffac73; --seal-deep: #ffb789; --seal-wash: #503b2d; --seal-line: #8b5c39; --seal-solid: #ed9a66; --seal-ink: #2c2017;
+  --orbit-halo: #33463c; --cyan: #81ddcc; --cyan-soft: #243f35; --coral: #ffac73; --coral-soft: #503b2d;
+  --olive: #73d5bf; --olive-soft: #243f3d; --olive-line: #3d665e; --amber: #e9bb7d; --amber-soft: #433c31; --amber-line: #75634a; --brick: #f699ab; --brick-soft: #48313f; --brick-line: #724657; --slate: #b6c0b5; --slate-soft: #344339;
 }
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; } }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --dur-fast: 0ms;
-    --dur: 0ms;
-    --dur-slow: 0ms;
-  }
-}
+:root { --environment: #f4c7aa; --glass-surface: rgb(255 246 228 / calc(var(--app-surface-alpha) * .83)); --glass-line: rgb(255 255 255 / .78); --glass-shadow: 0 18px 60px rgb(141 65 25 / .1), inset 0 1px 0 #fff9; --room-highlight: #fff0c9; --room-accent: #ef477d; }
+:root[data-theme="dark"] { --environment: #1d2421; --glass-surface: rgb(42 51 44 / calc(var(--app-surface-alpha) * .87)); --glass-line: rgb(228 235 210 / .2); --glass-shadow: 0 18px 60px #0005, inset 0 1px 0 #ffffff12; --room-highlight: #546851; --room-accent: #b07b51; --pink: #9f7660; --citron: #d5d9ad; }

@@ -183,7 +183,9 @@ def _skill_detail(agent_key: str, skill_name: str) -> AgentSkillDetail:
 
 
 def _read_skill_content(agent_key: str, skill_name: str) -> str:
-    document = SKILLS_ROOT / agent_key / skill_name / "SKILL.md"
+    # 原运行规则文件为 SKILL.md；发布仓库仅保留 README.md。
+    # document = SKILLS_ROOT / agent_key / skill_name / "SKILL.md"
+    document = SKILLS_ROOT / agent_key / skill_name / "SKILL.rule"
     try:
         return document.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
@@ -191,7 +193,9 @@ def _read_skill_content(agent_key: str, skill_name: str) -> str:
 
 
 def _parse_skill_detail(agent_key: str, skill_name: str, content: str) -> AgentSkillDetail:
-    document = SKILLS_ROOT / agent_key / skill_name / "SKILL.md"
+    # 原运行规则文件为 SKILL.md；发布仓库仅保留 README.md。
+    # document = SKILLS_ROOT / agent_key / skill_name / "SKILL.md"
+    document = SKILLS_ROOT / agent_key / skill_name / "SKILL.rule"
     lines = content.splitlines()
     trigger_description = next(
         (

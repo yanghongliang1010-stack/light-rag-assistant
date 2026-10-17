@@ -44,8 +44,10 @@ class AuthorizedRagServiceTests(unittest.TestCase):
         result = self.service.search("七天内能退货吗")
 
         self.assertEqual(result.evidence.knowledge_base_version_key, "kb-public-synthetic-v1")
-        self.assertEqual(result.evidence.retrieval_mode, "authorized_local_tfidf_parent_child_v2")
-        self.assertEqual(len(result.sources), 1)
+        self.assertEqual(
+            result.evidence.retrieval_mode, "authorized_local_bm25_tfidf_rrf_parent_child_v4"
+        )
+        self.assertLessEqual(len(result.sources), 3)
         self.assertEqual(result.sources[0].source, "public-after-sales-sop-v1.txt")
         self.assertEqual(
             result.sources[0].document_version_id,
@@ -62,7 +64,7 @@ class AuthorizedRagServiceTests(unittest.TestCase):
         self.assertIn("没有足够信息", result.text)
         self.assertIn("kb-public-synthetic-v1", result.text)
 
-    def test_search_renders_only_the_most_relevant_excerpt(self) -> None:
+    def test_search_orders_primary_evidence_and_returns_up_to_top_k(self) -> None:
         service = AuthorizedRagService(
             PublishedKnowledgeBase(
                 knowledge_base_version_id="00000000-0000-4000-8000-000000000030",
@@ -93,7 +95,7 @@ class AuthorizedRagServiceTests(unittest.TestCase):
 
         result = service.search("直播结束后如何进行运营复盘？")
 
-        self.assertEqual(len(result.sources), 1)
+        self.assertLessEqual(len(result.sources), 3)
         self.assertEqual(result.sources[0].source, "public-live-review-sop-v1.txt")
         self.assertIn("运营复盘", result.text)
         self.assertIn("售后申请提交后", result.text)

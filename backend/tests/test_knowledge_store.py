@@ -223,7 +223,7 @@ class KnowledgeStoreTests(unittest.TestCase):
         self.assertIn("图片说明：", result.sources[0].text)
         self.assertEqual(
             result.evidence.retrieval_contract_version,
-            "retrieval-local-sparse-tfidf-vector-parent-child-v3",
+            "retrieval-local-sparse-tfidf-vector-parent-child-v4",
         )
 
     def test_persists_version_scoped_chunking_configuration(self) -> None:
@@ -299,7 +299,7 @@ class KnowledgeStoreTests(unittest.TestCase):
         self.assertTrue(all(isinstance(vector, dict) for vector in child_vectors))
         self.assertEqual(
             result.evidence.retrieval_mode,
-            "authorized_local_sparse_tfidf_vector_parent_child_v3",
+            "authorized_local_bm25_sparse_tfidf_rrf_parent_child_v4",
         )
         self.assertEqual(len(result.sources), 1)
         self.assertLessEqual(len(result.sources[0].text), 240)

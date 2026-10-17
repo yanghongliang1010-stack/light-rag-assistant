@@ -1,2 +1,4 @@
 # Single installation entry point. All direct versions are fixed in requirements.lock.
+# Original installation: -r requirements.lock
+-c requirements-security.constraints
 -r requirements.lock

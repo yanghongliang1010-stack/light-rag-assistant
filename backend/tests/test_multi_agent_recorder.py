@@ -165,8 +165,19 @@ class MultiAgentRunRecorderTests(unittest.TestCase):
             raw = connection.execute(agent_run.select()).mappings().one()
             step_row = connection.execute(agent_run_step.select()).mappings().first()
             metric_rows = connection.execute(operational_metric_point.select()).mappings().all()
-        body_text = " ".join(str(value) for value in raw.values())
-        step_text = " ".join(str(value) for value in step_row.values())
+        # 原断言将随机UUID及毫秒计时也作为正文，偶然包含190时会误报。
+        # body_text = " ".join(str(value) for value in raw.values())
+        # step_text = " ".join(str(value) for value in step_row.values())
+        body_text = " ".join(
+            str(value)
+            for key, value in raw.items()
+            if isinstance(value, str) and not key.endswith("_id")
+        )
+        step_text = " ".join(
+            str(value)
+            for key, value in step_row.items()
+            if isinstance(value, str) and not key.endswith("_id")
+        )
         # point_id 是随机 UUID；不能把它当作业务文本参与子串断言，避免偶发
         # 命中业务数字。指标表唯一允许承载文本的字段必须始终不含正文。
         metric_text = " ".join(

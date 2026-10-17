@@ -178,9 +178,9 @@ class ReleaseGovernanceStore:
         safe_baseline_summary = _safe_summary(baseline_summary or {})
         with self.engine.begin() as connection:
             existing = connection.execute(
-                select(agent_release_candidate.c.release_id).where(
-                    agent_release_candidate.c.workflow_key == workflow_key
-                )
+                select(agent_release_candidate.c.release_id)
+                .where(agent_release_candidate.c.workflow_key == workflow_key)
+                .limit(1)
             ).scalar_one_or_none()
             if existing is not None:
                 raise ReleaseGovernanceError("RELEASE_BOOTSTRAP_ALREADY_INITIALIZED")

@@ -16,7 +16,10 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.engine import Engine
 
+from app.catalog_csv import CatalogError
+from app.catalog_service import publish_catalog
 from app.import_models import data_version, import_file, import_task, import_task_checkpoint
+from app.query_response_cache import invalidate_cache_namespace
 
 _COMMON_REQUIRED_PUBLICATION_CHECKPOINTS = {
     "MANIFEST_LOCKED",
@@ -71,6 +74,13 @@ class NoopPublishedVersionCacheCleaner:
         del source_system, retired_data_version_id, published_data_version_id
 
 
+class ResponseCacheCleaner:
+    """只在发布事务提交后失效本机／Redis 回答缓存。"""
+
+    def clear_after_data_publication(self, **_):
+        invalidate_cache_namespace("query-response")
+
+
 @dataclass(frozen=True)
 class PublicationResult:
     task_id: str
@@ -90,12 +100,18 @@ class ImportPublicationService:
         cache_cleaner: PublishedVersionCacheCleaner | None = None,
     ) -> None:
         self.engine = engine
-        self.cache_cleaner = cache_cleaner or NoopPublishedVersionCacheCleaner()
+        self.cache_cleaner = cache_cleaner or ResponseCacheCleaner()
 
-    def publish(self, task_id: str, *, now: datetime | None = None) -> PublicationResult:
+    def publish(
+        self,
+        task_id: str,
+        *,
+        now: datetime | None = None,
+        claim_token: str | None = None,
+    ) -> PublicationResult:
         task_id = str(UUID(task_id))
         current_time = now or datetime.now(UTC)
-        record = self._publish_in_transaction(task_id, current_time)
+        record = self._publish_in_transaction(task_id, current_time, claim_token)
         if record.already_published:
             return PublicationResult(
                 task_id=record.task_id,
@@ -127,7 +143,9 @@ class ImportPublicationService:
             cache_cleanup_state="completed",
         )
 
-    def _publish_in_transaction(self, task_id: str, current_time: datetime) -> "_PublicationRecord":
+    def _publish_in_transaction(
+        self, task_id: str, current_time: datetime, claim_token: str | None
+    ) -> "_PublicationRecord":
         with self.engine.begin() as connection:
             task = (
                 connection.execute(select(import_task).where(import_task.c.task_id == task_id))
@@ -151,6 +169,8 @@ class ImportPublicationService:
                 )
             if task["state"] != "indexing":
                 raise PublicationError("TASK_NOT_READY_TO_PUBLISH")
+            if claim_token is not None and task["claim_token"] != claim_token:
+                raise PublicationError("TASK_CLAIM_LOST")
             self._require_publication_checkpoints(connection, task_id)
             candidate = (
                 connection.execute(
@@ -166,6 +186,10 @@ class ImportPublicationService:
                 raise PublicationError("CANDIDATE_DATA_VERSION_MISSING")
             self._require_no_authorized_documents(connection, task_id)
             source_system = str(candidate["source_system"])
+            try:
+                publish_catalog(connection, candidate, current_time)
+            except CatalogError as error:
+                raise PublicationError("CATALOG_CONFLICT_REQUIRES_PREVIEW") from error
             prior_current = (
                 connection.execute(
                     select(data_version).where(
@@ -201,13 +225,21 @@ class ImportPublicationService:
                     published_at=current_time,
                 )
             )
+            task_conditions = [
+                import_task.c.task_id == task_id,
+                import_task.c.state == "indexing",
+            ]
+            if claim_token is not None:
+                task_conditions.append(import_task.c.claim_token == claim_token)
             transitioned = connection.execute(
                 update(import_task)
-                .where(import_task.c.task_id == task_id, import_task.c.state == "indexing")
+                .where(*task_conditions)
                 .values(
                     state="completed",
                     state_changed_at=current_time,
                     finished_at=current_time,
+                    claim_token=None,
+                    claim_expires_at=None,
                 )
             )
             if transitioned.rowcount != 1:
@@ -256,6 +288,8 @@ class ImportPublicationService:
         )
         if kinds == {"PRODUCT_MASTER", "ORDER_DETAIL"}:
             required = _RETAIL_REQUIRED_PUBLICATION_CHECKPOINTS
+        elif kinds == {"PRODUCT_MASTER"}:
+            required = _COMMON_REQUIRED_PUBLICATION_CHECKPOINTS | {"PRODUCT_SNAPSHOT_STAGED"}
         elif kinds and kinds <= set(_DOMAIN_FACTS_STAGED_CHECKPOINTS):
             required = _COMMON_REQUIRED_PUBLICATION_CHECKPOINTS | {
                 _DOMAIN_FACTS_STAGED_CHECKPOINTS[kind] for kind in kinds

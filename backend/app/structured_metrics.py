@@ -32,7 +32,7 @@ from app.import_models import (
     order_detail_fact,
 )
 from app.query_versions import resolve_current_published_data_version
-from app.routing import TREND_RANGE_PATTERN
+from app.routing import EXPLICIT_DATE_PATTERN, TREND_RANGE_PATTERN
 from app.runtime_reliability import create_runtime_engine
 
 MAX_METRIC_DATE_SCOPE = 31
@@ -154,7 +154,7 @@ class MetricEvidence:
     currency: str | None = None
 
 
-DATE_PATTERN = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
+DATE_PATTERN = EXPLICIT_DATE_PATTERN
 SQL_MARKERS = (";", "--", "/*", "*/")
 METRIC_FORMULAS = {
     MetricName.SALES_AMOUNT: "SUM(recorded_sales_amount) WHERE is_formal_sales_status=true",
@@ -228,7 +228,7 @@ def plan_structured_metric_question(question: str, *, source_system: str) -> Met
         if len(date_matches) != 1:
             raise StructuredMetricError("DATE_SCOPE_NOT_SUPPORTED")
         try:
-            anchor = date.fromisoformat(date_matches[0].replace("/", "-"))
+            anchor = date(*(int(part) for part in re.split(r"[-/]", date_matches[0])))
         except ValueError as error:
             raise StructuredMetricError("DATE_SCOPE_NOT_SUPPORTED") from error
         business_dates = tuple(
@@ -239,7 +239,7 @@ def plan_structured_metric_question(question: str, *, source_system: str) -> Met
             raise StructuredMetricError("DATE_SCOPE_NOT_SUPPORTED")
         try:
             business_dates = tuple(
-                date.fromisoformat(value.replace("/", "-")) for value in date_matches
+                date(*(int(part) for part in re.split(r"[-/]", value))) for value in date_matches
             )
         except ValueError as error:
             raise StructuredMetricError("DATE_SCOPE_NOT_SUPPORTED") from error
@@ -391,9 +391,17 @@ def render_metric_query_result(result: MetricQueryResult) -> str:
         f"公式：{METRIC_FORMULAS[metric]}。",
         f"业务日期：{date_scope}（自然日，两端包含）。",
         f"数据版本：{result.data_version_key}（{result.data_version_id}）；来源系统：{result.plan.source_system}。",
-        "仅纳入已完成或已关闭对应的正式销售状态；当前结果不是实时数据。",
+        f"仅纳入{_status_description(metric)}；当前结果不是实时数据。",
     ]
     return "".join(part for part in parts if part)
+
+
+def _status_description(metric: MetricName) -> str:
+    if metric == MetricName.EXPENSE_AMOUNT:
+        return "正式报销状态对应记录"
+    if metric in {MetricName.LEAD_COUNT, MetricName.PIPELINE_AMOUNT}:
+        return "正式线索状态对应记录"
+    return "已完成或已关闭对应的正式销售状态"
 
 
 def _render_comparison(

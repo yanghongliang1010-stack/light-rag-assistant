@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {customizationState as state,setCustomization,setModuleLed,resetCustomization,resetModuleLed,ledSettingsFor} from '../src/state/style-customization.js';
+import {colorName} from '../src/state/color-names.js';
+import {createApiCreativeService} from '../src/services/creative/api-service.js';
+test('自定义主题仅接受完整颜色，非法值恢复默认',()=>{resetCustomization();setCustomization('themeColor','#ABCDEF');assert.equal(state.themeColor,'#abcdef');setCustomization('themeColor','url(fake)');assert.equal(state.themeColor,'');});
+test('界面参数按边界截断，非法密度不进入CSS',()=>{setCustomization('fontSize',100);assert.equal(state.fontSize,16);setCustomization('radius',-2);assert.equal(state.radius,0);setCustomization('ledSpeed','bad');assert.equal(state.ledSpeed,7);setCustomization('density','huge');assert.equal(state.density,'compact');resetCustomization();});
+test('单模块继承、独立设置及恢复不影响其他模块',()=>{resetCustomization();setCustomization('customLedColor','#ffad66');const target={closest:()=>({getAttribute:()=> 'catalog'})};assert.equal(ledSettingsFor(target).color,'#ffad66');setModuleLed('catalog','color','#8cbfff');setModuleLed('catalog','enabled',false);assert.equal(ledSettingsFor(target).enabled,false);assert.equal(state.ledEnabled,true);resetModuleLed('catalog');assert.equal(ledSettingsFor(target).color,'#ffad66');assert.equal(ledSettingsFor(target).enabled,true);resetCustomization();});
+test('非白名单模块与样式不能存入偏好',()=>{setModuleLed('fake','color','#abcdef');setCustomization('css','body{}');assert.equal(state.moduleLed.fake,undefined);assert.equal(state.css,undefined);});
+test('中文色名支持预设、任意选色和继承',()=>{assert.equal(colorName('#e7c98a'),'暖金');assert.equal(colorName(''),'跟随默认颜色');assert.match(colorName('#abc123'),/^自定义.*色系$/);});
+test('工作流删除走真实DELETE，特殊标识安全编码',async()=>{const calls=[];const api=createApiCreativeService({transport:async(url,options)=>{calls.push({url,options});return{id:'a/b',deleted:true};}});await api.deleteWorkflow('a/b');assert.equal(calls[0].url,'/api/v1/creative/workflow-definitions/a%2Fb');assert.equal(calls[0].options.method,'DELETE');});

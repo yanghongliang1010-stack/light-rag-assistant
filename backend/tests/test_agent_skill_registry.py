@@ -27,7 +27,7 @@ class AgentSkillRegistryTests(unittest.TestCase):
             self.assertEqual(agent.skill_names, AGENT_SKILL_ASSIGNMENTS[agent.agent_key])
             self.assertEqual(len(agent.skill_names), 2)
             for skill_name in agent.skill_names:
-                content = (SKILLS_ROOT / agent.agent_key / skill_name / "SKILL.md").read_text(
+                content = (SKILLS_ROOT / agent.agent_key / skill_name / "SKILL.rule").read_text(
                     encoding="utf-8"
                 )
                 self.assertIn(f"name: {agent.agent_key}-{skill_name}", content)
@@ -40,7 +40,7 @@ class AgentSkillRegistryTests(unittest.TestCase):
             self.assertTrue(
                 all(
                     detail.source_path.startswith(f"agent_skills/{agent.agent_key}/")
-                    and detail.source_path.endswith("/SKILL.md")
+                    and detail.source_path.endswith("/SKILL.rule")
                     for detail in details
                 )
             )

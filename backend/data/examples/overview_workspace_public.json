@@ -1,0 +1,453 @@
+{
+  "overview": {
+    "period": "month",
+    "welcome": {
+      "title": "本月经营表现",
+      "description": "每一份增长，都值得被看见。",
+      "amount": 168500,
+      "targetRate": 58
+    },
+    "metrics": [
+      {
+        "id": "orders",
+        "label": "总订单",
+        "value": 248000,
+        "format": "compact",
+        "change": 24,
+        "color": "blue",
+        "icon": "cart",
+        "trend": [
+          34,
+          47,
+          36,
+          25,
+          15,
+          35,
+          27,
+          50,
+          33,
+          21,
+          30
+        ]
+      },
+      {
+        "id": "sales",
+        "label": "总销售额",
+        "value": 47600,
+        "format": "currencyCompact",
+        "change": 14,
+        "color": "lime",
+        "icon": "cart",
+        "trend": [
+          36,
+          30,
+          47,
+          36,
+          26,
+          19,
+          29,
+          22,
+          34,
+          27,
+          44,
+          50,
+          29,
+          35
+        ]
+      },
+      {
+        "id": "visits",
+        "label": "总访问量",
+        "value": 189000,
+        "format": "compact",
+        "change": -3.5,
+        "color": "cyan",
+        "icon": "cart",
+        "trend": [
+          32,
+          30,
+          49,
+          17,
+          23,
+          19,
+          48,
+          31,
+          18,
+          57,
+          42,
+          26,
+          24,
+          30
+        ]
+      },
+      {
+        "id": "conversion",
+        "label": "转化率",
+        "value": 24.6,
+        "format": "percent",
+        "change": 18,
+        "color": "amber",
+        "icon": "cart",
+        "type": "bar",
+        "trend": [
+          33,
+          41,
+          33,
+          26,
+          22,
+          33,
+          45,
+          33,
+          45
+        ]
+      }
+    ],
+    "growth": {
+      "rate": 36.7,
+      "change": 34.5,
+      "clicks": 5302,
+      "clickTarget": 8400,
+      "engagement": 6850,
+      "engagementTarget": 9200,
+      "values": [
+        0,
+        89,
+        42,
+        79,
+        23,
+        32,
+        82,
+        15,
+        76,
+        7,
+        69,
+        0
+      ]
+    },
+    "salesViews": {
+      "labels": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月"
+      ],
+      "sales": [
+        140,
+        900,
+        30,
+        900,
+        160,
+        580,
+        1000,
+        910,
+        420,
+        125
+      ],
+      "views": [
+        170,
+        570,
+        800,
+        855,
+        900,
+        620,
+        160,
+        415,
+        400,
+        455
+      ]
+    },
+    "reach": {
+      "value": 1997,
+      "change": 13.7,
+      "progress": 57
+    },
+    "profit": {
+      "amount": 15700,
+      "change": 12.5,
+      "values": [
+        84,
+        63,
+        53,
+        28,
+        69,
+        37,
+        84,
+        37,
+        74,
+        54,
+        84,
+        37
+      ]
+    },
+    "budget": {
+      "planned": 108020,
+      "spent": 84256,
+      "currency": "CNY"
+    }
+  },
+  "orders": [
+    {
+      "id": "ORD-260101",
+      "channel": "官网商城",
+      "icon": "globe",
+      "color": "blue",
+      "product": "轻量通勤双肩包",
+      "customer": "周女士",
+      "amount": 5897,
+      "status": "paid",
+      "quantity": 2,
+      "createdAt": "2026-10-11T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260102",
+      "channel": "小程序商城",
+      "icon": "phone",
+      "color": "cyan",
+      "product": "无线降噪耳机",
+      "customer": "林先生",
+      "amount": 5864,
+      "status": "unpaid",
+      "quantity": 3,
+      "createdAt": "2026-10-11T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260103",
+      "channel": "天猫旗舰店",
+      "icon": "bag",
+      "color": "violet",
+      "product": "轻量跑步鞋",
+      "customer": "陈女士",
+      "amount": 4587,
+      "status": "paid",
+      "quantity": 4,
+      "createdAt": "2026-10-10T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260104",
+      "channel": "抖音商城",
+      "icon": "play",
+      "color": "lime",
+      "product": "便携咖啡杯",
+      "customer": "王先生",
+      "amount": 4587,
+      "status": "paid",
+      "quantity": 5,
+      "createdAt": "2026-10-10T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260105",
+      "channel": "企微订单",
+      "icon": "chat",
+      "color": "amber",
+      "product": "桌面收纳套装",
+      "customer": "杨女士",
+      "amount": 5864,
+      "status": "unpaid",
+      "quantity": 2,
+      "createdAt": "2026-10-09T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260106",
+      "channel": "线下零售",
+      "icon": "store",
+      "color": "pink",
+      "product": "全棉基础衬衫",
+      "customer": "李先生",
+      "amount": 8794,
+      "status": "paid",
+      "quantity": 3,
+      "createdAt": "2026-10-09T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260107",
+      "channel": "官网商城",
+      "icon": "globe",
+      "color": "blue",
+      "product": "旅行收纳包",
+      "customer": "孙女士",
+      "amount": 1299,
+      "status": "paid",
+      "quantity": 4,
+      "createdAt": "2026-10-08T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260108",
+      "channel": "小程序商城",
+      "icon": "phone",
+      "color": "cyan",
+      "product": "蓝牙便携音箱",
+      "customer": "吴先生",
+      "amount": 2680,
+      "status": "unpaid",
+      "quantity": 5,
+      "createdAt": "2026-10-08T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260109",
+      "channel": "天猫旗舰店",
+      "icon": "bag",
+      "color": "violet",
+      "product": "运动保温水杯",
+      "customer": "郑先生",
+      "amount": 3690,
+      "status": "paid",
+      "quantity": 2,
+      "createdAt": "2026-10-07T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260110",
+      "channel": "抖音商城",
+      "icon": "play",
+      "color": "lime",
+      "product": "防晒运动帽",
+      "customer": "何女士",
+      "amount": 1880,
+      "status": "cancelled",
+      "quantity": 3,
+      "createdAt": "2026-10-07T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260111",
+      "channel": "企微订单",
+      "icon": "chat",
+      "color": "amber",
+      "product": "桌面照明灯",
+      "customer": "朱女士",
+      "amount": 4270,
+      "status": "paid",
+      "quantity": 4,
+      "createdAt": "2026-10-06T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260112",
+      "channel": "线下零售",
+      "icon": "store",
+      "color": "pink",
+      "product": "真皮卡包",
+      "customer": "秦先生",
+      "amount": 3210,
+      "status": "paid",
+      "quantity": 5,
+      "createdAt": "2026-10-06T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260113",
+      "channel": "官网商城",
+      "icon": "globe",
+      "color": "blue",
+      "product": "智能手表",
+      "customer": "许女士",
+      "amount": 5290,
+      "status": "unpaid",
+      "quantity": 2,
+      "createdAt": "2026-10-05T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260114",
+      "channel": "小程序商城",
+      "icon": "phone",
+      "color": "cyan",
+      "product": "折叠便携雨伞",
+      "customer": "刘先生",
+      "amount": 1590,
+      "status": "paid",
+      "quantity": 3,
+      "createdAt": "2026-10-05T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260115",
+      "channel": "天猫旗舰店",
+      "icon": "bag",
+      "color": "violet",
+      "product": "家用香氛套装",
+      "customer": "冯女士",
+      "amount": 2350,
+      "status": "cancelled",
+      "quantity": 4,
+      "createdAt": "2026-10-04T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260116",
+      "channel": "抖音商城",
+      "icon": "play",
+      "color": "lime",
+      "product": "无线充电底座",
+      "customer": "沈先生",
+      "amount": 3480,
+      "status": "paid",
+      "quantity": 5,
+      "createdAt": "2026-10-04T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260117",
+      "channel": "企微订单",
+      "icon": "chat",
+      "color": "amber",
+      "product": "旅行洗护包",
+      "customer": "赵女士",
+      "amount": 1980,
+      "status": "paid",
+      "quantity": 2,
+      "createdAt": "2026-10-03T20:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    },
+    {
+      "id": "ORD-260118",
+      "channel": "线下零售",
+      "icon": "store",
+      "color": "pink",
+      "product": "棉麻家居鞋",
+      "customer": "黄先生",
+      "amount": 2780,
+      "status": "unpaid",
+      "quantity": 3,
+      "createdAt": "2026-10-02T16:50:00+08:00",
+      "note": "公开合成演示订单，用于验证列表和编辑流程。"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "n1",
+      "title": "本月销售目标已完成 58%",
+      "description": "经营总览的演示指标已更新。",
+      "time": "刚刚",
+      "read": false
+    },
+    {
+      "id": "n2",
+      "title": "有 5 笔演示订单等待付款",
+      "description": "可在订单列表筛选、查看和编辑。",
+      "time": "12 分钟前",
+      "read": false
+    },
+    {
+      "id": "n3",
+      "title": "月度预算使用率达到 78%",
+      "description": "打开月度预算卡片可调整演示预算。",
+      "time": "1 小时前",
+      "read": false
+    }
+  ]
+}

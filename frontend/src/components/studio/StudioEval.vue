@@ -18,7 +18,7 @@ const props = defineProps({
 });
 
 function pct(value) {
-  return `${Math.round((value || 0) * 100)}%`;
+  return typeof value === "number" && Number.isFinite(value) ? `${Math.round(value * 100)}%` : "未记录";
 }
 
 const degraded = computed(() => Boolean(props.baseline?.failed_shapes?.length));
@@ -30,7 +30,7 @@ const degraded = computed(() => Boolean(props.baseline?.failed_shapes?.length));
       v-if="error"
       icon="info"
       :title="error"
-      description="评测集与基线在评测任务运行后生成；当前无评测数据时不伪造指标。"
+      description="点击页面刷新重试。"
     />
     <template v-else-if="baseline">
       <div class="eval__grid">
@@ -40,16 +40,15 @@ const degraded = computed(() => Boolean(props.baseline?.failed_shapes?.length));
           :tone="baseline.route_accuracy >= 1 ? 'olive' : 'amber'"
           :detail="`共 ${baseline.case_count} 题；总耗时 ${baseline.total_elapsed_ms} ms`"
         />
-        <AppMetric label="工具成功率" :value="pct(baseline.tool_success_rate)" tone="olive" detail="步骤级成功比例" />
+        <AppMetric label="工具成功率" :value="pct(baseline.tool_success_rate)" :tone="baseline.tool_success_rate >= 1 ? 'olive' : 'amber'" />
         <AppMetric
           label="证据完整率"
           :value="pct(baseline.evidence_completeness)"
-          detail="按题目证据形态判定"
         />
         <AppMetric
           label="模型与成本"
           :value="baseline.model_called ? '调用模型' : '无模型'"
-          :detail="`估算成本 ${baseline.estimated_cost_usd} USD`"
+          :detail="baseline.estimated_cost_usd == null ? '成本未记录' : `估算成本 ${baseline.estimated_cost_usd} USD`"
         />
       </div>
 
@@ -61,13 +60,13 @@ const degraded = computed(() => Boolean(props.baseline?.failed_shapes?.length));
       </div>
 
       <div v-if="degraded" class="eval__failed">
-        <p class="helper-text">未达标形态（如实记录，不隐藏）：</p>
+        <p class="helper-text">未达标形态</p>
         <div class="eval__failed-tags">
           <AppTag v-for="shape in baseline.failed_shapes" :key="shape" tone="amber" mono>{{ shape }}</AppTag>
         </div>
       </div>
     </template>
-    <AppEmpty v-else icon="gauge" title="暂无评测结果" description="运行评测脚本后，这里显示聚合基线与未达标形态。" />
+    <AppEmpty v-else icon="gauge" title="暂无评测结果" description="运行评测后查看质量指标。" />
   </div>
 </template>
 

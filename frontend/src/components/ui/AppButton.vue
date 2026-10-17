@@ -45,7 +45,7 @@ defineProps({
   border: 1px solid transparent;
   border-radius: var(--radius);
   font-size: var(--text-base);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
@@ -72,13 +72,29 @@ defineProps({
 }
 
 .btn--primary {
-  background: var(--clay);
-  border-color: var(--clay-deep);
-  color: var(--ink-inverse);
+  background: var(--seal-solid);
+  border-color: var(--seal-solid);
+  color: var(--seal-ink);
 }
 
 .btn--primary:hover:not(:disabled) {
-  background: var(--clay-deep);
+  background: var(--seal-deep);
+  border-color: var(--seal-deep);
+}
+
+/* 落章：主操作按下时像印章落定——从略微浮起处压下并归于平整。 */
+.btn--primary:active:not(:disabled) {
+  animation: btn-stamp var(--dur) var(--ease-stamp);
+}
+
+@keyframes btn-stamp {
+  0% {
+    transform: scale(1.045);
+  }
+
+  100% {
+    transform: scale(1);
+  }
 }
 
 .btn--outline {
@@ -88,7 +104,7 @@ defineProps({
 }
 
 .btn--outline:hover:not(:disabled) {
-  border-color: var(--clay-line);
+  border-color: var(--seal-line);
   background: var(--surface-hover);
   color: var(--ink);
 }
@@ -107,15 +123,15 @@ defineProps({
 .btn--quiet {
   background: transparent;
   border-color: transparent;
-  color: var(--clay-deep);
+  color: var(--seal-deep);
   padding-left: var(--space-2);
   padding-right: var(--space-2);
   font-weight: 500;
 }
 
 .btn--quiet:hover:not(:disabled) {
-  color: var(--clay);
-  background: var(--clay-soft);
+  color: var(--seal);
+  background: var(--seal-wash);
 }
 
 .btn--danger {

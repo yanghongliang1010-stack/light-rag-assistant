@@ -6,10 +6,11 @@
 -->
 <script setup>
 /** 运行记录：只展示白名单轨迹元数据与步骤状态，可按需展开步骤详情。 */
-import { ref } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 
 import { api } from "../../api/client.js";
 import { studioStateLabel } from "../../state/labels.js";
+import { createRequestRevision } from "../../state/studio-requests.js";
 import AppButton from "../ui/AppButton.vue";
 import AppEmpty from "../ui/AppEmpty.vue";
 import AppSteps from "../ui/AppSteps.vue";
@@ -24,20 +25,41 @@ const props = defineProps({
 const openRunId = ref("");
 const detail = ref(null);
 const detailError = ref("");
+const detailsLoading = ref(false);
+const detailRequest = createRequestRevision();
 
-async function toggle(run) {
-  if (openRunId.value === run.run_id) {
+watch(() => props.runs, (runs) => {
+  if (openRunId.value && !runs?.some((run) => run.run_id === openRunId.value)) {
+    detailRequest.invalidate();
     openRunId.value = "";
     detail.value = null;
+    detailError.value = "";
+    detailsLoading.value = false;
+  }
+});
+onBeforeUnmount(() => detailRequest.invalidate());
+
+async function toggle(run, retry = false) {
+  const revision = detailRequest.next();
+  if (openRunId.value === run.run_id && !retry) {
+    openRunId.value = "";
+    detail.value = null;
+    detailError.value = "";
+    detailsLoading.value = false;
     return;
   }
   openRunId.value = run.run_id;
   detail.value = null;
   detailError.value = "";
+  detailsLoading.value = true;
   try {
-    detail.value = await api.agentRun(run.run_id);
+    const result = await api.agentRun(run.run_id);
+    if (result?.run_id !== run.run_id || !Array.isArray(result.steps)) throw new Error("步骤记录格式错误，请重试。");
+    if (detailRequest.current(revision)) detail.value = result;
   } catch (error) {
-    detailError.value = error.message;
+    if (detailRequest.current(revision)) detailError.value = error.message;
+  } finally {
+    if (detailRequest.current(revision)) detailsLoading.value = false;
   }
 }
 
@@ -50,8 +72,8 @@ function runTags(run) {
     `工具 ${run.tool_elapsed_ms || 0}ms`,
     run.retry_count ? `重试 ${run.retry_count}` : "",
     run.model_latency_ms != null ? `模型 ${run.model_latency_ms}ms` : "",
-    `用量 ${run.token_status || "未知"}`,
-    `成本 ${run.cost_status || "unknown"}`,
+    run.token_status && run.token_status !== "unknown" ? `用量 ${run.token_status}` : "",
+    run.cost_status && run.cost_status !== "unknown" ? `成本 ${run.cost_status}` : "",
     run.degraded_path ? `降级 ${run.degraded_path}` : "",
   ].filter(Boolean);
 }
@@ -81,13 +103,13 @@ function stepItems(runDetail) {
       icon="alert"
       tone="error"
       title="运行记录当前不可用"
-      description="Mock 模式仅保存在当前进程；Pilot 需要记录开关与 PostgreSQL。"
+      description="点击页面刷新重试。"
     />
     <AppEmpty
       v-else-if="!props.runs || !props.runs.length"
       icon="tasks"
       title="暂无运行记录"
-      description="发布工作流并启用多 Agent 运行时后产生；记录只含白名单元数据。"
+      description="完成一次多 Agent 问答后查看执行步骤。"
     />
 
     <div v-else class="runs__list">
@@ -103,31 +125,36 @@ function stepItems(runDetail) {
             </p>
           </div>
           <div class="run__tags">
-            <AppTag :tone="run.run_state === 'completed' ? 'olive' : 'amber'">
+            <AppTag :tone="run.run_state === 'completed' ? 'olive' : run.run_state === 'failed' ? 'brick' : 'amber'">
               {{ studioStateLabel(run.run_state) }}
             </AppTag>
             <AppTag v-if="run.reason_code" tone="outline" mono>{{ run.reason_code }}</AppTag>
-            <AppTag :tone="run.model_called ? 'clay' : 'neutral'">
+            <AppTag :tone="run.model_called ? 'seal' : 'neutral'">
               {{ run.model_called ? "调用模型" : "无模型" }}
             </AppTag>
           </div>
         </header>
 
-        <div class="run__trace">
-          <AppTag v-for="tag in runTags(run)" :key="tag" tone="outline">{{ tag }}</AppTag>
-        </div>
-
-        <p v-if="run.parent_run_id" class="helper-text">父运行：{{ run.parent_run_id }}</p>
-        <p v-if="run.idempotency_ref" class="helper-text">幂等引用：{{ run.idempotency_ref }}</p>
-
-        <AppButton variant="outline" size="sm" @click="toggle(run)">
-          {{ openRunId === run.run_id ? "收起步骤详情" : "查看安全步骤详情" }}
+        <AppButton variant="outline" size="sm" :aria-expanded="openRunId === run.run_id" @click="toggle(run)">
+          {{ openRunId === run.run_id ? "收起步骤详情" : "查看步骤详情" }}
         </AppButton>
 
         <div v-if="openRunId === run.run_id" class="run__detail">
-          <p v-if="detailError" class="helper-text run__error">{{ detailError }}</p>
-          <AppSteps v-else-if="detail" :steps="stepItems(detail)" dense />
-          <p v-else class="helper-text">正在读取安全步骤元数据…</p>
+          <div v-if="detailError" class="run__detail-error" role="alert">
+            <p class="helper-text run__error">{{ detailError }}</p>
+            <AppButton variant="outline" size="sm" @click="toggle(run, true)">重试</AppButton>
+          </div>
+          <AppSteps v-else-if="detail?.steps?.length" :steps="stepItems(detail)" dense />
+          <p v-else-if="detail" class="helper-text">未执行步骤</p>
+          <p v-else-if="detailsLoading" class="helper-text" role="status">正在读取步骤…</p>
+          <details class="run__metadata">
+            <summary>运行元数据</summary>
+            <div class="run__trace">
+              <AppTag v-for="tag in runTags(run)" :key="tag" tone="outline">{{ tag }}</AppTag>
+            </div>
+            <p v-if="run.parent_run_id" class="helper-text">父运行：{{ run.parent_run_id }}</p>
+            <p v-if="run.idempotency_ref" class="helper-text">幂等引用：{{ run.idempotency_ref }}</p>
+          </details>
         </div>
       </article>
     </div>
@@ -194,4 +221,9 @@ function stepItems(runDetail) {
 .run__error {
   color: var(--brick);
 }
+.run > :deep(.btn) { justify-self: start; }
+.run__head { flex-wrap: wrap; }
+.run__detail-error { display: flex; align-items: center; gap: var(--space-3); }
+.run__metadata summary { margin: var(--space-3) 0; cursor: pointer; color: var(--ink-soft); font-size: var(--text-sm); }
+.run__metadata p { overflow-wrap: anywhere; }
 </style>

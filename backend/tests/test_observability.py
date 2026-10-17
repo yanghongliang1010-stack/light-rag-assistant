@@ -140,6 +140,24 @@ class ObservabilityTests(unittest.TestCase):
             )
             self.assertEqual(response.status_code, 401)
 
+    def test_configured_auth_defaults_all_business_apis_to_protected(self) -> None:
+        class AuthRequiredService:
+            def authenticated_user(self, _: str) -> str:
+                raise AuthenticationError("AUTH_REQUIRED")
+
+        with patch("app.main.auth_service", AuthRequiredService()):
+            for path in (
+                "/api/v1/system/status",
+                "/api/v1/system/metrics/api",
+                "/api/v1/knowledge-bases/duplicates",
+                "/api/v1/admin/observability/improvements",
+            ):
+                with self.subTest(path=path):
+                    response = self.get_asgi(path)
+                    self.assertEqual(response.status_code, 401)
+
+            self.assertEqual(self.get_asgi("/api/v1/health/live").status_code, 200)
+
     def test_agent_control_plane_http_contract_is_read_only_and_does_not_echo_question(
         self,
     ) -> None:

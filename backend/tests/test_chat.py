@@ -29,22 +29,22 @@ class ChatTests(unittest.TestCase):
         self.assertTrue(context.check_hostname)
         self.assertEqual(result, {"choices": []})
 
-    def test_answer_contains_model_text_and_retrieval_sources(self) -> None:
-        retriever = TfidfRetriever(["RAG 先检索资料。", "FastAPI 提供接口。"])
-        settings = {
-            "LLM_BASE_URL": "https://example.test/v1/chat/completions",
-            "LLM_API_KEY": "test-key",
-            "LLM_MODEL": "test-model",
-        }
-        fake_response = {"choices": [{"message": {"content": "RAG 会先检索资料再回答。"}}]}
+    def test_legacy_documents_remain_retrieval_only_even_with_model_configuration(self) -> None:
+        retriever = TfidfRetriever(
+            ["RAG 先检索资料。", "FastAPI 提供接口。"], sources=["guide.txt", "api.txt"]
+        )
         with (
-            patch("app.chat.get_llm_settings", return_value=settings),
-            patch("app.chat._post_json", return_value=fake_response),
+            patch(
+                "app.settings.get_llm_settings", return_value={"LLM_MODEL": "configured-synthetic"}
+            ) as settings,
+            patch("app.chat._post_json") as post_json,
         ):
             answer = answer_question("RAG 怎么工作？", retriever)
-        self.assertEqual(answer.text, "RAG 会先检索资料再回答。")
-        self.assertEqual(len(answer.sources), 2)
-        self.assertIn("检索", answer.sources[0].text)
+        self.assertEqual(answer.mode, "retrieval_fallback")
+        self.assertIn("RAG 先检索资料。", answer.text)
+        self.assertEqual(answer.sources[0].source, "guide.txt")
+        settings.assert_not_called()
+        post_json.assert_not_called()
 
     def test_model_request_retries_a_transient_network_failure_once(self) -> None:
         response = MagicMock()
@@ -66,40 +66,29 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 2)
         retry_pause.assert_called_once_with(0)
 
-    def test_model_timeout_retries_once_then_returns_safe_retrieval_fallback(self) -> None:
+    def test_legacy_documents_do_not_trigger_model_timeout_or_retries(self) -> None:
         retriever = TfidfRetriever(["RAG 先检索资料。"], sources=["guide.txt"])
-        settings = {
-            "LLM_BASE_URL": "https://example.test/v1/chat/completions",
-            "LLM_API_KEY": "test-key",
-            "LLM_MODEL": "test-model",
-            "LLM_TIMEOUT_SECONDS": 1.0,
-            "LLM_MAX_RETRIES": 1,
-        }
         with (
-            patch("app.chat.get_llm_settings", return_value=settings),
-            patch("app.chat.urlopen", side_effect=[TimeoutError(), TimeoutError()]) as urlopen,
+            patch("app.chat.urlopen", side_effect=TimeoutError()) as urlopen,
             patch("app.chat._retry_pause") as retry_pause,
         ):
             answer = answer_question("RAG 怎么工作？", retriever)
-
         self.assertEqual(answer.mode, "retrieval_fallback")
         self.assertIn("相关原文", answer.text)
-        self.assertEqual(urlopen.call_count, 2)
-        retry_pause.assert_called_once_with(0)
+        urlopen.assert_not_called()
+        retry_pause.assert_not_called()
 
     def test_missing_api_key_uses_retrieval_fallback(self) -> None:
         retriever = TfidfRetriever(
             ["RAG 会先检索资料。", "FastAPI 提供接口。"], sources=["guide.txt", "api.txt"]
         )
-        with patch("app.chat.get_llm_settings", side_effect=RuntimeError("missing")):
-            answer = answer_question("RAG 如何检索？", retriever)
+        answer = answer_question("RAG 如何检索？", retriever)
         self.assertEqual(answer.mode, "retrieval_fallback")
         self.assertIn("本地检索", answer.text)
         self.assertEqual(answer.sources[0].source, "guide.txt")
 
     def test_fallback_does_not_invent_answer_without_match(self) -> None:
         retriever = TfidfRetriever(["苹果适合做派。"], sources=["food.txt"])
-        with patch("app.chat.get_llm_settings", side_effect=RuntimeError("missing")):
-            answer = answer_question("火星温度是多少？", retriever)
+        answer = answer_question("火星温度是多少？", retriever)
         self.assertEqual(answer.text, "本地资料中没有足够信息。")
         self.assertEqual(answer.sources, [])

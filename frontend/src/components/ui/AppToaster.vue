@@ -5,7 +5,7 @@
   使用边界：不承载未授权的数据访问或业务决策。
 -->
 <script setup>
-/** 轻提示：右下角堆叠，自动消失，可手动关闭。 */
+/** 轻提示：占用独立消息行，自动消失，可手动关闭，不遮挡工作区。 */
 import { appState, dismissToast } from "../../state/app.js";
 import AppIcon from "./AppIcon.vue";
 
@@ -13,7 +13,7 @@ const ICONS = { info: "info", success: "check", warning: "alert", error: "alert"
 </script>
 
 <template>
-  <div class="toaster" role="status" aria-live="polite">
+  <div class="toaster" :class="{ 'is-visible': appState.toasts.length > 0 }" role="status" aria-live="polite">
     <TransitionGroup name="toast">
       <div v-for="toast in appState.toasts" :key="toast.id" class="toast" :class="`toast--${toast.tone}`">
         <AppIcon :name="ICONS[toast.tone] || 'info'" :size="15" />
@@ -27,82 +27,12 @@ const ICONS = { info: "info", success: "check", warning: "alert", error: "alert"
 </template>
 
 <style scoped>
-.toaster {
-  position: fixed;
-  right: var(--space-5);
-  bottom: var(--space-5);
-  z-index: 60;
-  display: grid;
-  gap: var(--space-2);
-  max-width: min(420px, calc(100vw - var(--space-7)));
-  pointer-events: none;
-}
-
-.toast {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-  border: 1px solid var(--line-strong);
-  border-left-width: 3px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-pop);
-  pointer-events: auto;
-}
-
-.toast__text {
-  flex: 1 1 auto;
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  line-height: var(--leading-snug);
-  overflow-wrap: anywhere;
-}
-
-.toast__close {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  color: var(--ink-muted);
-}
-
-.toast__close:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.toast--info {
-  border-left-color: var(--ink-faint);
-}
-
-.toast--success {
-  border-left-color: var(--olive);
-}
-
-.toast--warning {
-  border-left-color: var(--amber);
-}
-
-.toast--error {
-  border-left-color: var(--brick);
-}
-
-.toast--error .toast__text {
-  color: var(--brick);
-}
-
-.toast-enter-active,
-.toast-leave-active {
-  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateY(6px);
-}
+.toaster { grid-column: 2; grid-row: 2; position: relative; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; max-height: 112px; overflow: auto; background: var(--surface); padding: 0 28px; }
+.toaster.is-visible { padding-block: 8px; border-bottom: 1px solid var(--line-soft); }
+.toast { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line-soft); border-radius: 5px; background: var(--paper); max-width: 640px; }
+.toast__text { flex: 1; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.toast__close { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 4px; color: var(--ink-muted); }
+.toast__close:hover { background: var(--surface-hover); }
+.toast--success > svg { color: var(--olive); }.toast--warning > svg { color: var(--amber); }.toast--error > svg,.toast--error .toast__text { color: var(--brick); }
+.toast-enter-active,.toast-leave-active { transition: opacity var(--dur); }.toast-enter-from,.toast-leave-to { opacity: 0; }
 </style>

@@ -102,7 +102,7 @@ class MacOSNotificationChannelTests(unittest.TestCase):
                 "IMPORT_FAILED",
                 "RB-IMPORT-FAILED-V1",
                 "P2",
-                "QA Core：导入失败",
+                "优点智能AI辅助系统：导入失败",
                 "请查看受控处理建议。",
             )
         )

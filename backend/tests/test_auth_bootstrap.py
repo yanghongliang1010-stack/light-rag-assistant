@@ -28,7 +28,12 @@ from app.auth_bootstrap import (
     normalize_login_name,
     password_matches,
 )
-from app.auth_service import MAX_FAILED_LOGINS, AuthenticationError, AuthenticationService
+from app.auth_service import (
+    MAX_FAILED_LOGINS,
+    AuthenticationError,
+    AuthenticationService,
+    service_from_environment,
+)
 from app.main import account_profile, app, update_account_preferences
 from app.schemas import AccountPreferenceUpdateRequest
 from fastapi import HTTPException
@@ -39,6 +44,22 @@ REPOSITORY_ROOT = BACKEND_ROOT.parent
 
 
 class AuthBootstrapTests(unittest.TestCase):
+    def test_pilot_without_database_configuration_fails_closed(self) -> None:
+        with (
+            patch("app.auth_service.load_dotenv"),
+            patch.dict(
+                os.environ,
+                {
+                    "QA_CORE_ENV": "pilot",
+                    "QA_CORE_TESTING": "false",
+                    "QA_CORE_DATABASE_URL": "",
+                },
+                clear=False,
+            ),
+            self.assertRaisesRegex(RuntimeError, "PILOT_DATABASE_URL_REQUIRED_FOR_AUTH"),
+        ):
+            service_from_environment()
+
     def test_login_name_is_normalized_and_rejects_untrusted_identifiers(self) -> None:
         self.assertEqual(normalize_login_name("  Owner.Admin  "), "owner.admin")
         for invalid_login_name in ("ab", "owner@example.com", "13800138000", "owner name"):
@@ -274,7 +295,9 @@ class AuthBootstrapTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0036_user_profile_preferences",
+                    # 原迁移头："0040_external_sync"
+                    # 旧迁移头："0041_creative_workspace"
+                    "0042_account_access_history",
                 )
                 foreign_keys = (
                     connection.exec_driver_sql("PRAGMA foreign_key_list('assistant_feedback')")

@@ -1,6 +1,6 @@
 # QA Core direct dependency pin set, reviewed 2026-08-23.
 # Install only after a separate authorization: python -m pip install -r requirements.txt
-# This is not a hash-verified, platform-specific artifact lock; see docs/DEVELOPMENT.md.
+# This is not a hash-verified, platform-specific artifact lock; see docs/engineering/DEVELOPMENT.md.
 
 # HTTP API and current public demo
 fastapi==0.141.1
@@ -8,6 +8,8 @@ uvicorn[standard]==0.52.4
 python-multipart==0.0.32
 tiktoken==0.14.0
 certifi==2026.7.22
+# Security floor for HTTP clients sharing urllib3; audited 2026-10-02.
+urllib3==2.8.0
 
 # Formal Pilot persistence, migrations, and administrator password hashing
 SQLAlchemy==2.0.52
@@ -22,3 +24,11 @@ redis==8.1.0
 # Code quality baseline
 ruff==0.16.1
 httpx==0.28.1
+
+# Local office generation and PDF contract tests, reviewed 2026-10-05.
+reportlab==4.5.1
+XlsxWriter==3.2.9
+# Local media composition. Wheel contains FFmpeg; no external model/network usage.
+imageio-ffmpeg==0.6.0
+Pillow==12.3.0
+pypdf==6.19.0

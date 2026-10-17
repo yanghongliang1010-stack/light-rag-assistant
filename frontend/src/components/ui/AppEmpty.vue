@@ -7,11 +7,13 @@
 <script setup>
 /** 空态：说明“为什么没有”以及“下一步做什么”，不使用插画噪声。 */
 import AppIcon from "./AppIcon.vue";
+import DemoDataPanel from "./DemoDataPanel.vue";
 
 defineProps({
   title: { type: String, default: "暂无内容" },
   description: { type: String, default: "" },
   icon: { type: String, default: "info" },
+  demo: { type: Boolean, default: true },
   tone: { type: String, default: "quiet", validator: (value) => ["quiet", "warning", "error"].includes(value) },
 });
 </script>
@@ -23,6 +25,7 @@ defineProps({
       <p class="empty__title">{{ title }}</p>
       <p v-if="description" class="empty__desc">{{ description }}</p>
       <slot />
+      <DemoDataPanel v-if="demo && tone==='quiet' && /暂无|尚未|为空/.test(title) && !/筛选|匹配|失败|该状态/.test(title)" />
     </div>
   </div>
 </template>
@@ -49,6 +52,7 @@ defineProps({
 }
 
 .empty__body {
+  width:100%;
   min-width: 0;
 }
 
@@ -72,7 +76,7 @@ defineProps({
 }
 
 .empty--warning .empty__icon {
-  background: rgba(169, 122, 36, 0.12);
+  background: var(--amber-soft);
   color: var(--amber);
 }
 
@@ -82,7 +86,7 @@ defineProps({
 }
 
 .empty--error .empty__icon {
-  background: rgba(168, 68, 47, 0.12);
+  background: var(--brick-soft);
   color: var(--brick);
 }
 </style>

@@ -3,16 +3,25 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "QA Core 运营控制台前端（Vue 3 + Vite）。源码在此，构建产物提交到 backend/app/static/，运行时不需要 Node。",
+  "description": "优点智能AI辅助系统 运营控制台前端（Vue 3 + Vite）。源码在此，构建产物提交到 backend/app/static/，运行时不需要 Node。",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource/roboto": "5.3.0",
+    "@phosphor-icons/vue": "2.2.1",
+    "@vue-flow/core": "1.48.2",
+    "dexie": "4.4.6",
+    "echarts": "6.1.0",
+    "markdown-it": "15.0.2",
     "vue": "^3.5.13"
   },
   "devDependencies": {
+    "@playwright/test": "1.57.0",
     "@vitejs/plugin-vue": "^5.2.1",
     "vite": "^6.0.7"
   }

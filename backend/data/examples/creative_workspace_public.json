@@ -1,0 +1,2143 @@
+{
+  "products": [
+    {
+      "id": "demo-bottle",
+      "name": "轻行随身保温杯",
+      "facts": "雾蓝色杯身；旋盖；便携提环。外观和材质以实拍为准。",
+      "image": "/static/creative-demo/bottle.svg"
+    },
+    {
+      "id": "demo-bag",
+      "name": "日常帆布手提包",
+      "facts": "米色包身；双提手；日常收纳用途。",
+      "image": "/static/creative-demo/bag.svg"
+    },
+    {
+      "id": "demo-candle",
+      "name": "暮色香氛蜡烛",
+      "facts": "琥珀色玻璃容器；木色杯盖；家居摆放。",
+      "image": "/static/creative-demo/candle.svg"
+    }
+  ],
+  "assets": [
+    {
+      "id": "asset-seed-0",
+      "name": "轻行随身保温杯 · 示例图",
+      "type": "image",
+      "category": "商品原图",
+      "tags": [
+        "示例",
+        "商品展示"
+      ],
+      "product_id": "demo-bottle",
+      "product_name": "轻行随身保温杯",
+      "url": "/static/creative-demo/bottle.svg",
+      "source": "demo",
+      "source_label": "本项目公开示例",
+      "rights": "自制示例，可在本项目演示中使用",
+      "status": "ready",
+      "favorite": false,
+      "archived": false,
+      "size": 0
+    },
+    {
+      "id": "asset-seed-1",
+      "name": "日常帆布手提包 · 示例图",
+      "type": "image",
+      "category": "商品原图",
+      "tags": [
+        "示例",
+        "商品展示"
+      ],
+      "product_id": "demo-bag",
+      "product_name": "日常帆布手提包",
+      "url": "/static/creative-demo/bag.svg",
+      "source": "demo",
+      "source_label": "本项目公开示例",
+      "rights": "自制示例，可在本项目演示中使用",
+      "status": "ready",
+      "favorite": false,
+      "archived": false,
+      "size": 0
+    },
+    {
+      "id": "asset-seed-2",
+      "name": "暮色香氛蜡烛 · 示例图",
+      "type": "image",
+      "category": "商品原图",
+      "tags": [
+        "示例",
+        "商品展示"
+      ],
+      "product_id": "demo-candle",
+      "product_name": "暮色香氛蜡烛",
+      "url": "/static/creative-demo/candle.svg",
+      "source": "demo",
+      "source_label": "本项目公开示例",
+      "rights": "自制示例，可在本项目演示中使用",
+      "status": "ready",
+      "favorite": false,
+      "archived": false,
+      "size": 0
+    }
+  ],
+  "categories": [
+    "商品原图",
+    "生成图片",
+    "生成视频",
+    "宣传成品",
+    "背景与声音"
+  ],
+  "templates": [
+    {
+      "id": "template-white",
+      "name": "商品白底图",
+      "mode": "image",
+      "body": "主体：{{product}}。确认事实：{{facts}}。纯净白色背景，柔和布光，主体居中，{{ratio}} 构图。不新增配件或改变商品结构。",
+      "version": 1,
+      "archived": false,
+      "source": "内置原创模板",
+      "license": "本项目内置模板",
+      "description": "复制后可修改；已有运行固定原版本。"
+    },
+    {
+      "id": "template-lifestyle",
+      "name": "生活场景图",
+      "mode": "image",
+      "body": "商品 {{product}}，事实 {{facts}}。场景：{{background}}；风格：{{style}}。自然柔光，{{ratio}} 构图。商品外观以参考素材为准。",
+      "version": 1,
+      "archived": false,
+      "source": "内置原创模板",
+      "license": "本项目内置模板",
+      "description": "复制后可修改；已有运行固定原版本。"
+    },
+    {
+      "id": "template-campaign",
+      "name": "活动宣传图",
+      "mode": "image",
+      "body": "围绕 {{product}} 和确认信息 {{facts}} 设计 {{style}} 宣传画面；{{background}}；{{ratio}}。活动文字留白，价格在后期排版。",
+      "version": 1,
+      "archived": false,
+      "source": "内置原创模板",
+      "license": "本项目内置模板",
+      "description": "复制后可修改；已有运行固定原版本。"
+    },
+    {
+      "id": "template-motion",
+      "name": "商品动态展示",
+      "mode": "video",
+      "body": "以 {{product}} 的选定参考图片为依据，保持 {{facts}}。{{motion}}，{{background}}，{{style}}；{{duration}} 秒，{{ratio}}。不展示没有依据的背面。",
+      "version": 1,
+      "archived": false,
+      "source": "内置原创模板",
+      "license": "本项目内置模板",
+      "description": "复制后可修改；已有运行固定原版本。"
+    },
+    {
+      "id": "template-promo",
+      "name": "卖点宣传短片",
+      "mode": "promo",
+      "body": "商品：{{product}}。事实：{{facts}}。{{duration}} 秒、{{ratio}}、{{style}}。开头展示商品，中段解释已确认卖点，结尾留出品牌文字位置。背景：{{background}}；镜头：{{motion}}。",
+      "version": 1,
+      "archived": false,
+      "source": "内置原创模板",
+      "license": "本项目内置模板",
+      "description": "复制后可修改；已有运行固定原版本。"
+    },
+    {
+      "id": "template-slides",
+      "name": "实拍多图展示",
+      "mode": "slideshow",
+      "body": "使用 {{product}} 的已选实拍，按顺序展示 {{facts}}。{{duration}} 秒，{{ratio}}，缓慢平移和淡入淡出，字幕只使用确认后的文案。",
+      "version": 1,
+      "archived": false,
+      "source": "内置原创模板",
+      "license": "本项目内置模板",
+      "description": "复制后可修改；已有运行固定原版本。"
+    }
+  ],
+  "workflows": [
+    {
+      "id": "flow-image",
+      "name": "商品文字营销图",
+      "mode": "image",
+      "domain": "creative",
+      "version": 1,
+      "status": "published",
+      "builtin": true,
+      "archived": false,
+      "schema_version": "creative-v1",
+      "nodes": [
+        {
+          "id": "n0",
+          "type": "creative",
+          "position": {
+            "x": 0,
+            "y": 64
+          },
+          "data": {
+            "kind": "input",
+            "label": "商品与素材",
+            "config": {}
+          }
+        },
+        {
+          "id": "n1",
+          "type": "creative",
+          "position": {
+            "x": 208,
+            "y": 64
+          },
+          "data": {
+            "kind": "prompt",
+            "label": "提示词模板",
+            "config": {}
+          }
+        },
+        {
+          "id": "n2",
+          "type": "creative",
+          "position": {
+            "x": 416,
+            "y": 64
+          },
+          "data": {
+            "kind": "image",
+            "label": "生成图片",
+            "config": {}
+          }
+        },
+        {
+          "id": "n3",
+          "type": "creative",
+          "position": {
+            "x": 624,
+            "y": 64
+          },
+          "data": {
+            "kind": "review",
+            "label": "人工确认",
+            "config": {}
+          }
+        },
+        {
+          "id": "n4",
+          "type": "creative",
+          "position": {
+            "x": 832,
+            "y": 64
+          },
+          "data": {
+            "kind": "save",
+            "label": "保存结果",
+            "config": {}
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "n0",
+          "target": "n1",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e1",
+          "source": "n1",
+          "target": "n2",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e2",
+          "source": "n2",
+          "target": "n3",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e3",
+          "source": "n3",
+          "target": "n4",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        }
+      ]
+    },
+    {
+      "id": "flow-video",
+      "name": "商品图片动态视频",
+      "mode": "video",
+      "domain": "creative",
+      "version": 1,
+      "status": "published",
+      "builtin": true,
+      "archived": false,
+      "schema_version": "creative-v1",
+      "nodes": [
+        {
+          "id": "n0",
+          "type": "creative",
+          "position": {
+            "x": 0,
+            "y": 64
+          },
+          "data": {
+            "kind": "input",
+            "label": "商品与素材",
+            "config": {}
+          }
+        },
+        {
+          "id": "n1",
+          "type": "creative",
+          "position": {
+            "x": 208,
+            "y": 64
+          },
+          "data": {
+            "kind": "prompt",
+            "label": "提示词模板",
+            "config": {}
+          }
+        },
+        {
+          "id": "n2",
+          "type": "creative",
+          "position": {
+            "x": 416,
+            "y": 64
+          },
+          "data": {
+            "kind": "video",
+            "label": "生成视频",
+            "config": {}
+          }
+        },
+        {
+          "id": "n3",
+          "type": "creative",
+          "position": {
+            "x": 624,
+            "y": 64
+          },
+          "data": {
+            "kind": "review",
+            "label": "人工确认",
+            "config": {}
+          }
+        },
+        {
+          "id": "n4",
+          "type": "creative",
+          "position": {
+            "x": 832,
+            "y": 64
+          },
+          "data": {
+            "kind": "save",
+            "label": "保存结果",
+            "config": {}
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "n0",
+          "target": "n1",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e1",
+          "source": "n1",
+          "target": "n2",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e2",
+          "source": "n2",
+          "target": "n3",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e3",
+          "source": "n3",
+          "target": "n4",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        }
+      ]
+    },
+    {
+      "id": "flow-promo",
+      "name": "活动宣传短片",
+      "mode": "promo",
+      "domain": "creative",
+      "version": 1,
+      "status": "published",
+      "builtin": true,
+      "archived": false,
+      "schema_version": "creative-v1",
+      "nodes": [
+        {
+          "id": "n0",
+          "type": "creative",
+          "position": {
+            "x": 0,
+            "y": 64
+          },
+          "data": {
+            "kind": "input",
+            "label": "商品与素材",
+            "config": {}
+          }
+        },
+        {
+          "id": "n1",
+          "type": "creative",
+          "position": {
+            "x": 208,
+            "y": 64
+          },
+          "data": {
+            "kind": "prompt",
+            "label": "提示词模板",
+            "config": {}
+          }
+        },
+        {
+          "id": "n2",
+          "type": "creative",
+          "position": {
+            "x": 416,
+            "y": 64
+          },
+          "data": {
+            "kind": "image",
+            "label": "生成图片",
+            "config": {}
+          }
+        },
+        {
+          "id": "n3",
+          "type": "creative",
+          "position": {
+            "x": 624,
+            "y": 64
+          },
+          "data": {
+            "kind": "video",
+            "label": "生成视频",
+            "config": {}
+          }
+        },
+        {
+          "id": "n4",
+          "type": "creative",
+          "position": {
+            "x": 832,
+            "y": 64
+          },
+          "data": {
+            "kind": "compose",
+            "label": "剪辑合成",
+            "config": {}
+          }
+        },
+        {
+          "id": "n5",
+          "type": "creative",
+          "position": {
+            "x": 1040,
+            "y": 64
+          },
+          "data": {
+            "kind": "review",
+            "label": "人工确认",
+            "config": {}
+          }
+        },
+        {
+          "id": "n6",
+          "type": "creative",
+          "position": {
+            "x": 1248,
+            "y": 64
+          },
+          "data": {
+            "kind": "save",
+            "label": "保存结果",
+            "config": {}
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "n0",
+          "target": "n1",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e1",
+          "source": "n1",
+          "target": "n2",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e2",
+          "source": "n2",
+          "target": "n3",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e3",
+          "source": "n3",
+          "target": "n4",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e4",
+          "source": "n4",
+          "target": "n5",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e5",
+          "source": "n5",
+          "target": "n6",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        }
+      ]
+    },
+    {
+      "id": "flow-slideshow",
+      "name": "实拍图片拼接",
+      "mode": "slideshow",
+      "domain": "creative",
+      "version": 1,
+      "status": "published",
+      "builtin": true,
+      "archived": false,
+      "schema_version": "creative-v1",
+      "nodes": [
+        {
+          "id": "n0",
+          "type": "creative",
+          "position": {
+            "x": 0,
+            "y": 64
+          },
+          "data": {
+            "kind": "input",
+            "label": "商品与素材",
+            "config": {}
+          }
+        },
+        {
+          "id": "n1",
+          "type": "creative",
+          "position": {
+            "x": 208,
+            "y": 64
+          },
+          "data": {
+            "kind": "compose",
+            "label": "剪辑合成",
+            "config": {}
+          }
+        },
+        {
+          "id": "n2",
+          "type": "creative",
+          "position": {
+            "x": 416,
+            "y": 64
+          },
+          "data": {
+            "kind": "review",
+            "label": "人工确认",
+            "config": {}
+          }
+        },
+        {
+          "id": "n3",
+          "type": "creative",
+          "position": {
+            "x": 624,
+            "y": 64
+          },
+          "data": {
+            "kind": "save",
+            "label": "保存结果",
+            "config": {}
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "n0",
+          "target": "n1",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e1",
+          "source": "n1",
+          "target": "n2",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e2",
+          "source": "n2",
+          "target": "n3",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        }
+      ]
+    },
+    {
+      "id": "flow-live",
+      "name": "直播投放诊断",
+      "mode": "ads",
+      "domain": "ads",
+      "version": 1,
+      "status": "published",
+      "builtin": true,
+      "archived": false,
+      "schema_version": "creative-v1",
+      "nodes": [
+        {
+          "id": "n0",
+          "type": "creative",
+          "position": {
+            "x": 0,
+            "y": 55
+          },
+          "data": {
+            "kind": "input",
+            "label": "账户与数据快照",
+            "config": {
+              "role": null
+            }
+          }
+        },
+        {
+          "id": "n1",
+          "type": "creative",
+          "position": {
+            "x": 195,
+            "y": 55
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "数据核验",
+            "config": {
+              "role": 0
+            }
+          }
+        },
+        {
+          "id": "n2",
+          "type": "creative",
+          "position": {
+            "x": 390,
+            "y": 55
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "经营收益分析",
+            "config": {
+              "role": 1
+            }
+          }
+        },
+        {
+          "id": "n3",
+          "type": "creative",
+          "position": {
+            "x": 390,
+            "y": 175
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "投放效果诊断",
+            "config": {
+              "role": 2
+            }
+          }
+        },
+        {
+          "id": "n4",
+          "type": "creative",
+          "position": {
+            "x": 390,
+            "y": 295
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "素材表现分析",
+            "config": {
+              "role": 3
+            }
+          }
+        },
+        {
+          "id": "n5",
+          "type": "creative",
+          "position": {
+            "x": 585,
+            "y": 55
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "策略与风险汇合",
+            "config": {
+              "role": 4
+            }
+          }
+        },
+        {
+          "id": "n6",
+          "type": "creative",
+          "position": {
+            "x": 780,
+            "y": 55
+          },
+          "data": {
+            "kind": "review",
+            "label": "人工确认",
+            "config": {
+              "role": null
+            }
+          }
+        },
+        {
+          "id": "n7",
+          "type": "creative",
+          "position": {
+            "x": 975,
+            "y": 55
+          },
+          "data": {
+            "kind": "save",
+            "label": "保存诊断报告",
+            "config": {
+              "role": null
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "n0",
+          "target": "n1",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e1",
+          "source": "n1",
+          "target": "n2",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e2",
+          "source": "n1",
+          "target": "n3",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e3",
+          "source": "n1",
+          "target": "n4",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e4",
+          "source": "n2",
+          "target": "n5",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e5",
+          "source": "n3",
+          "target": "n5",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e6",
+          "source": "n4",
+          "target": "n5",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e7",
+          "source": "n5",
+          "target": "n6",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e8",
+          "source": "n6",
+          "target": "n7",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        }
+      ]
+    },
+    {
+      "id": "flow-commerce",
+      "name": "商品广告优化",
+      "mode": "ads",
+      "domain": "ads",
+      "version": 1,
+      "status": "published",
+      "builtin": true,
+      "archived": false,
+      "schema_version": "creative-v1",
+      "nodes": [
+        {
+          "id": "n0",
+          "type": "creative",
+          "position": {
+            "x": 0,
+            "y": 55
+          },
+          "data": {
+            "kind": "input",
+            "label": "账户与数据快照",
+            "config": {
+              "role": null
+            }
+          }
+        },
+        {
+          "id": "n1",
+          "type": "creative",
+          "position": {
+            "x": 195,
+            "y": 55
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "数据核验",
+            "config": {
+              "role": 0
+            }
+          }
+        },
+        {
+          "id": "n2",
+          "type": "creative",
+          "position": {
+            "x": 390,
+            "y": 55
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "经营收益分析",
+            "config": {
+              "role": 1
+            }
+          }
+        },
+        {
+          "id": "n3",
+          "type": "creative",
+          "position": {
+            "x": 390,
+            "y": 175
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "投放效果诊断",
+            "config": {
+              "role": 2
+            }
+          }
+        },
+        {
+          "id": "n4",
+          "type": "creative",
+          "position": {
+            "x": 390,
+            "y": 295
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "素材表现分析",
+            "config": {
+              "role": 3
+            }
+          }
+        },
+        {
+          "id": "n5",
+          "type": "creative",
+          "position": {
+            "x": 585,
+            "y": 55
+          },
+          "data": {
+            "kind": "analyze",
+            "label": "策略与风险汇合",
+            "config": {
+              "role": 4
+            }
+          }
+        },
+        {
+          "id": "n6",
+          "type": "creative",
+          "position": {
+            "x": 780,
+            "y": 55
+          },
+          "data": {
+            "kind": "review",
+            "label": "人工确认",
+            "config": {
+              "role": null
+            }
+          }
+        },
+        {
+          "id": "n7",
+          "type": "creative",
+          "position": {
+            "x": 975,
+            "y": 55
+          },
+          "data": {
+            "kind": "save",
+            "label": "保存诊断报告",
+            "config": {
+              "role": null
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "n0",
+          "target": "n1",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e1",
+          "source": "n1",
+          "target": "n2",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e2",
+          "source": "n1",
+          "target": "n3",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e3",
+          "source": "n1",
+          "target": "n4",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e4",
+          "source": "n2",
+          "target": "n5",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e5",
+          "source": "n3",
+          "target": "n5",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e6",
+          "source": "n4",
+          "target": "n5",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e7",
+          "source": "n5",
+          "target": "n6",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        },
+        {
+          "id": "e8",
+          "source": "n6",
+          "target": "n7",
+          "sourceHandle": "output",
+          "targetHandle": "input",
+          "type": "smoothstep"
+        }
+      ]
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "campaign-live",
+      "name": "随身保温杯 · 直播引流",
+      "channel": "千川演示",
+      "scene": "live",
+      "product_id": "demo-bottle",
+      "asset_id": "asset-seed-0",
+      "budget_cents": 180000,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "campaign-bag",
+      "name": "帆布包 · 商品推广",
+      "channel": "商品广告演示",
+      "scene": "commerce",
+      "product_id": "demo-bag",
+      "asset_id": "asset-seed-1",
+      "budget_cents": 120000,
+      "status": "active",
+      "version": 1
+    },
+    {
+      "id": "campaign-candle",
+      "name": "香氛蜡烛 · 新素材测试",
+      "channel": "商品广告演示",
+      "scene": "commerce",
+      "product_id": "demo-candle",
+      "asset_id": "asset-seed-2",
+      "budget_cents": 80000,
+      "status": "paused",
+      "version": 1
+    }
+  ],
+  "reports": [
+    {
+      "id": "campaign-live-2026-10-12",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-12",
+      "spend_cents": 16400,
+      "impressions": 29520,
+      "clicks": 738,
+      "orders": 21,
+      "revenue_cents": 186900,
+      "refund_cents": 11214,
+      "cost_cents": 71022,
+      "fees_cents": 24297,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-12",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-12",
+      "spend_cents": 31980,
+      "impressions": 57564,
+      "clicks": 1439,
+      "orders": 36,
+      "revenue_cents": 464400,
+      "refund_cents": 27864,
+      "cost_cents": 176472,
+      "fees_cents": 60372,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-12",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-12",
+      "spend_cents": 52480,
+      "impressions": 94464,
+      "clicks": 2362,
+      "orders": 56,
+      "revenue_cents": 386400,
+      "refund_cents": 23184,
+      "cost_cents": null,
+      "fees_cents": 50232,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-11",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-11",
+      "spend_cents": 27880,
+      "impressions": 50184,
+      "clicks": 1255,
+      "orders": 36,
+      "revenue_cents": 320400,
+      "refund_cents": 19224,
+      "cost_cents": 121752,
+      "fees_cents": 41652,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-11",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-11",
+      "spend_cents": 49200,
+      "impressions": 88560,
+      "clicks": 2214,
+      "orders": 56,
+      "revenue_cents": 722400,
+      "refund_cents": 43344,
+      "cost_cents": 274512,
+      "fees_cents": 93912,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-11",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-11",
+      "spend_cents": 39360,
+      "impressions": 70848,
+      "clicks": 1771,
+      "orders": 42,
+      "revenue_cents": 289800,
+      "refund_cents": 17388,
+      "cost_cents": null,
+      "fees_cents": 37674,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-10",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-10",
+      "spend_cents": 21320,
+      "impressions": 38376,
+      "clicks": 959,
+      "orders": 27,
+      "revenue_cents": 240300,
+      "refund_cents": 14418,
+      "cost_cents": 91314,
+      "fees_cents": 31239,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-10",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-10",
+      "spend_cents": 39360,
+      "impressions": 70848,
+      "clicks": 1771,
+      "orders": 45,
+      "revenue_cents": 580500,
+      "refund_cents": 34830,
+      "cost_cents": 220590,
+      "fees_cents": 75465,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-10",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-10",
+      "spend_cents": 62320,
+      "impressions": 112176,
+      "clicks": 2804,
+      "orders": 67,
+      "revenue_cents": 462300,
+      "refund_cents": 27738,
+      "cost_cents": null,
+      "fees_cents": 60099,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-09",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-09",
+      "spend_cents": 32800,
+      "impressions": 59040,
+      "clicks": 1476,
+      "orders": 42,
+      "revenue_cents": 373800,
+      "refund_cents": 22428,
+      "cost_cents": 142044,
+      "fees_cents": 48594,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-09",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-09",
+      "spend_cents": 29520,
+      "impressions": 53136,
+      "clicks": 1328,
+      "orders": 34,
+      "revenue_cents": 438600,
+      "refund_cents": 26316,
+      "cost_cents": 166668,
+      "fees_cents": 57018,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-09",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-09",
+      "spend_cents": 49200,
+      "impressions": 88560,
+      "clicks": 2214,
+      "orders": 53,
+      "revenue_cents": 365700,
+      "refund_cents": 21942,
+      "cost_cents": null,
+      "fees_cents": 47541,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-08",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-08",
+      "spend_cents": 26240,
+      "impressions": 47232,
+      "clicks": 1181,
+      "orders": 34,
+      "revenue_cents": 302600,
+      "refund_cents": 18156,
+      "cost_cents": 114988,
+      "fees_cents": 39338,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-08",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-08",
+      "spend_cents": 46740,
+      "impressions": 84132,
+      "clicks": 2103,
+      "orders": 53,
+      "revenue_cents": 683700,
+      "refund_cents": 41022,
+      "cost_cents": 259806,
+      "fees_cents": 88881,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-08",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-08",
+      "spend_cents": 36080,
+      "impressions": 64944,
+      "clicks": 1624,
+      "orders": 39,
+      "revenue_cents": 269100,
+      "refund_cents": 16146,
+      "cost_cents": null,
+      "fees_cents": 34983,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-07",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-07",
+      "spend_cents": 19680,
+      "impressions": 35424,
+      "clicks": 886,
+      "orders": 25,
+      "revenue_cents": 222500,
+      "refund_cents": 13350,
+      "cost_cents": 84550,
+      "fees_cents": 28925,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-07",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-07",
+      "spend_cents": 36900,
+      "impressions": 66420,
+      "clicks": 1661,
+      "orders": 42,
+      "revenue_cents": 541800,
+      "refund_cents": 32508,
+      "cost_cents": 205884,
+      "fees_cents": 70434,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-07",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-07",
+      "spend_cents": 59040,
+      "impressions": 106272,
+      "clicks": 2657,
+      "orders": 63,
+      "revenue_cents": 434700,
+      "refund_cents": 26082,
+      "cost_cents": null,
+      "fees_cents": 56511,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-06",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-06",
+      "spend_cents": 31160,
+      "impressions": 56088,
+      "clicks": 1402,
+      "orders": 40,
+      "revenue_cents": 356000,
+      "refund_cents": 21360,
+      "cost_cents": 135280,
+      "fees_cents": 46280,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-06",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-06",
+      "spend_cents": 27060,
+      "impressions": 48708,
+      "clicks": 1218,
+      "orders": 31,
+      "revenue_cents": 399900,
+      "refund_cents": 23994,
+      "cost_cents": 151962,
+      "fees_cents": 51987,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-06",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-06",
+      "spend_cents": 45920,
+      "impressions": 82656,
+      "clicks": 2066,
+      "orders": 49,
+      "revenue_cents": 338100,
+      "refund_cents": 20286,
+      "cost_cents": null,
+      "fees_cents": 43953,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-05",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-05",
+      "spend_cents": 24600,
+      "impressions": 44280,
+      "clicks": 1107,
+      "orders": 32,
+      "revenue_cents": 284800,
+      "refund_cents": 17088,
+      "cost_cents": 108224,
+      "fees_cents": 37024,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-05",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-05",
+      "spend_cents": 44280,
+      "impressions": 79704,
+      "clicks": 1993,
+      "orders": 50,
+      "revenue_cents": 645000,
+      "refund_cents": 38700,
+      "cost_cents": 245100,
+      "fees_cents": 83850,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-05",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-05",
+      "spend_cents": 32800,
+      "impressions": 59040,
+      "clicks": 1476,
+      "orders": 35,
+      "revenue_cents": 241500,
+      "refund_cents": 14490,
+      "cost_cents": null,
+      "fees_cents": 31395,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-04",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-04",
+      "spend_cents": 18040,
+      "impressions": 32472,
+      "clicks": 812,
+      "orders": 23,
+      "revenue_cents": 204700,
+      "refund_cents": 12282,
+      "cost_cents": 77786,
+      "fees_cents": 26611,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-04",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-04",
+      "spend_cents": 34440,
+      "impressions": 61992,
+      "clicks": 1550,
+      "orders": 39,
+      "revenue_cents": 503100,
+      "refund_cents": 30186,
+      "cost_cents": 191178,
+      "fees_cents": 65403,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-04",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-04",
+      "spend_cents": 55760,
+      "impressions": 100368,
+      "clicks": 2509,
+      "orders": 60,
+      "revenue_cents": 414000,
+      "refund_cents": 24840,
+      "cost_cents": null,
+      "fees_cents": 53820,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-03",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-03",
+      "spend_cents": 29520,
+      "impressions": 53136,
+      "clicks": 1328,
+      "orders": 38,
+      "revenue_cents": 338200,
+      "refund_cents": 20292,
+      "cost_cents": 128516,
+      "fees_cents": 43966,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-03",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-03",
+      "spend_cents": 24600,
+      "impressions": 44280,
+      "clicks": 1107,
+      "orders": 28,
+      "revenue_cents": 361200,
+      "refund_cents": 21672,
+      "cost_cents": 137256,
+      "fees_cents": 46956,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-03",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-03",
+      "spend_cents": 42640,
+      "impressions": 76752,
+      "clicks": 1919,
+      "orders": 46,
+      "revenue_cents": 317400,
+      "refund_cents": 19044,
+      "cost_cents": null,
+      "fees_cents": 41262,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-02",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-02",
+      "spend_cents": 22960,
+      "impressions": 41328,
+      "clicks": 1033,
+      "orders": 29,
+      "revenue_cents": 258100,
+      "refund_cents": 15486,
+      "cost_cents": 98078,
+      "fees_cents": 33553,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-02",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-02",
+      "spend_cents": 41820,
+      "impressions": 75276,
+      "clicks": 1882,
+      "orders": 48,
+      "revenue_cents": 619200,
+      "refund_cents": 37152,
+      "cost_cents": 235296,
+      "fees_cents": 80496,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-02",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-02",
+      "spend_cents": 65600,
+      "impressions": 118080,
+      "clicks": 2952,
+      "orders": 70,
+      "revenue_cents": 483000,
+      "refund_cents": 28980,
+      "cost_cents": null,
+      "fees_cents": 62790,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-10-01",
+      "campaign_id": "campaign-live",
+      "date": "2026-10-01",
+      "spend_cents": 16400,
+      "impressions": 29520,
+      "clicks": 738,
+      "orders": 21,
+      "revenue_cents": 186900,
+      "refund_cents": 11214,
+      "cost_cents": 71022,
+      "fees_cents": 24297,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-10-01",
+      "campaign_id": "campaign-bag",
+      "date": "2026-10-01",
+      "spend_cents": 31980,
+      "impressions": 57564,
+      "clicks": 1439,
+      "orders": 36,
+      "revenue_cents": 464400,
+      "refund_cents": 27864,
+      "cost_cents": 176472,
+      "fees_cents": 60372,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-10-01",
+      "campaign_id": "campaign-candle",
+      "date": "2026-10-01",
+      "spend_cents": 52480,
+      "impressions": 94464,
+      "clicks": 2362,
+      "orders": 56,
+      "revenue_cents": 386400,
+      "refund_cents": 23184,
+      "cost_cents": null,
+      "fees_cents": 50232,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-30",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-30",
+      "spend_cents": 27880,
+      "impressions": 50184,
+      "clicks": 1255,
+      "orders": 36,
+      "revenue_cents": 320400,
+      "refund_cents": 19224,
+      "cost_cents": 121752,
+      "fees_cents": 41652,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-30",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-30",
+      "spend_cents": 49200,
+      "impressions": 88560,
+      "clicks": 2214,
+      "orders": 56,
+      "revenue_cents": 722400,
+      "refund_cents": 43344,
+      "cost_cents": 274512,
+      "fees_cents": 93912,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-30",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-30",
+      "spend_cents": 39360,
+      "impressions": 70848,
+      "clicks": 1771,
+      "orders": 42,
+      "revenue_cents": 289800,
+      "refund_cents": 17388,
+      "cost_cents": null,
+      "fees_cents": 37674,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-29",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-29",
+      "spend_cents": 21320,
+      "impressions": 38376,
+      "clicks": 959,
+      "orders": 27,
+      "revenue_cents": 240300,
+      "refund_cents": 14418,
+      "cost_cents": 91314,
+      "fees_cents": 31239,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-29",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-29",
+      "spend_cents": 39360,
+      "impressions": 70848,
+      "clicks": 1771,
+      "orders": 45,
+      "revenue_cents": 580500,
+      "refund_cents": 34830,
+      "cost_cents": 220590,
+      "fees_cents": 75465,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-29",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-29",
+      "spend_cents": 62320,
+      "impressions": 112176,
+      "clicks": 2804,
+      "orders": 67,
+      "revenue_cents": 462300,
+      "refund_cents": 27738,
+      "cost_cents": null,
+      "fees_cents": 60099,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-28",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-28",
+      "spend_cents": 32800,
+      "impressions": 59040,
+      "clicks": 1476,
+      "orders": 42,
+      "revenue_cents": 373800,
+      "refund_cents": 22428,
+      "cost_cents": 142044,
+      "fees_cents": 48594,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-28",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-28",
+      "spend_cents": 29520,
+      "impressions": 53136,
+      "clicks": 1328,
+      "orders": 34,
+      "revenue_cents": 438600,
+      "refund_cents": 26316,
+      "cost_cents": 166668,
+      "fees_cents": 57018,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-28",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-28",
+      "spend_cents": 49200,
+      "impressions": 88560,
+      "clicks": 2214,
+      "orders": 53,
+      "revenue_cents": 365700,
+      "refund_cents": 21942,
+      "cost_cents": null,
+      "fees_cents": 47541,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-27",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-27",
+      "spend_cents": 26240,
+      "impressions": 47232,
+      "clicks": 1181,
+      "orders": 34,
+      "revenue_cents": 302600,
+      "refund_cents": 18156,
+      "cost_cents": 114988,
+      "fees_cents": 39338,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-27",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-27",
+      "spend_cents": 46740,
+      "impressions": 84132,
+      "clicks": 2103,
+      "orders": 53,
+      "revenue_cents": 683700,
+      "refund_cents": 41022,
+      "cost_cents": 259806,
+      "fees_cents": 88881,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-27",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-27",
+      "spend_cents": 36080,
+      "impressions": 64944,
+      "clicks": 1624,
+      "orders": 39,
+      "revenue_cents": 269100,
+      "refund_cents": 16146,
+      "cost_cents": null,
+      "fees_cents": 34983,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-26",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-26",
+      "spend_cents": 19680,
+      "impressions": 35424,
+      "clicks": 886,
+      "orders": 25,
+      "revenue_cents": 222500,
+      "refund_cents": 13350,
+      "cost_cents": 84550,
+      "fees_cents": 28925,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-26",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-26",
+      "spend_cents": 36900,
+      "impressions": 66420,
+      "clicks": 1661,
+      "orders": 42,
+      "revenue_cents": 541800,
+      "refund_cents": 32508,
+      "cost_cents": 205884,
+      "fees_cents": 70434,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-26",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-26",
+      "spend_cents": 59040,
+      "impressions": 106272,
+      "clicks": 2657,
+      "orders": 63,
+      "revenue_cents": 434700,
+      "refund_cents": 26082,
+      "cost_cents": null,
+      "fees_cents": 56511,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-25",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-25",
+      "spend_cents": 31160,
+      "impressions": 56088,
+      "clicks": 1402,
+      "orders": 40,
+      "revenue_cents": 356000,
+      "refund_cents": 21360,
+      "cost_cents": 135280,
+      "fees_cents": 46280,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-25",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-25",
+      "spend_cents": 27060,
+      "impressions": 48708,
+      "clicks": 1218,
+      "orders": 31,
+      "revenue_cents": 399900,
+      "refund_cents": 23994,
+      "cost_cents": 151962,
+      "fees_cents": 51987,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-25",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-25",
+      "spend_cents": 45920,
+      "impressions": 82656,
+      "clicks": 2066,
+      "orders": 49,
+      "revenue_cents": 338100,
+      "refund_cents": 20286,
+      "cost_cents": null,
+      "fees_cents": 43953,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-24",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-24",
+      "spend_cents": 24600,
+      "impressions": 44280,
+      "clicks": 1107,
+      "orders": 32,
+      "revenue_cents": 284800,
+      "refund_cents": 17088,
+      "cost_cents": 108224,
+      "fees_cents": 37024,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-24",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-24",
+      "spend_cents": 44280,
+      "impressions": 79704,
+      "clicks": 1993,
+      "orders": 50,
+      "revenue_cents": 645000,
+      "refund_cents": 38700,
+      "cost_cents": 245100,
+      "fees_cents": 83850,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-24",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-24",
+      "spend_cents": 32800,
+      "impressions": 59040,
+      "clicks": 1476,
+      "orders": 35,
+      "revenue_cents": 241500,
+      "refund_cents": 14490,
+      "cost_cents": null,
+      "fees_cents": 31395,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-23",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-23",
+      "spend_cents": 18040,
+      "impressions": 32472,
+      "clicks": 812,
+      "orders": 23,
+      "revenue_cents": 204700,
+      "refund_cents": 12282,
+      "cost_cents": 77786,
+      "fees_cents": 26611,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-23",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-23",
+      "spend_cents": 34440,
+      "impressions": 61992,
+      "clicks": 1550,
+      "orders": 39,
+      "revenue_cents": 503100,
+      "refund_cents": 30186,
+      "cost_cents": 191178,
+      "fees_cents": 65403,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-23",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-23",
+      "spend_cents": 55760,
+      "impressions": 100368,
+      "clicks": 2509,
+      "orders": 60,
+      "revenue_cents": 414000,
+      "refund_cents": 24840,
+      "cost_cents": null,
+      "fees_cents": 53820,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-live-2026-09-22",
+      "campaign_id": "campaign-live",
+      "date": "2026-09-22",
+      "spend_cents": 29520,
+      "impressions": 53136,
+      "clicks": 1328,
+      "orders": 38,
+      "revenue_cents": 338200,
+      "refund_cents": 20292,
+      "cost_cents": 128516,
+      "fees_cents": 43966,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-bag-2026-09-22",
+      "campaign_id": "campaign-bag",
+      "date": "2026-09-22",
+      "spend_cents": 24600,
+      "impressions": 44280,
+      "clicks": 1107,
+      "orders": 28,
+      "revenue_cents": 361200,
+      "refund_cents": 21672,
+      "cost_cents": 137256,
+      "fees_cents": 46956,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    },
+    {
+      "id": "campaign-candle-2026-09-22",
+      "campaign_id": "campaign-candle",
+      "date": "2026-09-22",
+      "spend_cents": 42640,
+      "impressions": 76752,
+      "clicks": 1919,
+      "orders": 46,
+      "revenue_cents": 317400,
+      "refund_cents": 19044,
+      "cost_cents": null,
+      "fees_cents": 41262,
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "attribution": "演示点击归因，非真实平台口径"
+    }
+  ],
+  "plugins": [
+    {
+      "name": "万相提示词优化 Skill",
+      "type": "提示词方法",
+      "publisher": "阿里云官方",
+      "url": "https://help.aliyun.com/zh/model-studio/wan3-video-generation-prompt-guide",
+      "description": "官方提供提示词优化包；本次仅登记候选，包内许可需要核实。"
+    },
+    {
+      "name": "TongYi AIGC",
+      "type": "模型工具",
+      "publisher": "Dify 市场第三方",
+      "url": "https://marketplace.dify.ai/plugin/sawyer-shi/tongyi_aigc",
+      "description": "图片与视频工具候选；需要 Dify 插件环境和阿里云凭据。"
+    },
+    {
+      "name": "Seedream AIGC",
+      "type": "模型工具",
+      "publisher": "Dify 市场第三方",
+      "url": "https://marketplace.dify.ai/plugin/sawyer-shi/seedream_aigc",
+      "description": "Seedream／Seedance 候选；依赖、许可及账户能力需分别核实。"
+    },
+    {
+      "name": "ComfyUI",
+      "type": "本地生成",
+      "publisher": "Dify 官方插件",
+      "url": "https://marketplace.dify.ai/plugin/langgenius/comfyui",
+      "description": "连接本地 ComfyUI；需要另行准备硬件、模型及运行环境。"
+    }
+  ],
+  "models": [
+    {
+      "id": "demo",
+      "name": "本机示例生成器",
+      "configured": true
+    },
+    {
+      "id": "wan",
+      "name": "阿里云万相 · 尚未配置",
+      "configured": false
+    },
+    {
+      "id": "seedance",
+      "name": "火山 Seedream／Seedance · 尚未配置",
+      "configured": false
+    },
+    {
+      "id": "runway",
+      "name": "Runway · 尚未配置",
+      "configured": false
+    }
+  ],
+  "runs": [],
+  "proposals": []
+}

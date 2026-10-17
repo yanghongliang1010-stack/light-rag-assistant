@@ -21,7 +21,6 @@ defineProps({
   <section class="section">
     <header class="section__head">
       <div class="section__heading">
-        <p v-if="eyebrow" class="eyebrow">{{ eyebrow }}</p>
         <h2>{{ title }}</h2>
         <p v-if="hint" class="section__hint">{{ hint }}</p>
       </div>
@@ -45,6 +44,7 @@ defineProps({
 .section__head {
   display: flex;
   align-items: flex-end;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-4);
   padding-bottom: var(--space-3);
@@ -56,8 +56,8 @@ defineProps({
 }
 
 .section__heading h2 {
-  font-family: var(--font-serif);
   font-size: var(--text-xl);
+  font-weight: 700;
 }
 
 .section__hint {
@@ -75,5 +75,19 @@ defineProps({
 
 .section__body {
   min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .section__head {
+    align-items: flex-start;
+  }
+
+  .section__heading h2 {
+    font-size: var(--text-lg);
+  }
+
+  .section__aside {
+    align-self: flex-start;
+  }
 }
 </style>

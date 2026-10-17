@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from app.knowledge_chunking import _split_with_overlap
+
 
 @dataclass(frozen=True)
 class SearchResult:
@@ -29,6 +31,7 @@ class SearchResult:
     parent_chunk_id: str | None = None
     content_kind: str = "text"
     matched_text: str | None = None
+    context_parent_chunk_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -58,43 +61,18 @@ class Retriever(Protocol):
 
 
 def split_text(text: str, chunk_size: int = 120) -> list[str]:
-    """按句子边界累积文本，切成长度接近 chunk_size 的小段。"""
-    if chunk_size <= 0:
+    """保留内部空白，优先按句子或词间边界切分；长片段按长度硬切。"""
+    if type(chunk_size) is not int or chunk_size <= 0:
         raise ValueError("chunk_size 必须大于 0")
-
-    sentences = [
-        item.strip() for item in re.split(r"(?<=[。！？.!?])\s*|\n+", text) if item.strip()
-    ]
-    chunks: list[str] = []
-    current = ""
-    for sentence in sentences:
-        if len(sentence) > chunk_size:
-            if current:
-                chunks.append(current)
-                current = ""
-            pieces = [
-                sentence[index : index + chunk_size]
-                for index in range(0, len(sentence), chunk_size)
-            ]
-            chunks.extend(pieces[:-1])
-            current = pieces[-1]
-            continue
-        if current and len(current) + len(sentence) > chunk_size:
-            chunks.append(current)
-            current = sentence
-        else:
-            current += sentence
-    if current:
-        chunks.append(current)
-    return chunks
+    return _split_with_overlap(text.strip(), chunk_size, overlap=0)
 
 
 def tokenize(text: str) -> list[str]:
-    """同时处理英文单词和中文双字词，使初学示例无需额外安装分词库。"""
+    """英文单词与连续中文双字词；不跨标点、空白或其他语言拼接词。"""
     normalized = text.lower()
     words = re.findall(r"[a-z0-9_]+", normalized)
-    chinese = "".join(re.findall(r"[\u4e00-\u9fff]", normalized))
-    bigrams = [chinese[index : index + 2] for index in range(len(chinese) - 1)]
+    runs = re.findall(r"[\u4e00-\u9fff]+", normalized)
+    bigrams = [run[index : index + 2] for run in runs for index in range(len(run) - 1)]
     return words + bigrams
 
 
@@ -111,22 +89,26 @@ class TfidfRetriever:
         self.chunk_counts = [Counter(tokenize(chunk)) for chunk in chunks]
         self.index = build_sparse_tfidf_index_from_counts(self.chunk_counts)
         self.document_frequency = Counter(self.index.document_frequency)
+        self.chunk_vectors = [
+            vectorize_sparse_tfidf_counts(counts, self.index) for counts in self.chunk_counts
+        ]
 
     def search(self, question: str, top_k: int = 3) -> list[SearchResult]:
         return self.retrieve(question, top_k=top_k).results
 
     def retrieve(self, question: str, top_k: int = 3) -> RetrievalOutcome:
-        if top_k <= 0:
+        if type(top_k) is not int or top_k <= 0:
             raise ValueError("top_k 必须大于 0")
         query_vector = vectorize_sparse_tfidf(question, self.index)
         results: list[SearchResult] = []
-        for position, (chunk, counts, source) in enumerate(
-            zip(self.chunks, self.chunk_counts, self.sources), start=1
+        for position, (chunk, vector, source) in enumerate(
+            zip(self.chunks, self.chunk_vectors, self.sources), start=1
         ):
-            score = cosine_similarity(
-                query_vector, vectorize_sparse_tfidf_counts(counts, self.index)
-            )
-            results.append(SearchResult(text=chunk, score=score, position=position, source=source))
+            score = cosine_similarity(query_vector, vector)
+            if score > 0:
+                results.append(
+                    SearchResult(text=chunk, score=score, position=position, source=source)
+                )
         ranked = sorted(results, key=lambda result: result.score, reverse=True)[:top_k]
         return RetrievalOutcome(results=ranked)
 

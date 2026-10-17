@@ -1,0 +1,11 @@
+{
+  "catalog-v1": {"version": "synthetic-external-v1", "products": [
+    {"product_id": "EXT-0001", "product_name": "演示无线耳机", "category_name": "数码配件", "listed_price": "279.00", "product_status": "在售", "department_name": "演示部门"},
+    {"product_id": "EXT-0002", "product_name": "演示桌面支架", "category_name": "办公用品", "listed_price": "89.00", "product_status": "在售", "department_name": "演示部门"}
+  ]},
+  "catalog-v2": {"version": "synthetic-external-v2", "products": [
+    {"product_id": "EXT-0001", "product_name": "演示无线耳机", "category_name": "数码配件", "listed_price": "299.00", "product_status": "在售", "department_name": "演示部门"},
+    {"product_id": "EXT-0002", "product_name": "演示桌面支架", "category_name": "办公用品", "listed_price": "89.00", "product_status": "在售", "department_name": "演示部门"},
+    {"product_id": "EXT-0003", "product_name": "演示随行音箱", "category_name": "数码配件", "listed_price": "199.00", "product_status": "在售", "department_name": "演示部门"}
+  ]}
+}

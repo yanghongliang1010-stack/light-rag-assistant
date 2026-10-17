@@ -1,4 +1,0 @@
-interface:
-  display_name: "QA Core 落地执行"
-  short_description: "按阶段推进 QA Core 真实数据 Web 试运行"
-  default_prompt: "使用 $qa-core-delivery 读取项目规则和状态，只推进 QA Core 下一个未完成阶段并给出分层验证证据。"

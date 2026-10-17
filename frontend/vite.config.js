@@ -27,6 +27,10 @@ export default defineConfig({
     target: "es2022",
     rollupOptions: {
       output: {
+        manualChunks(id) {
+          if(id.includes('node_modules/echarts/')||id.includes('node_modules/zrender/'))return 'charts';
+          if(id.includes('node_modules/@phosphor-icons/'))return 'icons';
+        },
         // 稳定的资源命名便于 CDN/缓存策略与人工核对。
         entryFileNames: "assets/app.[hash].js",
         chunkFileNames: "assets/[name].[hash].js",
@@ -37,7 +41,7 @@ export default defineConfig({
   server: {
     port: 5273,
     proxy: {
-      "/api": "http://127.0.0.1:8011",
+      "/api": process.env.QA_CORE_API_PROXY || "http://127.0.0.1:8011",
     },
   },
 });

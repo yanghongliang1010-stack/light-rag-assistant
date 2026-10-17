@@ -4,7 +4,7 @@
 # 主要流程：由对应入口加载，完成本模块的输入校验、业务处理或回归验证。
 # 使用边界：仅处理本模块职责；修改后应运行关联自动化检查。
 # =============================================================================
-"""受控登录、退出、会话过期与失败次数限制；不提供注册。"""
+"""受控登录、退出、会话过期与失败次数限制。"""
 
 from __future__ import annotations
 
@@ -65,6 +65,7 @@ class AccountProfile:
     language: str
     theme: str
     preference_persistence: str
+    role: str = "user"
 
 
 class AuthenticationService:
@@ -81,7 +82,11 @@ class AuthenticationService:
         failure_reason: str | None = None
         with self.engine.begin() as connection:
             user = (
-                connection.execute(select(app_user).where(app_user.c.login_name == normalized_name))
+                connection.execute(
+                    select(app_user)
+                    .where(app_user.c.login_name == normalized_name)
+                    .with_for_update()
+                )
                 .mappings()
                 .one_or_none()
             )
@@ -90,7 +95,10 @@ class AuthenticationService:
             elif _is_after(user["locked_until"], current_time):
                 failure_reason = "LOGIN_TEMPORARILY_LOCKED"
             elif not password_matches(user["password_hash"], password):
-                failed_count = int(user["failed_login_count"]) + 1
+                # 已过期的锁定开启新窗口，不能让历史计数把第一次失败再次锁定。
+                failed_count = (
+                    1 if user["locked_until"] is not None else int(user["failed_login_count"]) + 1
+                )
                 locked_until = (
                     current_time + LOCKOUT_DURATION if failed_count >= MAX_FAILED_LOGINS else None
                 )
@@ -131,11 +139,14 @@ class AuthenticationService:
         with self.engine.begin() as connection:
             session = (
                 connection.execute(
-                    select(auth_session.c.session_id, auth_session.c.user_id).where(
+                    select(auth_session.c.session_id, auth_session.c.user_id)
+                    .join(app_user, app_user.c.user_id == auth_session.c.user_id)
+                    .where(
                         and_(
                             auth_session.c.token_digest == _token_digest(token),
                             auth_session.c.revoked_at.is_(None),
                             auth_session.c.expires_at > current_time,
+                            app_user.c.account_state == "active",
                         )
                     )
                 )
@@ -150,6 +161,21 @@ class AuthenticationService:
                 .values(last_seen_at=current_time)
             )
         return session["user_id"]
+
+    def account_identity(self, user_id: str) -> dict:
+        with self.engine.connect() as connection:
+            row = (
+                connection.execute(
+                    select(app_user.c.login_name, app_user.c.role).where(
+                        app_user.c.user_id == user_id, app_user.c.account_state == "active"
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+        if row is None:
+            raise AuthenticationError("AUTH_REQUIRED")
+        return dict(row)
 
     def logout(self, token: str, *, now: datetime | None = None) -> None:
         current_time = now or datetime.now(UTC)
@@ -173,6 +199,8 @@ class AuthenticationService:
                     select(
                         app_user.c.user_id,
                         app_user.c.login_name,
+                        app_user.c.role,
+                        app_user.c.email,
                         app_user.c.account_state,
                         app_user.c.created_at,
                     ).where(app_user.c.user_id == user_id)
@@ -197,11 +225,13 @@ class AuthenticationService:
             login_name=str(user["login_name"]),
             account_state=str(user["account_state"]),
             created_at=user["created_at"],
-            # 当前账号模型不采集联系方式；只返回状态，防止前端误以为可读取个人信息。
-            email_configured=False,
+            # 邮箱只以登记状态返回，避免 API 或页面回显认证邮箱。
+            email_configured=bool(user["email"]),
             phone_configured=False,
             wechat_bound=False,
-            identity_state="owner_account",
+            # 原身份按email判定：identity_state="registered_account" if user["email"] else "owner_account",
+            identity_state="owner_account" if user["role"] == "admin" else "registered_account",
+            role=user["role"],
             language=str(preference["language"]) if preference else "system",
             theme=str(preference["theme"]) if preference else "system",
             preference_persistence="postgresql_persisted",
@@ -245,12 +275,14 @@ def _token_digest(token: str) -> str:
 
 
 def service_from_environment() -> AuthenticationService | None:
-    """仅在有明确数据库配置时创建认证服务；不连接或创建数据库。"""
+    """创建认证服务；Pilot 缺少数据库时必须失败关闭。"""
     load_dotenv()
     if os.getenv("QA_CORE_TESTING", "false").lower() == "true":
         return None
     database_url = os.getenv("QA_CORE_DATABASE_URL", "")
     if not database_url:
+        if os.getenv("QA_CORE_ENV", "").strip().lower() == "pilot":
+            raise RuntimeError("PILOT_DATABASE_URL_REQUIRED_FOR_AUTH")
         return None
     ttl_minutes = int(os.getenv("QA_CORE_SESSION_TTL_MINUTES", "60"))
     if ttl_minutes < 1 or ttl_minutes > 1_440:

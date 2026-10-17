@@ -1,0 +1,14 @@
+# 创作展示图片来源
+
+仅供创作入口的视觉示例，不是用户商品、不作为生成结果，不自动上传模型或写入素材库。
+
+- lilac-perfume.png：2026-10-13 使用内置 image_gen 原创生成，原文件 exec-7c78b144-8bf2-4e32-9090-82a9d1e49968.png。虚构香水，无品牌。
+- sneaker.jpg：https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=900&q=85&fit=crop
+- headphones.jpg：https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=900&q=85&fit=crop
+- fragrance.jpg：https://images.unsplash.com/photo-1541643600914-78b084683601?w=900&q=85&fit=crop
+
+Unsplash 公开摄影按其免费图片许可用于本机设计展示；品牌归其各自所有。图片不是商业合作或模型效果承诺。
+
+## 原创图完整提示词
+
+Create a premium photorealistic editorial product advertising photograph for an ecommerce AI creative studio interface. Wide landscape 1536x1024. A sculptural frosted lilac perfume bottle with a translucent pale violet sphere cap sits on a smooth pale lavender stone plinth, right of center. Soft silver flowing satin fabric curls around the base. One small translucent glass orb on left. Background seamless deep muted lavender-purple with directional sunlight from top left producing precise long shadows; elegant premium luxury product photography with immaculate material realism, refracted light, subtle grain. Composition leave left third visually quieter for a small white UI label; bottle occupies center-right and is tall and prominent. High end magazine art direction. No words, no brand logo, no letters, no watermarks, no UI. This is original fictional product imagery used explicitly as an example, not a photo of a real customer product.

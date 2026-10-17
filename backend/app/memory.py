@@ -14,12 +14,12 @@ from threading import Lock
 from time import monotonic
 from typing import Callable, Protocol
 
-ORDER_PATTERN = re.compile(r"\bORD[-_]?\d{4,}\b", re.IGNORECASE)
-PRODUCT_PATTERN = re.compile(r"\b(?:P\d{4,}|DUMMY-\d+)\b", re.IGNORECASE)
+ORDER_PATTERN = re.compile(r"(?<![a-z0-9_])ORD[-_]?\d{4,}(?![a-z0-9_])", re.IGNORECASE)
+PRODUCT_PATTERN = re.compile(r"(?<![a-z0-9_])(?:P\d{4,}|DUMMY-\d+)(?![a-z0-9_])", re.IGNORECASE)
 # 阶段 14：多业务域受控单据编号（财务报销单 / 销售商机 / 客服退款单）
-EXPENSE_PATTERN = re.compile(r"\bEXP[-_]?\d{4,}\b", re.IGNORECASE)
-LEAD_PATTERN = re.compile(r"\bLEAD[-_]?\d{4,}\b", re.IGNORECASE)
-REFUND_PATTERN = re.compile(r"\bRFD[-_]?\d{4,}\b", re.IGNORECASE)
+EXPENSE_PATTERN = re.compile(r"(?<![a-z0-9_])EXP[-_]?\d{4,}(?![a-z0-9_])", re.IGNORECASE)
+LEAD_PATTERN = re.compile(r"(?<![a-z0-9_])LEAD[-_]?\d{4,}(?![a-z0-9_])", re.IGNORECASE)
+REFUND_PATTERN = re.compile(r"(?<![a-z0-9_])RFD[-_]?\d{4,}(?![a-z0-9_])", re.IGNORECASE)
 NUMBERED_REPLY_PATTERN = re.compile(r"^\s*(?:第\s*)?(\d{1,2})\s*$")
 NUMBERED_OPTION_PATTERN = re.compile(r"(?:^|\n)\s*(\d{1,2})\s*[.、)）:：]\s*([^\n]+)", re.MULTILINE)
 DEFAULT_SESSION_TTL_SECONDS = 30 * 60

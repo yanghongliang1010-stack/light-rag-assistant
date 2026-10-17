@@ -35,6 +35,9 @@ NOW = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
 
 
 class StatusAuthService:
+    def account_identity(self, user_id):
+        return {"login_name": "status.owner", "role": "admin"}
+
     def authenticated_user(self, token: str) -> str:
         if token != "synthetic-status-token":
             from app.auth_service import AuthenticationError

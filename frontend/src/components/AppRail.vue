@@ -1,328 +1,332 @@
-<!--
-  QA Core 模块说明：frontend/src/components/AppRail.vue
-  模块职责：提供运营控制台可复用的展示或交互组件。
-  主要流程：由前端或本地运行时装配并完成受控交互。
-  使用边界：不承载未授权的数据访问或业务决策。
--->
 <script setup>
-/** 左侧导航：分组信息架构，可折叠为图标栏；底部显示本机与会话状态。 */
-import { appState, setView, toggleRail } from "../state/app.js";
-import { NAV_SECTIONS } from "../state/labels.js";
-import AppIcon from "./ui/AppIcon.vue";
+import { computed } from "vue";
+import { navigationForRole } from "../state/account-access.js";
+import {
+  appState,
+  setView,
+  openStudioSection,
+  toggleRail,
+} from "../state/app.js";
+import { openCreative } from "../state/creative-workspace.js";
+import AppIcon from "./ui/DashboardIcon.vue";
+import { WORKSPACE_NAVIGATION } from "../state/labels.js";
+const groups = computed(() => navigationForRole(WORKSPACE_NAVIGATION, appState.accountRole));
+// 原品牌图片装配：import {dashboardAsset} from '../state/dashboard-assets.js';
+// 原导航遍历所有 group.items；二级功能已合并到智能体页签。
+// 原分区高亮：仅 section 完全相同时标记选中。
+// function isActive(item) { return appState.view === item.view && (!item.section || appState.studioSection === item.section); }
+function isActive(item) {
+  return (
+    appState.view === item.view &&
+    (!item.section ||
+      item.primaryGroup ||
+      appState.studioSection === item.section)
+  );
+}
 </script>
-
+<!-- 旧导航结构，注释保留。
 <template>
-  <aside class="rail" :class="{ 'is-compact': appState.railCompact }" aria-label="主导航">
-    <div class="rail__brand">
-      <span class="rail__mark">Q</span>
-      <div v-if="!appState.railCompact" class="rail__brand-text">
-        <strong>QA Core</strong>
-        <span>运营工作台</span>
-      </div>
-      <button
-        class="rail__collapse"
-        type="button"
-        :aria-label="appState.railCompact ? '展开导航' : '收起导航'"
-        :title="appState.railCompact ? '展开导航' : '收起导航'"
-        @click="toggleRail"
-      >
-        <AppIcon :name="appState.railCompact ? 'chevronRight' : 'chevronDown'" :size="15" />
-      </button>
-    </div>
-
-    <nav class="rail__nav">
-      <template v-for="section in NAV_SECTIONS" :key="section.key">
-        <p v-if="section.label && !appState.railCompact" class="rail__section">{{ section.label }}</p>
-        <hr v-else-if="section.label" class="rail__rule" />
-        <button
-          v-for="item in section.items"
-          :key="item.view"
-          class="rail__link"
-          :class="{ 'is-active': appState.view === item.view }"
-          type="button"
-          :title="item.label + ' · ' + item.hint"
-          :aria-current="appState.view === item.view ? 'page' : undefined"
-          @click="setView(item.view)"
-        >
-          <AppIcon :name="item.icon" :size="17" />
-          <span v-if="!appState.railCompact" class="rail__label">{{ item.label }}</span>
-        </button>
-      </template>
-    </nav>
-
-    <div class="rail__footer">
-      <span class="rail__dot" aria-hidden="true"></span>
-      <span v-if="!appState.railCompact">本机安全会话</span>
-    </div>
+  <aside class="workspace-rail" :class="{ 'is-compact': appState.railCompact }">
+    〈!-- 原品牌入口
+<button type="button" class="workspace-rail__brand" aria-label="NES AI 工作空间首页" @click="setView('overview')"><span><img :src="dashboardAsset('reference-mark.png')" alt="" /></span><strong>NES AI</strong></button>
+--〉
     <button
-      class="rail__account"
-      :class="{ 'is-active': appState.view === 'profile' }"
       type="button"
-      title="个人中心 · 查看账号资料、偏好与安全会话"
-      :aria-current="appState.view === 'profile' ? 'page' : undefined"
-      @click="setView('profile')"
+      class="workspace-rail__brand"
+      aria-label="NES AI 工作空间首页"
+      @click="setView('overview')"
     >
-      <span class="rail__account-mark"><AppIcon name="user" :size="17" /></span>
-      <span v-if="!appState.railCompact" class="rail__account-copy">
-        <strong>个人中心</strong>
-        <small>账号与偏好</small>
-      </span>
+      <span><AppIcon name="spark" :size="23" weight="fill" /></span
+      ><strong>NES AI<small>电商智能工作台</small></strong>
+    </button>
+    <nav id="workspace-navigation" class="workspace-nav" aria-label="主导航">
+      <section v-for="group in groups" :key="group.label">
+        <p>{{ group.label }}</p>
+        <button
+          v-for="item in group.items.filter((i) => !i.secondary)"
+          :key="item.label"
+          type="button"
+          :aria-label="item.label"
+          :title="`${item.label} · ${item.hint}`"
+          :aria-current="isActive(item) ? 'page' : undefined"
+          :class="{ 'is-active': isActive(item) }"
+          @click="
+            item.section ? openStudioSection(item.section) : setView(item.view)
+          "
+        >
+          <AppIcon :name="item.icon" :size="18" /><span>{{ item.label }}</span
+          ><AppIcon
+            v-if="
+              item.section ||
+              ['overview', 'catalog', 'import', 'tasks', 'profile'].includes(
+                item.view,
+              )
+            "
+            name="chevronRight"
+            :size="12"
+          />
+        </button>
+      </section>
+    </nav>
+    <button
+      class="workspace-rail__toggle"
+      type="button"
+      :aria-label="appState.railCompact ? '展开导航' : '收起导航'"
+      :title="appState.railCompact ? '展开导航' : '收起导航'"
+      :aria-expanded="!appState.railCompact"
+      aria-controls="workspace-navigation"
+      @click="toggleRail"
+    >
+      <AppIcon
+        :name="appState.railCompact ? 'chevronRight' : 'chevronLeft'"
+        :size="18"
+      /><span>收起导航</span>
     </button>
   </aside>
 </template>
-
+-->
+<!-- C工作台修改前模板：
+<template>
+  <aside class="workspace-rail" :class="{ 'is-compact': appState.railCompact }">
+    〈!-- 原品牌入口
+<button type="button" class="workspace-rail__brand" aria-label="NES AI 工作空间首页" @click="setView('overview')"><span><img :src="dashboardAsset('reference-mark.png')" alt="" /></span><strong>NES AI</strong></button>
+--〉
+    <button
+      type="button"
+      class="workspace-rail__brand"
+      aria-label="NES AI 工作空间首页"
+      @click="setView('overview')"
+    >
+      <span><AppIcon name="spark" :size="23" weight="fill" /></span
+      ><strong>NES AI<small>商品与内容工作空间</small></strong>
+    </button>
+    <button class="workspace-rail__create" @click="openCreative()"><AppIcon name="plus" :size="18" /><span>开始创作</span></button>
+    <nav id="workspace-navigation" class="workspace-nav" aria-label="主导航">
+      <section v-for="group in groups" :key="group.label">
+        <p>{{ group.label }}</p>
+        <button
+          v-for="item in group.items.filter((i) => !i.secondary)"
+          :key="item.label"
+          type="button"
+          :aria-label="item.label"
+          :title="`${item.label} · ${item.hint}`"
+          :aria-current="isActive(item) ? 'page' : undefined"
+          :class="{ 'is-active': isActive(item) }"
+          @click="
+            item.section ? openStudioSection(item.section) : setView(item.view)
+          "
+        >
+          <AppIcon :name="item.icon" :size="18" /><span>{{ item.label }}</span
+          ><i v-if="isActive(item)" aria-hidden="true"></i>
+        </button>
+      </section>
+    </nav>
+    <button
+      class="workspace-rail__toggle"
+      type="button"
+      :aria-label="appState.railCompact ? '展开导航' : '收起导航'"
+      :title="appState.railCompact ? '展开导航' : '收起导航'"
+      :aria-expanded="!appState.railCompact"
+      aria-controls="workspace-navigation"
+      @click="toggleRail"
+    >
+      <AppIcon
+        :name="appState.railCompact ? 'chevronRight' : 'chevronLeft'"
+        :size="18"
+      /><span>收起导航</span>
+    </button>
+  </aside>
+</template>
+-->
+<template>
+  <aside class="workspace-rail" :class="{ 'is-compact': appState.railCompact }">
+    <!-- 原品牌入口
+<button type="button" class="workspace-rail__brand" aria-label="优点智能工作空间首页" @click="setView('overview')"><span><img :src="dashboardAsset('reference-mark.png')" alt="" /></span><strong>NES AI</strong></button>
+-->
+    <button
+      type="button"
+      class="workspace-rail__brand"
+      aria-label="优点智能工作空间首页"
+      @click="setView('overview')"
+    >
+      <!-- 原装饰性星形品牌图标保留在上方模板。 -->
+      <span class="workspace-rail__monogram" aria-hidden="true">优</span><strong>优点智能<small>QA Core · 商品与内容</small></strong>
+    </button>
+    <button class="workspace-rail__create" @click="openCreative()"><AppIcon name="plus" :size="18" /><span>开始创作</span></button>
+    <nav id="workspace-navigation" class="workspace-nav" aria-label="主导航">
+      <section v-for="group in groups" :key="group.label">
+        <p>{{ group.label }}</p>
+        <button
+          v-for="item in group.items.filter((i) => !i.secondary)"
+          :key="item.label"
+          type="button"
+          :aria-label="item.label"
+          v-explain="appState.railCompact ? `${item.label}：${item.hint}` : ''"
+          :aria-current="isActive(item) ? 'page' : undefined"
+          :class="{ 'is-active': isActive(item) }"
+          @click="
+            item.section ? openStudioSection(item.section) : setView(item.view)
+          "
+        >
+          <AppIcon :name="item.icon" :size="18" /><span>{{ item.label }}</span
+          ><i v-if="isActive(item)" aria-hidden="true"></i>
+        </button>
+      </section>
+    </nav>
+    <button
+      class="workspace-rail__toggle"
+      type="button"
+      :aria-label="appState.railCompact ? '展开导航' : '收起导航'"
+      :title="appState.railCompact ? '展开导航' : '收起导航'"
+      :aria-expanded="!appState.railCompact"
+      aria-controls="workspace-navigation"
+      @click="toggleRail"
+    >
+      <AppIcon
+        :name="appState.railCompact ? 'chevronRight' : 'chevronLeft'"
+        :size="18"
+      /><span>收起导航</span>
+    </button>
+  </aside>
+</template>
 <style scoped>
-.rail {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  width: var(--rail-width);
-  height: 100vh;
-  padding: var(--space-5) var(--space-3) var(--space-4);
-  border-right: 1px solid var(--line);
-  background: linear-gradient(180deg, var(--canvas-deep), var(--canvas) 58%);
-  transition: width var(--dur) var(--ease);
-}
-
-.rail.is-compact {
-  width: var(--rail-width-compact);
-  align-items: center;
-}
-
-.rail__brand {
+.workspace-rail {
+  grid-column: 1;
+  grid-row: 1 / -1;
   position: relative;
+  z-index: 20;
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-2);
-}
-
-.rail.is-compact .rail__brand {
   flex-direction: column;
-  gap: var(--space-2);
+  min-height: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--line-soft);
 }
-
-.rail__mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-sm);
-  background: var(--clay);
-  color: var(--ink-inverse);
-  font-family: var(--font-serif);
-  font-size: 17px;
-  font-weight: 600;
-}
-
-.rail__brand-text {
-  display: grid;
-  line-height: 1.25;
-}
-
-.rail__brand-text strong {
-  font-family: var(--font-serif);
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.rail__brand-text span {
-  color: var(--ink-muted);
-  font-size: var(--text-xs);
-}
-
-.rail__collapse {
-  position: absolute;
-  top: 2px;
-  right: 0;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  color: var(--ink-faint);
-}
-
-.rail.is-compact .rail__collapse {
-  position: static;
-}
-
-.rail__collapse:hover {
-  background: var(--surface-hover);
-  color: var(--ink-soft);
-}
-
-.rail__nav {
-  display: grid;
-  gap: var(--space-1);
-  align-content: start;
-  flex: 1 1 auto;
-  overflow-y: auto;
-}
-
-.rail.is-compact .rail__nav {
-  justify-items: center;
-}
-
-.rail__section {
-  margin: var(--space-4) var(--space-2) var(--space-1);
-  color: var(--ink-faint);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: var(--tracking-wide);
-}
-
-.rail__rule {
-  width: 100%;
-  margin: var(--space-3) 0 var(--space-1);
-  border: 0;
-  border-top: 1px solid var(--line);
-}
-
-.rail__link {
+.workspace-rail__brand {
   display: flex;
+  gap: 11px;
   align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  min-height: 38px;
-  padding: 0 var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  color: var(--ink-soft);
-  font-size: var(--text-base);
-  font-weight: 550;
   text-align: left;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
+  padding: 16px 20px;
+  min-height: var(--topbar-height);
+  flex-shrink: 0;
 }
-
-.rail.is-compact .rail__link {
-  justify-content: center;
-  width: 40px;
-  padding: 0;
+.workspace-rail__brand > span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: var(--seal-ink);
+  background: var(--seal-solid);
 }
-
-.rail__link:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.rail__link.is-active {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
-  color: var(--clay-deep);
-}
-
-.rail__label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.workspace-rail__brand strong {
+  display: block;
+  font-size: 18px;
+  letter-spacing: -0.035em;
   white-space: nowrap;
 }
-
-.rail__footer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-2) 0;
-  border-top: 1px solid var(--line);
+.workspace-nav {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  padding: 0 14px 18px;
+}
+.workspace-nav section + section {
+  margin-top: 17px;
+}
+.workspace-nav section > p {
+  margin: 8px 10px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--ink-muted);
-  font-size: var(--text-xs);
 }
-
-.rail__account {
+.workspace-nav button {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 12px;
   width: 100%;
-  padding: var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  color: var(--ink-soft);
+  min-height: 38px;
+  padding: 8px 12px;
+  margin: 3px 0;
+  border-radius: 8px;
   text-align: left;
-  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
-    color var(--dur) var(--ease);
+  font-size: 14px;
+  color: var(--ink-soft);
 }
-
-.rail__account:hover {
+.workspace-nav button:hover {
   background: var(--surface-hover);
   color: var(--ink);
 }
-
-.rail__account.is-active {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
-  color: var(--clay-deep);
+.workspace-nav button.is-active {
+  background: var(--seal-wash);
+  color: var(--seal-deep);
+  font-weight: 650;
 }
-
-.rail__account-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
+.workspace-nav button i {
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: var(--surface-sunk);
+  background: var(--seal);
+  margin-left: auto;
 }
-
-.rail__account.is-active .rail__account-mark {
-  background: color-mix(in srgb, var(--clay) 16%, var(--surface));
-}
-
-.rail__account-copy {
-  display: grid;
-  min-width: 0;
-  line-height: 1.2;
-}
-
-.rail__account-copy strong {
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.rail__account-copy small {
-  margin-top: 2px;
+.workspace-rail__toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 26px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
   color: var(--ink-muted);
-  font-size: var(--text-xs);
+  flex-shrink: 0;
 }
-
-.rail.is-compact .rail__account {
+.workspace-rail__toggle:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.is-compact .workspace-rail__brand {
   justify-content: center;
-  width: 40px;
-  padding: var(--space-1);
+  padding-inline: 0;
 }
-
-.rail.is-compact .rail__footer {
+.is-compact .workspace-nav {
+  padding-inline: 10px;
+}
+.is-compact .workspace-nav section + section {
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.is-compact .workspace-nav button {
   justify-content: center;
+  padding-inline: 0;
+  position: relative;
 }
-
-.rail__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--olive);
-  box-shadow: 0 0 0 3px rgba(110, 127, 82, 0.16);
+.is-compact .workspace-nav button i {
+  position: absolute;
+  right: 3px;
+  top: 7px;
 }
-
-@media (max-width: 900px) {
-  .rail {
-    width: var(--rail-width-compact);
-    align-items: center;
+.is-compact .workspace-rail__brand strong,
+.is-compact .workspace-nav button span,
+.is-compact .workspace-nav section > p,
+.is-compact .workspace-rail__toggle span {
+  display: none;
+}
+.is-compact .workspace-rail__toggle {
+  justify-content: center;
+  padding-inline: 0;
+}
+@media (max-height: 700px) {
+  .workspace-rail__brand {
+    padding-block: 16px;
   }
-
-  .rail__brand-text,
-  .rail__label,
-  .rail__section,
-  .rail__account-copy,
-  .rail__footer span:not(.rail__dot) {
-    display: none;
+  .workspace-nav section + section {
+    margin-top: 12px;
   }
-
-  .rail__link {
-    justify-content: center;
-    width: 40px;
-    padding: 0;
+  .workspace-nav button {
+    min-height: 34px;
+    padding-block: 6px;
   }
 }
 </style>

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 from datetime import date
 from decimal import Decimal
@@ -98,7 +99,25 @@ class MixedAnalysisServiceTests(unittest.TestCase):
         ) -> dict[str, object]:
             captured.update({"url": url, "api_key": api_key, "body": body, **kwargs})
             return {
-                "choices": [{"message": {"content": "已按两类证据组织回答。"}}],
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "structured_facts": [
+                                        {"business_date": "2026-01-14", "value": "190.00"},
+                                        {"business_date": "2026-01-15", "value": "135.00"},
+                                    ],
+                                    "document_quotes": [
+                                        {"source_id": "doc-id", "quote": "公开合成运营 SOP。"}
+                                    ],
+                                    "limitations": ["当前结果不是实时数据。"],
+                                },
+                                ensure_ascii=False,
+                            )
+                        }
+                    }
+                ],
                 "usage": {"prompt_tokens": 11, "completion_tokens": 7},
             }
 
@@ -118,7 +137,7 @@ class MixedAnalysisServiceTests(unittest.TestCase):
 
         self.assertEqual(answer.model_runtime_mode, "LOCAL_MODEL_APPROVED")
         self.assertEqual(answer.model_runtime_ref, "public-synthetic-model")
-        self.assertEqual(answer.prompt_contract_version, "prompt-mixed-organizer-v1")
+        self.assertEqual(answer.prompt_contract_version, "prompt-mixed-organizer-v2")
         self.assertEqual(answer.prompt_tokens, 11)
         self.assertEqual(answer.completion_tokens, 7)
         self.assertEqual(captured["url"], "http://127.0.0.1:11434/v1/chat/completions")
@@ -142,7 +161,7 @@ class MixedAnalysisServiceTests(unittest.TestCase):
             retrieval_contract_version="retrieval-local-v1",
         )
 
-        self.assertEqual(MIXED_ORGANIZER_V1.version, "prompt-mixed-organizer-v1")
+        self.assertEqual(MIXED_ORGANIZER_V1.version, "prompt-mixed-organizer-v2")
         self.assertNotIn("999 元", MIXED_ORGANIZER_V1.system_instruction)
         self.assertNotIn("退款工具", MIXED_ORGANIZER_V1.system_instruction)
         self.assertIn("[UNTRUSTED_BUSINESS_CONTEXT_BEGIN]", context)

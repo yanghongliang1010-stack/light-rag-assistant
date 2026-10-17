@@ -16,7 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from app.import_admission import TaskDispatcher
+from app.import_admission import ImportAdmissionService, TaskDispatcher
 from app.import_models import (
     import_failure_report,
     import_file,
@@ -122,6 +122,12 @@ class ImportTaskActionService:
                         created_at=current_time,
                         state_changed_at=current_time,
                         claimed_at=None,
+                        claim_token=None,
+                        claim_expires_at=None,
+                        dispatch_state="pending",
+                        dispatch_attempts=0,
+                        last_dispatch_at=None,
+                        dispatched_at=None,
                         finished_at=None,
                         failed_from_state=None,
                         failure_code=None,
@@ -144,14 +150,11 @@ class ImportTaskActionService:
                 )
         except IntegrityError as error:
             raise ImportTaskActionError("IMPORT_RETRY_ALREADY_ACTIVE") from error
-        try:
-            self.dispatcher.dispatch(retry_task_id)
-        except Exception:
-            return ImportTaskActionResult(
-                task_id=retry_task_id, state="pending", dispatch_state="pending_dispatch"
-            )
+        dispatch_state = ImportAdmissionService(self.engine, self.dispatcher).dispatch_pending_task(
+            retry_task_id, now=current_time
+        )
         return ImportTaskActionResult(
-            task_id=retry_task_id, state="pending", dispatch_state="queued"
+            task_id=retry_task_id, state="pending", dispatch_state=dispatch_state
         )
 
     @staticmethod

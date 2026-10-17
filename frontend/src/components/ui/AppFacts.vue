@@ -10,7 +10,7 @@ defineProps({
   items: {
     type: Array,
     default: () => [],
-    // [{ label, value, mono?, strong? }]
+    // [{ label, value, mono?, strong?, numeric? }]
   },
   columns: { type: Number, default: 0 }, // >0 时使用固定列数栅格
 });
@@ -20,7 +20,7 @@ defineProps({
   <dl class="facts" :class="{ 'facts--multi': columns > 0 }" :style="columns > 0 ? `--facts-columns: ${columns}` : undefined">
     <div v-for="item in items" :key="item.label" class="facts__row">
       <dt>{{ item.label }}</dt>
-      <dd :class="{ mono: item.mono, strong: item.strong }">{{ item.value }}</dd>
+      <dd :class="{ mono: item.mono, strong: item.strong, numeric: item.numeric }">{{ item.value }}</dd>
     </div>
   </dl>
 </template>
@@ -70,6 +70,14 @@ defineProps({
 .facts dd.mono {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+}
+
+/* 账本数字：右对齐、宋体、等宽，便于纵向比对大小。 */
+.facts dd.numeric {
+  text-align: right;
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
 }
 
 /* 多列模式：每格自成一格，用统一细线分隔，适合概览型信息 */

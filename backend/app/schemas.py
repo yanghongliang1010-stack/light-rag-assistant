@@ -23,6 +23,7 @@ class ChatRequest(BaseModel):
     session_id: str = Field(
         default="demo-session", min_length=1, max_length=80, description="用于隔离上下文的会话编号"
     )
+    output_format: Literal["auto", "text", "xlsx", "pdf"] = "text"
 
 
 class ChatStreamRequest(ChatRequest):
@@ -43,6 +44,7 @@ class SourceResponse(BaseModel):
     document_version_id: str | None = None
     child_chunk_id: str | None = None
     parent_chunk_id: str | None = None
+    context_parent_chunk_ids: list[str] = Field(default_factory=list)
     content_kind: str = "text"
 
 
@@ -73,6 +75,29 @@ class SessionContextResponse(BaseModel):
     tool_names: list[str] = Field(default_factory=list)
 
 
+class OfficeTableResponse(BaseModel):
+    title: str
+    columns: list[str]
+    rows: list[list[str | int | float | None]]
+    total_rows: int
+
+
+class OfficeDocumentResponse(BaseModel):
+    id: str
+    title: str
+    format: Literal["xlsx", "pdf"]
+    filename: str
+    created_at: datetime
+    expires_at: datetime
+    kind: Literal["report", "template", "provided_table"]
+    tables: list[OfficeTableResponse]
+
+
+class OfficeDownloadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    format: Literal["xlsx", "pdf"]
+
+
 class ChatResponse(BaseModel):
     answer: str
     sources: list[SourceResponse]
@@ -99,6 +124,7 @@ class ChatResponse(BaseModel):
     agent_run_id: str | None = None
     # 只说明本轮是否复用了短时受控结果；不暴露缓存键、TTL、问题或其他用户信息。
     cache_status: str = "bypassed"
+    document: OfficeDocumentResponse | None = None
 
 
 class FeedbackSubmitRequest(BaseModel):
@@ -150,7 +176,7 @@ class ProductResponse(BaseModel):
     product_id: str
     name: str
     price: float
-    stock: int
+    stock: int | None
     status: str
     description: str
 
@@ -609,9 +635,50 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=12, max_length=256)
 
 
+class RegistrationStatusResponse(BaseModel):
+    available: bool
+    terms_version: str
+    message: str
+    login_available: bool = True
+    mock_experience_available: bool = False
+    shared_workspace: bool = True
+    registration_mode: str = "account_password"
+
+
+class RegistrationCodeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=6, max_length=320)
+
+
+class RegistrationCodeResponse(BaseModel):
+    message: str
+    retry_after_seconds: int = Field(ge=0, le=3600)
+
+
+class RegistrationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    login_name: str = Field(min_length=3, max_length=64, pattern=r"^[a-z][a-z0-9_.-]{2,63}$")
+    email: str = Field(min_length=6, max_length=320)
+    password: str = Field(min_length=12, max_length=256)
+    password_confirmation: str = Field(min_length=12, max_length=256)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+    terms_accepted: bool
+    terms_version: str = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "RegistrationRequest":
+        if self.password != self.password_confirmation:
+            raise ValueError("两次输入的密码不一致。")
+        return self
+
+
 class AuthSessionResponse(BaseModel):
     user_id: str
     status: str = "authenticated"
+    role: Literal["admin", "user"] = "user"
+    login_name: str = ""
 
 
 class AccountPreferenceUpdateRequest(BaseModel):
@@ -621,6 +688,27 @@ class AccountPreferenceUpdateRequest(BaseModel):
 
     language: Literal["system", "zh-CN"]
     theme: Literal["system", "light", "dark"]
+
+
+class AccountRegistrationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    login_name: str = Field(min_length=3, max_length=64, pattern=r"^[a-z][a-z0-9_.-]{2,63}$")
+    password: str = Field(min_length=12, max_length=256)
+    password_confirmation: str = Field(min_length=12, max_length=256)
+    terms_accepted: bool
+    terms_version: str = Field(min_length=1, max_length=64)
+
+
+class PersonalHistoryUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0)
+    workspace: dict
+
+
+class AccountAccessUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["admin", "user"]
+    account_state: Literal["active", "disabled"]
 
 
 class AccountProfileResponse(BaseModel):
@@ -633,10 +721,11 @@ class AccountProfileResponse(BaseModel):
     email_configured: bool = False
     phone_configured: bool = False
     wechat_bound: bool = False
-    identity_state: Literal["owner_account", "mock_local_experience"]
+    identity_state: Literal["owner_account", "registered_account", "mock_local_experience"]
     language: Literal["system", "zh-CN"] = "system"
     theme: Literal["system", "light", "dark"] = "system"
     preference_persistence: Literal["postgresql_persisted", "mock_ephemeral"]
+    role: Literal["admin", "user"] = "user"
 
 
 class ImportAdmissionResponse(BaseModel):
@@ -666,6 +755,13 @@ class ImportPreviewResponse(BaseModel):
     file_results: list[ImportPreviewFileResponse]
     quality_checks: list[str]
     publish_checkpoint: str
+    preview_id: str | None = None
+    source_export_id: str | None = None
+    source_system: str | None = None
+    counts: dict[str, int] | None = None
+    items: list[dict] | None = None
+    errors: list[dict] | None = None
+    base_revision: int | None = None
 
 
 class ImportManualUploadProfileResponse(BaseModel):
@@ -794,11 +890,24 @@ class KnowledgeDocumentPublishInput(BaseModel):
 
 
 class KnowledgeBasePublishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     version_key: str = Field(min_length=3, max_length=128)
-    documents: list[KnowledgeDocumentPublishInput] = Field(min_length=1, max_length=20)
+    documents: list[KnowledgeDocumentPublishInput] = Field(default_factory=list, max_length=20)
+    base_version_id: str | None = Field(default=None, min_length=1, max_length=128)
+    retained_document_version_ids: list[str] = Field(default_factory=list, max_length=20)
     chunking_config: KnowledgeChunkingConfigInput = Field(
         default_factory=KnowledgeChunkingConfigInput
     )
+
+    @model_validator(mode="after")
+    def validate_members(self):
+        if not 1 <= len(self.documents) + len(self.retained_document_version_ids) <= 20:
+            raise ValueError("每个知识版本需要 1–20 份资料。")
+        if self.retained_document_version_ids and not self.base_version_id:
+            raise ValueError("复用资料需要当前知识版本。")
+        if any(not item.strip() or len(item) > 128 for item in self.retained_document_version_ids):
+            raise ValueError("资料版本引用无效。")
+        return self
 
 
 class KnowledgeDuplicateCheckRequest(BaseModel):
@@ -818,12 +927,15 @@ class KnowledgeBasePublishResponse(BaseModel):
     version_key: str
     document_count: int
     chunking_config: KnowledgeChunkingConfigInput
+    cache_cleanup_state: Literal["completed", "best_effort_failed"] = "completed"
 
 
 class KnowledgeDocumentSummaryResponse(BaseModel):
     source_name: str
     document_kind: str
     authorization_scope_ref: str
+    document_version_id: str = ""
+    reusable: bool = True
 
 
 class KnowledgeBaseVersionSummaryResponse(BaseModel):
@@ -843,6 +955,7 @@ class ImportCompletedStepResponse(BaseModel):
 
 
 class ImportTaskStatusResponse(BaseModel):
+    target_module: str | None = None
     """任务页面使用的受控状态；不包含文件、路径、数据或内部错误。"""
 
     task_id: str

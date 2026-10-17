@@ -46,6 +46,7 @@ nohup env \
   QA_CORE_EXTERNAL_AI_ENABLED=false \
   QA_CORE_TESTING=false \
   QA_CORE_MOCK_SYSTEM_ENABLED=true \
+  QA_CORE_MOCK_LOGIN_REQUIRED=true \
   QA_CORE_DATABASE_URL= \
   QA_CORE_KNOWLEDGE_RAG_ENABLED=false \
   QA_CORE_METRIC_SOURCE_SYSTEM= \
@@ -64,7 +65,9 @@ nohup env \
 server_pid=$!
 print -r -- "$server_pid" >"$PID_FILE"
 
-for _ in {1..10}; do
+# 原10秒冷启动门禁在同时运行浏览器回归时会提前结束仍在导入的进程。
+# for _ in {1..10}; do
+for _ in {1..30}; do
   if kill -0 "$server_pid" 2>/dev/null && \
     curl --fail --silent --show-error --connect-timeout 2 --max-time 2 \
     http://127.0.0.1:8010/api/v1/health/live >/dev/null; then

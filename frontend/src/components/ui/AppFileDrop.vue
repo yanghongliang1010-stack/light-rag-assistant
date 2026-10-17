@@ -96,8 +96,8 @@ function formatSize(bytes) {
 }
 
 .filedrop.is-dragging {
-  border-color: var(--clay);
-  background: var(--clay-soft);
+  border-color: var(--seal);
+  background: var(--seal-wash);
 }
 
 .filedrop.is-filled {
@@ -144,7 +144,7 @@ function formatSize(bytes) {
 }
 
 .filedrop__action:hover {
-  border-color: var(--clay-line);
+  border-color: var(--seal-line);
   color: var(--ink);
 }
 

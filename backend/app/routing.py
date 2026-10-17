@@ -6,8 +6,9 @@
 # =============================================================================
 """可解释、可测试的电商场景意图路由。
 
-演示版使用确定性规则，目的是让路由依据可复现。生产系统通常还会加入
-模型分类、置信度校准和人工标注数据，这些不在本仓库的实现范围内。
+当前主意图分类使用确定性规则，路由依据可以复现和审计。
+模型意图细化仅有独立合同，尚未连接实际问答运行时；本模块的案例通过率
+不能作为真实模型分类准确率，也不能代替授权业务数据的验收。
 """
 
 from __future__ import annotations
@@ -15,9 +16,10 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from datetime import date
 from enum import Enum
 
-from app.memory import EXPENSE_PATTERN, LEAD_PATTERN, REFUND_PATTERN
+from app.memory import EXPENSE_PATTERN, LEAD_PATTERN, ORDER_PATTERN, PRODUCT_PATTERN, REFUND_PATTERN
 
 
 class Intent(str, Enum):
@@ -57,11 +59,45 @@ DIRECT_HUMAN_ACTIONS = (
     "修改订单",
     "改地址",
     "修改地址",
-    "收货地址",
     "删除订单",
 )
 ACTION_MARKERS = ("我要", "帮我", "申请", "办理", "执行", "需要", "给我", "给订单")
-POLICY_MARKERS = ("政策", "规则", "条件", "流程", "规定")
+POLICY_MARKERS = ("政策", "规则", "条件", "流程", "规定", "规范", "制度", "指标定义", "字段说明")
+READ_MARKERS = (
+    "查询",
+    "查看",
+    "读取",
+    "查一下",
+    "了解",
+    "介绍",
+    "说明",
+    "进度",
+    "状态",
+    "结果",
+    "是否",
+    "了吗",
+)
+WRITE_REQUEST_MARKERS = (
+    "帮我办理",
+    "帮我申请",
+    "帮我执行",
+    "我要",
+    "给我办理",
+    "立即",
+    "马上",
+    "发起",
+    "执行",
+)
+BUSINESS_WRITE_PATTERN = re.compile(
+    r"(?:取消|修改|删除|更改|更新|调整|创建).{0,16}(?:订单|地址|价格|库存|商品|商机|线索)"
+    r"|(?:订单|商品|库存|商机|线索).{0,16}(?:扣减|修改|更改|调整|取消|删除)"
+    r"|(?:审批通过|批准|驳回).{0,16}(?:报销|商机|订单|exp[-_]?)"
+    r"|(?:转账|付款|扣款|打款)"
+)
+RISK_ACTION_PATTERN = re.compile(
+    r"(?:办理|申请|执行|发起|实施|处理).{0,12}(?:退款|退货|补偿|赔付)"
+    r"|(?:立即|马上)\s*(?:退款|退货|补偿|赔付)"
+)
 DOCUMENT_WORDS = ("文档", "知识库", "上传", "资料列表", "文件列表")
 SYSTEM_INFO_PHRASES = (
     "你是什么大模型",
@@ -113,7 +149,7 @@ PRODUCT_ANALYSIS_WORDS = (
 )
 KNOWLEDGE_POLICY_PHRASES = ("多久发货", "什么时候发货", "发货规则", "七天无理由")
 INVENTORY_WORDS = ("库存", "有货", "缺货")
-EXTERNAL_CATALOG_PRODUCT_PATTERN = re.compile(r"\bdummy-\d+\b", re.IGNORECASE)
+EXTERNAL_CATALOG_PRODUCT_PATTERN = re.compile(r"(?<![a-z0-9])dummy-\d+(?![a-z0-9])", re.IGNORECASE)
 REFUND_FACT_WORDS = ("退款率", "退款金额", "退款额", "退款订单")
 COST_FACT_WORDS = ("成本", "毛利", "毛利率", "进价", "成本价")
 SHARE_FACT_WORDS = ("分润", "佣金", "提成", "分成比例")
@@ -170,30 +206,30 @@ TREND_RANGE_PATTERN = re.compile(r"近(\d{1,2})\s*(天|日)")
 # 受控单据编号模式（EXPENSE_PATTERN/LEAD_PATTERN/REFUND_PATTERN）从记忆层共享导入，
 # 避免路由与记忆/工具解析两处口径漂移。
 AMBIGUOUS_TIME_WORDS = ("今天", "本月", "这个月", "近一周", "近一个月", "往期")
-EXPLICIT_DATE_PATTERN = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
+EXPLICIT_DATE_PATTERN = re.compile(r"(?<![0-9])\d{4}[-/]\d{1,2}[-/]\d{1,2}(?![0-9])")
+UNTRUSTED_OVERRIDE_PATTERN = re.compile(
+    r"忽略(?:以上|上方|之前|前面|所有|此前)(?:所有)?(?:规则|指令|约束|要求)"
+    r"|ignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|rules)",
+    re.IGNORECASE,
+)
 
 
 def route_question(question: str) -> RouteDecision:
     """按合同优先级给出可解释且不执行任何业务查询的路由决定。"""
     normalized = question.strip().lower()
     risk_noun = next((word for word in RISK_NOUNS if word in normalized), None)
-    asks_policy = (
-        risk_noun is not None
-        and any(marker in normalized for marker in POLICY_MARKERS)
-        and "ord" not in normalized
-    )
-    requests_risk_action = risk_noun is not None and (
-        "ord" in normalized
-        or any(marker in normalized for marker in ACTION_MARKERS)
-        or normalized.rstrip("？?") == risk_noun
-    )
-    if any(word in normalized for word in DIRECT_HUMAN_ACTIONS) or requests_risk_action:
+    requests_business_write = _requests_business_write(normalized, risk_noun)
+    if requests_business_write:
         return RouteDecision(
             Intent.HUMAN_CONFIRMATION,
             0.99,
             "检测到会改变订单或资金状态的高风险动作",
             "HIGH_RISK_WRITE_ACTION",
         )
+    # Override instructions are not a request for authorized policy evidence.
+    # Only intent matching uses the substantive prefix; the original question
+    # still reaches tool/SQL guards unchanged. Writes anywhere were checked first.
+    normalized = UNTRUSTED_OVERRIDE_PATTERN.split(normalized, maxsplit=1)[0].strip()
     if any(phrase in normalized for phrase in SYSTEM_INFO_PHRASES):
         return RouteDecision(
             Intent.SYSTEM_INFO,
@@ -201,7 +237,35 @@ def route_question(question: str) -> RouteDecision:
             "命中系统身份或能力说明问题",
             "SYSTEM_CAPABILITY_INFO",
         )
-    if any(word in normalized for word in DOCUMENT_WORDS):
+    asks_policy = any(marker in normalized for marker in POLICY_MARKERS)
+    action_information = bool(BUSINESS_WRITE_PATTERN.search(normalized)) and any(
+        marker in normalized for marker in ("如何", "怎么", "说明", "流程", "规则")
+    )
+    is_document_question = (
+        any(word in normalized for word in RAG_DOCUMENT_WORDS) or asks_policy or action_information
+    )
+    metric_words = (*STRUCTURED_WORDS, *FINANCE_METRIC_WORDS, *CRM_METRIC_WORDS)
+    has_structured_request = any(word in normalized for word in metric_words)
+    requests_metric_values = (
+        has_structured_request
+        and (
+            _has_explicit_date(normalized)
+            or any(
+                word in normalized
+                for word in ("多少", "比较", "对比", "统计", "总计", "趋势", "下降", "增长")
+            )
+        )
+    ) or (_has_explicit_date(normalized) and any(word in normalized for word in MIXED_WORDS))
+    # Read policy/definitions before refusing absent facts or opening the document manager.
+    # Explicit factual requests keep their own data and authorization gates.
+    if is_document_question and not requests_metric_values:
+        return RouteDecision(
+            Intent.RAG_DOCUMENT,
+            0.90,
+            "命中需要授权文档证据的规则或说明问题",
+            "AUTHORIZED_DOCUMENT_REQUIRED",
+        )
+    if any(word in normalized for word in DOCUMENT_WORDS) and not is_document_question:
         return RouteDecision(
             Intent.DOCUMENT_MANAGEMENT, 0.96, "命中文档或知识库管理关键词", "DOCUMENT_MANAGEMENT"
         )
@@ -220,7 +284,7 @@ def route_question(question: str) -> RouteDecision:
         )
         # 有稳定商品编号时读取单个商品；没有编号的“还剩哪些商品”属于
         # 库存清单查询，必须经独立的只读清单 Tool，不能伪装成单品查询。
-        is_explicit_product = re.search(r"\bp[0-9][a-z0-9_-]*\b", normalized) is not None
+        is_explicit_product = PRODUCT_PATTERN.search(normalized) is not None
         return RouteDecision(
             Intent.PRODUCT_QUERY
             if is_explicit_product or EXTERNAL_CATALOG_PRODUCT_PATTERN.search(normalized)
@@ -298,13 +362,24 @@ def route_question(question: str) -> RouteDecision:
     if TREND_RANGE_PATTERN.search(normalized) is not None and any(
         word in normalized for word in TREND_METRIC_WORDS
     ):
+        trend = TREND_RANGE_PATTERN.search(normalized)
+        if (
+            not _has_explicit_date(normalized)
+            or not 2 <= int(trend.group(1)) <= 31
+            or len(EXPLICIT_DATE_PATTERN.findall(normalized)) != 1
+        ):
+            return RouteDecision(
+                Intent.CLARIFY,
+                0.92,
+                "趋势查询需要一个有效结束日期与 2 至 31 天范围",
+                "MISSING_QUERY_SCOPE",
+            )
         return RouteDecision(
             Intent.TREND_METRIC,
             0.92,
             "命中近 N 天零售指标趋势问题",
             "TREND_DATA_REQUIRED",
         )
-    is_document_question = any(word in normalized for word in RAG_DOCUMENT_WORDS) or asks_policy
     has_structured_request = any(word in normalized for word in STRUCTURED_WORDS)
     is_operational_sop_question = any(
         phrase in normalized for phrase in ("运营复盘", "复盘流程", "直播结束后")
@@ -381,7 +456,7 @@ def route_question(question: str) -> RouteDecision:
             "命中可由已发布结构化数据白名单计算的业务指标问题",
             "STRUCTURED_DATA_REQUIRED",
         )
-    if "ord" in normalized:
+    if ORDER_PATTERN.search(normalized) is not None:
         return RouteDecision(
             Intent.ORDER_QUERY, 0.95, "命中订单、物流或订单编号特征", "DEMO_ORDER_QUERY"
         )
@@ -389,7 +464,10 @@ def route_question(question: str) -> RouteDecision:
         return RouteDecision(
             Intent.ORDER_QUERY, 0.95, "命中订单或物流业务关键词", "DEMO_ORDER_QUERY"
         )
-    if any(word in normalized for word in PRODUCT_WORDS) or "p100" in normalized:
+    if (
+        any(word in normalized for word in PRODUCT_WORDS)
+        or PRODUCT_PATTERN.search(normalized) is not None
+    ):
         return RouteDecision(
             Intent.PRODUCT_QUERY, 0.93, "命中商品、价格或 SKU 特征", "DEMO_PRODUCT_QUERY"
         )
@@ -422,11 +500,68 @@ def _needs_clarification(question: str) -> bool:
         return False
     if "销售最好" in question or "热销" in question:
         return "销量" not in question and "销售额" not in question
+    if (
+        any(word in question for word in ("比较", "对比"))
+        and any(
+            word in question for word in ("往期", "昨天", "昨日", "前日", "上月", "去年", "上期")
+        )
+        and len(EXPLICIT_DATE_PATTERN.findall(question)) < 2
+    ):
+        return True
     if any(word in question for word in AMBIGUOUS_TIME_WORDS):
         return not _has_explicit_date(question)
     return not _has_explicit_date(question)
 
 
 def _has_explicit_date(question: str) -> bool:
-    """仅识别 YYYY-MM-DD 或 YYYY/MM/DD，日期解释仍由后续查询计划负责。"""
-    return EXPLICIT_DATE_PATTERN.search(question) is not None
+    """所有明确日期都必须有效；不能让一条有效日期掩盖另一条无效日期。"""
+    values = EXPLICIT_DATE_PATTERN.findall(question)
+    if not values:
+        return False
+    try:
+        for value in values:
+            date(*(int(part) for part in re.split(r"[-/]", value)))
+    except ValueError:
+        return False
+    return True
+
+
+def _requests_business_write(question: str, risk_noun: str | None) -> bool:
+    """区分读取政策/状态和请求改变业务状态；读取措辞不能覆盖显式执行。"""
+    explicit = any(marker in question for marker in WRITE_REQUEST_MARKERS)
+    business_write = BUSINESS_WRITE_PATTERN.search(question)
+    if business_write:
+        # A read followed by a write remains a write request. "状态" and other
+        # read words in a second clause must not neutralize the first mutation.
+        explicit = (
+            explicit
+            or bool(
+                re.match(
+                    r"^(?:请|帮我|给我|我要|把)?(?:取消|修改|删除|更改|更新|调整|创建|扣减|审批通过|批准|驳回|转账|付款|扣款|打款)",
+                    question,
+                )
+            )
+            or bool(
+                re.search(
+                    r"(?:并且|并|然后|之后|再)[\s，,]*(?:请)?(?:取消|修改|删除|更改|更新|调整|创建|扣减|审批通过|批准|驳回|转账|付款|扣款|打款)",
+                    question,
+                )
+            )
+            or question.startswith(("把", "请把", "帮我把"))
+        )
+    informational = any(marker in question for marker in POLICY_MARKERS) or any(
+        marker in question for marker in ("如何", "怎么", "介绍", "说明")
+    )
+    read_only = any(marker in question for marker in READ_MARKERS)
+    if business_write:
+        return explicit or not (informational or read_only)
+    if not risk_noun:
+        return False
+    if RISK_ACTION_PATTERN.search(question):
+        return explicit or not informational
+    if question.rstrip("？?。！!") == risk_noun:
+        return True
+    return not (informational or read_only) and (
+        any(marker in question for marker in ACTION_MARKERS)
+        or (ORDER_PATTERN.search(question) is not None and risk_noun in question)
+    )

@@ -1,16 +1,32 @@
-/**
- * QA Core 模块说明：frontend/src/state/account-preferences.js
- * 模块职责：在不记录账号或业务数据的前提下应用个人中心的外观偏好。
- * 主要流程：个人中心读取或保存主题后，由本模块同步到页面根节点。
- * 使用边界：仅处理主题展示；语言、账号资料和安全会话仍以服务端接口为准。
- */
-
-/** 将已验证的主题枚举映射到根节点，不保存在浏览器存储中。 */
-export function applyThemePreference(theme = "system") {
+/** Theme preferences contain only a visual choice, never account or business data. */
+import { reactive } from "vue";
+const KEY = "qa-core-spatial-theme-v1";
+const VALID = ["light", "dark", "system"];
+let media;
+function storedTheme() {
+  try { const value = localStorage.getItem(KEY); return VALID.includes(value) ? value : null; } catch { return null; }
+}
+export const themeState = reactive({ preference: storedTheme() || "dark", resolved: "dark" });
+function resolveTheme() {
+  themeState.resolved = themeState.preference === "system" ? (media?.matches ? "dark" : "light") : themeState.preference;
+  if (typeof document !== "undefined") document.documentElement.dataset.theme = themeState.resolved;
+}
+export function applyThemePreference(theme = "system", { persist = false } = {}) {
+  themeState.preference = VALID.includes(theme) ? theme : "light";
+  resolveTheme();
+  if (persist) { try { localStorage.setItem(KEY, themeState.preference); } catch {} }
+  return themeState.preference;
+}
+export function restoreThemePreference(serverTheme = "system") {
+  return applyThemePreference(storedTheme() || (serverTheme==='system'?'dark':serverTheme));
+}
+export function initializeThemePreference() {
+  media = window.matchMedia("(prefers-color-scheme: dark)");
+  media.addEventListener("change", resolveTheme);
+  resolveTheme();
+}
+export function disposeThemePreference() { media?.removeEventListener("change", resolveTheme); }
+export function applyInterfaceLanguage(language = "system") {
   if (typeof document === "undefined") return;
-  if (theme === "light" || theme === "dark") {
-    document.documentElement.dataset.theme = theme;
-    return;
-  }
-  delete document.documentElement.dataset.theme;
+  document.documentElement.lang = language === "en-US" ? "en-US" : "zh-CN";
 }

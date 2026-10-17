@@ -84,6 +84,20 @@ class ReleaseGovernanceStoreTests(unittest.TestCase):
             ],
         )
 
+    def test_bootstrap_rejects_existing_baseline_with_multiple_release_records(self) -> None:
+        stable = self._bootstrap()
+        candidate = self._candidate_through_approval()
+
+        with self.assertRaisesRegex(
+            ReleaseGovernanceError, "RELEASE_BOOTSTRAP_ALREADY_INITIALIZED"
+        ):
+            self._bootstrap()
+
+        releases = self.store.list_candidates(workflow_key="structured-evidence")
+        self.assertEqual(len(releases), 2)
+        self.assertEqual(self.store.get_candidate(stable.release_id).state, "active")
+        self.assertEqual(self.store.get_candidate(candidate.release_id).state, "approved")
+
     def test_gate_cannot_be_skipped_and_sensitive_summary_is_rejected(self) -> None:
         candidate = self.store.create_candidate(
             workflow_key="structured-evidence",

@@ -12,6 +12,22 @@ REPOSITORY_ROOT = BACKEND_ROOT.parent
 
 
 class PilotWebLaunchConfigurationTests(unittest.TestCase):
+    def test_core_services_use_interactive_priority_and_unknown_jobs_stay_background(self):
+        web = (BACKEND_ROOT / "scripts/install_pilot_web_launch_agent.sh").read_text()
+        active_lines = "\n".join(
+            line for line in web.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertIn("Add :ProcessType string Interactive", active_lines)
+        self.assertNotIn("Add :ProcessType string Background", active_lines)
+        runtime = (BACKEND_ROOT / "scripts/install_pilot_import_runtime.sh").read_text()
+        # 原只检查Web；核心Redis与Worker也必须使用同一优先级。
+        self.assertIn(
+            'if [[ "$label" == "$LABEL_WEB" || "$label" == "$LABEL_REDIS" || "$label" == "$LABEL_WORKER" ]]',
+            runtime,
+        )
+        self.assertIn("Add :ProcessType string Interactive", runtime)
+        self.assertIn("Add :ProcessType string Background", runtime)
+
     def test_pilot_launch_paths_enable_the_read_only_fixed_graph_engine(self) -> None:
         for relative_path in (
             "scripts/install_pilot_web_launch_agent.sh",

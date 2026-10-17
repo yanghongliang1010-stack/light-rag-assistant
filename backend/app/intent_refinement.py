@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -32,6 +33,16 @@ class IntentRefinement:
     confidence: float
     needs_clarification: bool
 
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.intent, Intent)
+            or type(self.confidence) not in {int, float}
+            or not math.isfinite(self.confidence)
+            or not 0.0 <= self.confidence <= 1.0
+            or type(self.needs_clarification) is not bool
+        ):
+            raise IntentRefinementError("INTENT_REFINEMENT_VALUE_INVALID")
+
 
 class IntentRefiner(Protocol):
     """只细化已脱敏的意图候选；不能调用工具或返回事实。"""
@@ -41,30 +52,50 @@ class IntentRefiner(Protocol):
 
 def parse_intent_refinement_json(payload: str) -> IntentRefinement:
     """解析模型 JSON，不容忍额外字段、未知意图或越界置信度。"""
+    if not isinstance(payload, str) or len(payload) > 4096:
+        raise IntentRefinementError("INTENT_REFINEMENT_JSON_INVALID")
+
+    def strict_object(pairs):
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise IntentRefinementError("INTENT_REFINEMENT_DUPLICATE_FIELDS")
+            result[key] = item
+        return result
+
+    def reject_constant(value):
+        raise IntentRefinementError("INTENT_REFINEMENT_JSON_INVALID")
+
     try:
-        value = json.loads(payload)
+        value = json.loads(payload, object_pairs_hook=strict_object, parse_constant=reject_constant)
     except (TypeError, json.JSONDecodeError) as error:
         raise IntentRefinementError("INTENT_REFINEMENT_JSON_INVALID") from error
     if not isinstance(value, dict) or set(value) != _ALLOWED_FIELDS:
         raise IntentRefinementError("INTENT_REFINEMENT_FIELDS_INVALID")
     try:
-        intent = Intent(str(value["intent"]))
-        confidence = float(value["confidence"])
+        intent = Intent(value["intent"])
+        confidence = value["confidence"]
     except (KeyError, TypeError, ValueError) as error:
         raise IntentRefinementError("INTENT_REFINEMENT_VALUE_INVALID") from error
-    if not 0.0 <= confidence <= 1.0 or not isinstance(value["needs_clarification"], bool):
-        raise IntentRefinementError("INTENT_REFINEMENT_VALUE_INVALID")
     return IntentRefinement(
         intent=intent,
         confidence=confidence,
-        needs_clarification=bool(value["needs_clarification"]),
+        needs_clarification=value["needs_clarification"],
     )
 
 
 def apply_refinement(candidate: RouteDecision, refinement: IntentRefinement) -> RouteDecision:
     """仅允许低风险歧义被细化；高风险/事实边界保持确定性结果。"""
-    protected = {Intent.HUMAN_CONFIRMATION, Intent.UNAVAILABLE, Intent.SYSTEM_INFO}
-    if candidate.intent in protected or refinement.confidence < 0.8:
+    # Only low-confidence local ambiguity is eligible. Missing business scope
+    # and every deterministic business route remain protected.
+    allowed = {Intent.KNOWLEDGE_QA, Intent.RAG_DOCUMENT, Intent.CLARIFY}
+    if (
+        candidate.intent not in {Intent.KNOWLEDGE_QA, Intent.CLARIFY}
+        or candidate.reason_code == "MISSING_QUERY_SCOPE"
+        or candidate.confidence >= 0.8
+        or refinement.intent not in allowed
+        or refinement.confidence < 0.8
+    ):
         return candidate
     if refinement.needs_clarification:
         return RouteDecision(

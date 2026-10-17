@@ -36,9 +36,11 @@ export QA_CORE_CATALOG_SOURCE=bundled
 export RAG_PROVIDER=local
 export MODEL_PROVIDER=disabled
 
-"$PYTHON" -m unittest discover -s tests -q
-"$PYTHON" -m ruff format --check .
-"$PYTHON" -m ruff check .
+npm --prefix "$REPOSITORY_ROOT/frontend" test
+npm --prefix "$REPOSITORY_ROOT/frontend" run build
+"$PYTHON" "$BACKEND_ROOT/scripts/run_public_tests.py"
+"$PYTHON" -m ruff format --check "$REPOSITORY_ROOT"
+"$PYTHON" -m ruff check "$REPOSITORY_ROOT"
 zsh -n scripts/*.sh
 # 控制台是 Vue/Vite 构建产物，入口 bundle 使用内容哈希命名；逐个校验实际产出的
 # 入口 JS，而不是已经移除的零框架 app.js。
@@ -46,6 +48,9 @@ for bundle in app/static/assets/app.*.js; do
   node --check "$bundle"
 done
 node --check pi-runtime/scripts/rpc-business-turn-gateway.mjs
+# 原门禁未启用测试信箱，注册流程会条件跳过。
+# npm --prefix "$REPOSITORY_ROOT/frontend" run test:e2e
+QA_CORE_BROWSER_TEST_REGISTRATION=true npm --prefix "$REPOSITORY_ROOT/frontend" run test:e2e
 git -C "$REPOSITORY_ROOT" diff --check
 
 QA_CORE_MOCK_SYSTEM_ENABLED=true \
@@ -57,4 +62,4 @@ QA_CORE_AGENT_RUNTIME=supervisor \
 
 "$PYTHON" -m benchmarks.run_connector_mock_load
 
-print "稳定性自动门禁通过：单元/集成回归、静态检查、前端语法、差异检查、Mock 工具链烟测。"
+print "稳定性自动门禁通过：前端行为测试、生产构建与桌面浏览器流程、后端回归、静态检查、差异检查、Mock 工具链和并发烟测。"

@@ -77,7 +77,7 @@ class ImportAlertEvaluator:
                     rule=ALERT_RULE_IMPORT_FAILED,
                     runbook_id=RUNBOOK_IMPORT_FAILED,
                     severity="P2",
-                    title="QA Core：导入失败",
+                    title="优点智能AI辅助系统：导入失败",
                     message="发现失败的导入尝试。请在任务状态页查看受控失败环节和处理建议。",
                 )
             )
@@ -91,7 +91,7 @@ class ImportAlertEvaluator:
                     rule=ALERT_RULE_IMPORT_PENDING_STUCK,
                     runbook_id=RUNBOOK_IMPORT_PENDING_STUCK,
                     severity="P2",
-                    title="QA Core：导入等待超时",
+                    title="优点智能AI辅助系统：导入等待超时",
                     message="发现等待超过 30 分钟的导入任务。请检查本机 Worker、Redis 和任务状态。",
                 )
             )
@@ -101,7 +101,7 @@ class ImportAlertEvaluator:
                     rule=ALERT_RULE_PRIVATE_DISK_LOW,
                     runbook_id=RUNBOOK_PRIVATE_DISK_LOW,
                     severity="P1",
-                    title="QA Core：私有运行区磁盘空间不足",
+                    title="优点智能AI辅助系统：私有运行区磁盘空间不足",
                     message="私有运行区可用磁盘空间低于 10%。请停止新的导入并按 Runbook 检查。",
                 )
             )

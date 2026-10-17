@@ -1,0 +1,459 @@
+/* 已批准 C「铜金夜幕」：工作台限定皮肤。
+   旧布局与视觉保留在 atelier.css；这里集中接续 tokens / layout / states。
+   不覆盖认证入口，不读取或修改业务数据。 */
+.app-root.workbench-root {
+  color-scheme: dark;
+  --paper: rgb(23 16 15 / var(--app-surface-alpha,1)); --paper-deep:#1b1213;
+  --surface:rgb(36 25 25 / var(--app-surface-alpha,1)); --surface-warm:#2d2020;
+  --surface-sunk:#1e1516; --surface-hover:#352627;
+  --ink:#f8f2ec; --ink-soft:#dfcfc3; --ink-muted:#bda99e; --ink-faint:#ad978c;
+  --line:#503b35; --line-soft:#352824; --line-strong:#80624e;
+  --seal:#e7c98a; --seal-deep:#f0d69f; --seal-solid:#e7c98a; --seal-ink:#281b12;
+  --seal-hover-ink:#281b12; --seal-wash:#3b2b22; --seal-line:#97734b;
+  --olive:#a4c4ac; --olive-soft:#23352b; --olive-line:#526c58;
+  --amber:#e7c98a; --amber-soft:#382b1d; --amber-line:#806647;
+  --brick:#edaaaa; --brick-soft:#3c2428; --brick-line:#875359;
+  --cyan:#a4c4ac; --cyan-soft:#23352b; --coral:#d49b7a; --pink:#cb8588; --citron:#e7c98a;
+  --slate:#c5b5a7; --slate-soft:#2e2423;
+  --dashboard-canvas:var(--paper); --dashboard-card:var(--surface); --dashboard-main:var(--paper);
+  --dashboard-text:var(--ink); --dashboard-muted:var(--ink-muted);
+  --rail-bg:#25171b; --rail-text:var(--ink); --rail-muted:var(--ink-muted);
+  --rail-active:var(--seal); --rail-line:var(--line-soft);
+  --rail-width:216px; --rail-width-compact:64px; --topbar-height:56px;
+  --radius-sm:6px; --radius:8px; --radius-lg:12px;
+  --shadow-pop:0 18px 48px #0a0509a6; --focus-ring:0 0 0 2px #e7c98a;
+  --workbench-preview:#20332d; --workbench-preview-ink:#f8f2ec;
+  --font-sans:"Avenir Next",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  --environment:#29171b; --text-base:14px; --text-sm:13px;
+  font-family:var(--font-sans);color:var(--ink); background:#17100f;
+  scrollbar-color:var(--line-strong) transparent;
+}
+:root[data-theme="light"] .app-root.workbench-root {
+  color-scheme:light; --paper:rgb(246 239 226 / var(--app-surface-alpha,1)); --paper-deep:#eee2d1;
+  --surface:rgb(255 249 240 / var(--app-surface-alpha,1)); --surface-warm:#f3e7d6;
+  --surface-sunk:#f0e4d7; --surface-hover:#eaddca;
+  --ink:#34251f; --ink-soft:#5a4135; --ink-muted:#72594a; --ink-faint:#796154;
+  --line:#cdb8a2; --line-soft:#e1d3bf; --line-strong:#a48666;
+  --seal:#84552c; --seal-deep:#754321; --seal-solid:#84552c; --seal-ink:#fff8ef; --seal-hover-ink:#fff8ef;
+  --seal-wash:#eaddc3; --seal-line:#b69666;
+  --olive:#3b6650; --olive-soft:#e5ecdf; --olive-line:#8aa18b;
+  --amber:#825822; --amber-soft:#f1e4c9; --amber-line:#c2aa7a;
+  --brick:#a13f43; --brick-soft:#f7dfdc; --brick-line:#c99b93;
+  --slate:#715b50; --slate-soft:#eee1d4;
+  --rail-bg:#eadbca; --workbench-preview:#dfebde; --workbench-preview-ink:#34251f;
+  --shadow-pop:0 18px 48px #37201629; background:#f6efe2;
+}
+/* 静态环境光仅在边缘，不放电影场景图，不在正文上叠纹理。 */
+.app-root.workbench-root .global-background {background:#29171b;}
+.app-root.workbench-root .global-background[data-scene="dashboard-charcoal"] .global-background__paper {
+  background:radial-gradient(ellipse at 12% 0%,#74382f66,transparent 55%),radial-gradient(ellipse at 100% 100%,#59403266,transparent 45%),#211317!important;
+}
+.app-root.workbench-root .shell {
+  width:100%;height:100dvh;min-width:0;max-width:none;margin:0;padding:0;
+  grid-template-columns:var(--rail-width) minmax(0,1fr);grid-template-rows:56px minmax(0,1fr);
+  border:0;border-radius:0;box-shadow:none;background:var(--paper);
+}
+.app-root.workbench-root .shell--compact {grid-template-columns:64px minmax(0,1fr);}
+.app-root.workbench-root .shell__header {
+  height:56px;grid-column:2;grid-row:1;background:var(--rail-bg);border-bottom:1px solid var(--line-soft);
+  padding:0 24px;gap:16px;
+}
+.app-root.workbench-root .shell__main {grid-column:2;grid-row:2;background:transparent;min-height:0;}
+.app-root.workbench-root .shell__view {height:100%;min-height:0;}
+.app-root.workbench-root .shell__content {
+  background:radial-gradient(ellipse 75% 300px at 65% 0%,#78403933,transparent),var(--paper);
+  scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent;
+}
+.app-root.workbench-root .shell-page-heading {padding:24px 32px 0;}
+.app-root.workbench-root .shell-page-heading h1 {font-size:28px;line-height:1.35;font-weight:600;}
+.app-root.workbench-root .view-root {padding:16px 32px 32px;max-width:1600px;margin-inline:auto;gap:24px;}
+.app-root.workbench-root .workspace-rail {
+  background:linear-gradient(180deg,var(--rail-bg),var(--surface-sunk));border-right:1px solid var(--line-soft);
+  grid-column:1;grid-row:1/-1;padding:16px 12px 12px;color:var(--ink);min-height:0;
+}
+.app-root.workbench-root .workspace-rail__brand {padding:0 10px;gap:10px;height:48px;min-height:48px;margin-bottom:16px;}
+.app-root.workbench-root .workspace-rail__brand>span {color:var(--seal);background:none;border:0;box-shadow:none;}
+.app-root.workbench-root .workspace-rail__brand strong {font-size:18px;color:var(--ink);font-weight:600;}
+.app-root.workbench-root .workspace-rail__brand small {color:var(--ink-muted);font-size:11px;letter-spacing:.04em;margin-top:5px;}
+.app-root.workbench-root .workspace-rail__create {height:40px;min-height:40px;border:1px solid var(--seal-line);border-radius:8px;background:transparent;color:var(--seal);margin:0 0 20px;}
+.app-root.workbench-root .workspace-rail__create:hover {background:var(--seal-wash);}
+.app-root.workbench-root .workspace-nav {overflow-y:auto;min-height:0;scrollbar-width:thin;}
+.app-root.workbench-root .workspace-nav section+section {margin-top:16px;padding-top:0;border-top:0;}
+.app-root.workbench-root .workspace-nav section>p {font-size:11px;color:var(--ink-muted);margin:0 10px 6px;letter-spacing:.04em;}
+.app-root.workbench-root .workspace-nav button {position:relative;min-height:38px;line-height:20px;padding:9px 10px;gap:10px;border:1px solid transparent;border-radius:6px;background:none;color:var(--ink-muted);font-size:13px;}
+.app-root.workbench-root .workspace-nav button:hover {background:var(--surface-hover);color:var(--ink);transform:none;}
+.app-root.workbench-root .workspace-nav button.is-active {color:var(--seal);background:var(--seal-wash);border-color:var(--seal-line);}
+.app-root.workbench-root .workspace-nav button.is-active::before {content:"";position:absolute;left:-1px;top:9px;bottom:9px;width:2px;background:var(--seal);border-radius:2px;}
+.app-root.workbench-root .workspace-nav button i {display:none;}
+.app-root.workbench-root .workspace-rail__toggle {color:var(--ink-muted);min-height:40px;margin-top:12px;border-top:1px solid var(--line-soft);border-radius:0;}
+.app-root.workbench-root .retail-topbar {height:56px;gap:16px;}
+.app-root.workbench-root .retail-topbar__location {font-size:13px;color:var(--ink-muted);gap:10px;}
+.app-root.workbench-root .retail-topbar__location strong {font-weight:500;color:var(--ink);}
+.app-root.workbench-root .retail-topbar__search {margin-left:auto;margin-right:0;width:min(340px,30vw);height:36px;border-radius:8px;border-color:var(--line);background:var(--surface-sunk);color:var(--ink-muted);}
+.app-root.workbench-root .retail-topbar__search input::placeholder {color:var(--ink-muted);}
+.app-root.workbench-root .retail-topbar__actions {gap:8px;}
+.app-root.workbench-root .retail-topbar__button {width:36px;height:36px;border-radius:6px;color:var(--ink-muted);}
+.app-root.workbench-root .retail-topbar__button:hover {color:var(--seal);background:var(--surface-hover);}
+.app-root.workbench-root .retail-topbar__button svg {width:20px;height:20px;}
+.app-root.workbench-root .retail-topbar__notification>i,.app-root.workbench-root .retail-topbar__notices button>i,.app-root.workbench-root .retail-topbar__cart>span {background:var(--seal);color:var(--seal-ink);}
+.app-root.workbench-root .retail-topbar__account,.app-root.workbench-root .retail-topbar__account img {width:32px;height:32px;}
+/* 通用控件与所有页的内容语义一致；保留原控件的加载与权限行为。 */
+.app-root.workbench-root .shell .btn {min-height:40px;padding:0 16px;border-radius:8px;font-size:13px;box-shadow:none;transition:background 140ms,border-color 140ms,filter 100ms;}
+.app-root.workbench-root .shell .btn--sm {min-height:32px;padding:0 12px;font-size:12px;}
+.app-root.workbench-root .shell .btn--primary,.app-root.workbench-root .dashboard-primary {background:linear-gradient(180deg,var(--seal-solid),color-mix(in srgb,var(--seal-solid) 88%,#b87852));border:1px solid var(--seal-line);color:var(--seal-ink);box-shadow:none;border-radius:8px;}
+.app-root.workbench-root .shell .btn--primary:hover:not(:disabled),.app-root.workbench-root .dashboard-primary:hover:not(:disabled) {background:var(--seal-solid);color:var(--seal-ink);filter:brightness(1.07);transform:none;}
+.app-root.workbench-root button:active:not(:disabled) {filter:brightness(.92);}
+.app-root.workbench-root :is(button,a,input,select,textarea,summary):focus-visible {outline:2px solid var(--seal);outline-offset:3px;box-shadow:none;}
+.app-root.workbench-root :is(input,select,textarea) {caret-color:var(--seal);accent-color:var(--seal);color:var(--ink);}
+.app-root.workbench-root ::selection {background:var(--seal-wash);color:var(--ink);}
+.app-root.workbench-root .shell .card {border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:transparent;box-shadow:none;padding:0 0 24px;}
+.app-root.workbench-root .card__head {padding-bottom:12px;margin-bottom:16px;}
+.app-root.workbench-root .card__head h2 {font-size:20px;}
+.app-root.workbench-root .card__desc {font-size:14px;}
+.app-root.workbench-root .shell .tag {border-color:transparent;background:transparent;font-size:12px;padding:0 3px;}
+.app-root.workbench-root .creative-tabs>button[aria-selected="true"],.app-root.workbench-root .creative-tabs>button[aria-current="page"] {color:var(--seal);border-bottom-color:var(--seal);}
+.app-root.workbench-root .creative-tabs {min-height:40px;gap:24px;}
+.app-root.workbench-root .creative-page,.app-root.workbench-root .creation-workspace {padding-inline:32px;}
+.app-root.workbench-root :is(.creative-section,.flow-editor,.creation-settings,.creation-preview) {border-radius:10px;box-shadow:none;}
+.app-root.workbench-root .creative-section {background:transparent;border-width:0 0 1px;padding-inline:0;}
+.app-root.workbench-root .creative-toolbar h1,.app-root.workbench-root .creative-home__intro h1 {font-size:28px;}
+.app-root.workbench-root .creative-feature {height:230px;border-radius:10px;}
+.app-root.workbench-root .creative-feature__copy>strong {font-size:26px;}
+.app-root.workbench-root .creative-feature--hero {background:#3b2926;}
+.app-root.workbench-root .creative-feature--hero::after {background:linear-gradient(90deg,#32201f,#32201fa6 40%,transparent);}
+.app-root.workbench-root .creative-tool-strip>button {min-height:56px;}
+.app-root.workbench-root .creative-mode {background:transparent;color:var(--ink-muted);border:0;padding:0;font-size:12px;}
+.app-root.workbench-root .flow-node {border-radius:8px;box-shadow:0 3px 12px #12090c33;background:var(--surface);border-color:var(--line);}
+.app-root.workbench-root .flow-node.selected {border-color:var(--seal);}
+.app-root.workbench-root .vue-flow__edge-path {stroke:#b87852;}
+.app-root.workbench-root .creation-example>div {background:linear-gradient(transparent,#211511dd);}
+.app-root.workbench-root .creation-canvas__label {background:var(--surface-sunk);color:var(--ink);}
+.app-root.workbench-root .creation-canvas__label small {color:var(--ink-muted);}
+.app-root.workbench-root .overview-card {border-radius:0;background:transparent;border:0;border-bottom:1px solid var(--line-soft);box-shadow:none;}
+.app-root.workbench-root .overview-welcome {background:linear-gradient(135deg,var(--surface-warm),var(--surface-sunk));border-radius:10px;}
+.app-root.workbench-root .overview-content {padding-inline:32px;}
+.app-root.workbench-root .overview-heading {padding-inline:32px;}
+.app-root.workbench-root .overview-stat {border-right:1px solid var(--line-soft);}
+.app-root.workbench-root .dashboard-popover,.app-root.workbench-root .dialog {background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-pop);}
+.app-root.workbench-root .dialog::backdrop {background:#10090cc2;backdrop-filter:none;}
+.app-root.workbench-root .dialog__head {border-bottom:1px solid var(--line-soft);}
+.app-root.workbench-root .empty {background:transparent;border:0;}
+/* 商品主工作区：顶部横向详情，下面保持完整目录、筛选与分页。 */
+.app-root.workbench-root .catalogue {gap:20px;}
+.app-root.workbench-root .catalogue__heading p {font-size:13px;}
+.app-root.workbench-root .catalogue__table {font-size:13px;min-width:850px;}
+.app-root.workbench-root .catalogue__table :is(th,td) {padding:14px 12px;}
+.app-root.workbench-root .catalogue__table thead th {background:transparent;font-size:12px;color:var(--ink-muted);}
+.app-root.workbench-root .catalogue__table tr[data-selected="true"] {background:var(--seal-wash);}
+.app-root.workbench-root .catalogue__identity>span {width:40px;height:40px;background:var(--surface-warm);border:1px solid var(--line);color:var(--seal);border-radius:6px;}
+.app-root.workbench-root .catalogue__identity strong {font-size:13px;font-weight:500;}
+.app-root.workbench-root .catalogue__identity small {font-size:11px;}
+.app-root.workbench-root .catalogue__identity-button {display:flex;padding:0;text-align:left;max-width:320px;}
+.app-root.workbench-root .catalogue__identity-button:hover strong {color:var(--seal);}
+.app-root.workbench-root .catalogue__filters button {font-size:13px;min-height:36px;border-radius:0;border-width:0 0 2px;padding:8px 10px;}
+.app-root.workbench-root .catalogue__filters button[aria-pressed="true"] {background:transparent;border-color:var(--seal);}
+.app-root.workbench-root .catalogue__toolbar select {min-height:40px;font-size:13px;border-radius:8px;background:var(--surface-sunk);}
+.app-root.workbench-root .catalogue__search {border:1px solid var(--line);background:var(--surface-sunk);border-radius:8px;padding:0 8px;min-height:40px;}
+.app-root.workbench-root .catalogue__search input {font-size:13px;}
+.app-root.workbench-root .catalogue__link {text-decoration:none;color:var(--seal);font-size:13px;}
+.app-root.workbench-root .catalogue__link:hover {text-decoration:underline;}
+.app-root.workbench-root .catalogue__summary,.app-root.workbench-root .catalogue__paging {font-size:12px;}
+@media(min-width:961px) {
+ .app-root.workbench-root .shell--canvas.shell--compact {grid-template-columns:64px minmax(0,1fr);}
+}
+@media(max-width:1280px) {
+ .app-root.workbench-root .view-root {padding-inline:24px;}
+ .app-root.workbench-root .shell-page-heading {padding-inline:24px;}
+ .app-root.workbench-root .retail-topbar__location>span {display:none;}
+}
+@media(max-width:960px) {
+ .app-root.workbench-root .shell,.app-root.workbench-root .shell--compact {grid-template-columns:minmax(0,1fr);}
+ .app-root.workbench-root .shell__header,.app-root.workbench-root .shell__main {grid-column:1;}
+ .app-root.workbench-root .workspace-rail {width:232px;z-index:40;}
+ .app-root.workbench-root .shell-mobile-backdrop {z-index:39;}
+ .app-root.workbench-root .retail-topbar__search {width:auto;flex:1;margin-left:0;}
+ .app-root.workbench-root .retail-topbar__location {display:none;}
+ .app-root.workbench-root .shell__header {padding:0 16px;}
+}
+@media(max-width:700px) {
+ .app-root.workbench-root .view-root {padding:12px 16px 24px;}
+ .app-root.workbench-root .shell-page-heading {padding:20px 16px 0;}
+ .app-root.workbench-root .shell-page-heading h1 {font-size:24px;}
+ .app-root.workbench-root .creative-page,.app-root.workbench-root .creation-workspace,.app-root.workbench-root .overview-content,.app-root.workbench-root .overview-heading {padding-inline:16px;}
+ .app-root.workbench-root .catalogue__heading>div {gap:8px;}
+ .app-root.workbench-root .catalogue__identity-button {max-width:220px;}
+ .app-root.workbench-root .retail-topbar__actions {gap:2px;}
+ .app-root.workbench-root .retail-topbar__search {min-width:0;}
+ .app-root.workbench-root .retail-topbar__apps {display:none;}
+}
+/* Tooltip置于body，配色显式限定；无业务正文与HTML注入。 */
+.workbench-explanation {position:fixed;z-index:1000;width:max-content;max-width:min(240px,calc(100vw - 24px));padding:8px 12px;border:1px solid #705348;border-radius:8px;background:#271b1b;color:#f8f2ec;font-size:12px;line-height:1.6;box-shadow:0 8px 24px #10070b66;pointer-events:none;overflow-wrap:anywhere;}
+@media(prefers-reduced-motion:reduce) {.app-root.workbench-root * {scroll-behavior:auto!important;animation-duration:0ms!important;transition-duration:0ms!important;}}
+
+/* 第一轮集中修正：紧凑导航、图表余色、空间衔接。 */
+.app-root.workbench-root .workspace-rail__monogram {font-family:var(--font-display);font-size:23px;font-weight:600;color:var(--seal);}
+.app-root.workbench-root .workspace-nav {padding:0 0 12px;}
+.app-root.workbench-root .workspace-rail__toggle {padding-inline:10px;}
+.app-root.workbench-root .workspace-rail.is-compact {padding-inline:8px;}
+.app-root.workbench-root .workspace-rail.is-compact .workspace-rail__brand {padding:0;justify-content:center;}
+.app-root.workbench-root .workspace-rail.is-compact .workspace-rail__create {margin-inline:0;}
+.app-root.workbench-root .workspace-rail.is-compact .workspace-nav button {padding:8px 0;justify-content:center;}
+.app-root.workbench-root .workspace-rail.is-compact .workspace-rail__toggle {padding-inline:0;justify-content:center;}
+.app-root.workbench-root .overview-stat__icon {background:var(--seal-wash)!important;color:var(--seal)!important;}
+.app-root.workbench-root .overview-stat>small {color:var(--ink-muted);}
+.app-root.workbench-root .overview-welcome__bottom>img {display:none;}
+.app-root.workbench-root .overview-growth__bar>span {background:linear-gradient(90deg,#b87852,#e7c98a);}
+.app-root.workbench-root .overview-growth__bar:last-child>span {background:linear-gradient(90deg,#794e55,#cb8588);}
+.app-root.workbench-root .overview-legend {color:var(--ink-muted);}
+.app-root.workbench-root .overview-legend>span:first-child i {background:#e7c98a;}
+.app-root.workbench-root .overview-legend>span:last-child i {background:#88b4a3;}
+.app-root.workbench-root .overview-status {background:var(--olive-soft);color:var(--olive);}
+.app-root.workbench-root .overview-status[data-status="unpaid"] {background:var(--amber-soft);color:var(--amber);}
+.app-root.workbench-root .overview-status[data-status="cancelled"] {background:var(--surface-hover);color:var(--ink-muted);}
+.app-root.workbench-root .overview-marketing__icon {background:var(--seal-wash);color:var(--seal);}
+.app-root.workbench-root .overview-marketing__bar {background:var(--line);}
+.app-root.workbench-root .overview-marketing__bar span {background:linear-gradient(90deg,#b87852,#cb8588);}
+.app-root.workbench-root .creative-home__workflow {background:none;}
+.app-root.workbench-root .creative-feature__copy>button {background:var(--seal-solid);color:var(--seal-ink);border:1px solid var(--seal-line);}
+.app-root.workbench-root .profile__facts {border:0;gap:1px;background:var(--line-soft);}
+.app-root.workbench-root .profile__facts>div {background:var(--surface-sunk);}
+@keyframes workbench-panel-in {from{opacity:.75;transform:translateY(3px)}to{opacity:1;transform:none}}
+.app-root.workbench-root .workspace-view-panel {animation:workbench-panel-in 180ms ease-out;}
+.app-root.workbench-root .product-dossier {animation:workbench-panel-in 220ms ease-out;}
+/* 原生进度条与表格也采用相同色彩，避免保留旧洋红渐变。 */
+.app-root.workbench-root .overview-progress progress,.app-root.workbench-root .overview-progress progress::-webkit-progress-bar {background:var(--line);}
+.app-root.workbench-root .overview-progress--amber::-webkit-progress-value {background:linear-gradient(90deg,#b87852,#e7c98a);}
+.app-root.workbench-root .overview-progress--pink::-webkit-progress-value {background:linear-gradient(90deg,#794e55,#cb8588);}
+.app-root.workbench-root .overview-progress--amber::-moz-progress-bar {background:linear-gradient(90deg,#b87852,#e7c98a);}
+.app-root.workbench-root .overview-progress--pink::-moz-progress-bar {background:linear-gradient(90deg,#794e55,#cb8588);}
+.app-root.workbench-root .overview-reach__icon {background:var(--seal-wash);color:var(--seal);}
+.app-root.workbench-root .overview-reach>progress,.app-root.workbench-root .overview-reach>progress::-webkit-progress-bar {background:var(--line);}
+.app-root.workbench-root .overview-reach>progress::-webkit-progress-value {background:linear-gradient(90deg,#b87852,#cb8588);}
+.app-root.workbench-root .overview-reach>progress::-moz-progress-bar {background:linear-gradient(90deg,#b87852,#cb8588);}
+.app-root.workbench-root .overview-change.is-negative {color:var(--brick);}
+.app-root.workbench-root .dashboard-table :is(th,td) {border-bottom-color:var(--line-soft);}
+
+/* 商品预览是本页的主内容，避免重复页标题／目录标题占用表格面积。 */
+.app-root.workbench-root .shell--catalog .shell__content:has(.catalogue.has-preview) .shell-page-heading {position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);}
+.app-root.workbench-root .catalogue.has-preview .catalogue__heading>p {display:none;}
+.app-root.workbench-root .catalogue.has-preview .catalogue__heading>div {margin-left:auto;}
+.app-root.workbench-root .catalogue.has-preview>.card>.card__head {display:none;}
+.app-root.workbench-root .catalogue__table :is(th,td) {padding-block:10px;}
+
+/* 完整保留商品图片；缩略图可裁切，主预览不裁切。 */
+.app-root.workbench-root .product-dossier__cover .creative-preview img {object-fit:contain;}
+
+/* 原单行控件分散使用35／38／40／42px高度及各页padding，旧规则保留在上方与对应组件。
+   本次统一为32px紧凑控件；仅尺寸使用important，保证页面局部样式不再撑大控件。 */
+.app-root.workbench-root {
+  --control-height:32px;
+  --control-font-size:13px;
+  --control-padding-inline:10px;
+}
+.app-root.workbench-root :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="reset"]),
+  select
+) {
+  box-sizing:border-box;
+  height:var(--control-height)!important;
+  min-height:var(--control-height)!important;
+  padding-block:4px!important;
+  padding-inline:var(--control-padding-inline)!important;
+  font-size:var(--control-font-size)!important;
+  line-height:20px!important;
+  border-radius:6px;
+}
+.app-root.workbench-root input:is([type="date"],[type="datetime-local"]) {
+  width:144px;max-width:100%;min-width:0;
+}
+.app-root.workbench-root input[type="datetime-local"] {width:190px;}
+.app-root.workbench-root .ads-period {align-items:flex-end;gap:12px;}
+.app-root.workbench-root .ads-period label {gap:6px;font-size:12px;}
+.app-root.workbench-root :is(.ads-period,.catalogue__toolbar,.creative-filters,.tasks__search,.overview-settings) .btn {
+  height:var(--control-height);min-height:var(--control-height);padding:0 12px;font-size:13px;
+}
+.app-root.workbench-root :is(.catalogue__search,.creative-search,.tasks__search,.retail-topbar__search) {
+  min-height:var(--control-height);height:var(--control-height);
+}
+/* 内嵌搜索框不叠加父容器的边框高度；文本编辑器保留多行空间。 */
+.app-root.workbench-root :is(.catalogue__search,.creative-search,.retail-topbar__search) input {
+  height:calc(var(--control-height) - 2px)!important;
+  min-height:calc(var(--control-height) - 2px)!important;
+}
+@media(max-width:700px) {
+  .app-root.workbench-root .ads-period {gap:12px;}
+  .app-root.workbench-root .ads-period label {flex:1;min-width:130px;}
+  .app-root.workbench-root .ads-period input[type="date"] {width:100%;}
+}
+
+/* 原全局focus-visible给聊天textarea叠加2px金框；保留原规则用于其他表单。
+   聊天只在原600px外框显示1px流动边缘，不改变尺寸、内边距或输入高度。 */
+@property --composer-led-angle {
+  syntax:"<angle>";
+  initial-value:0deg;
+  inherits:false;
+}
+.app-root.workbench-root .chat__composer-shell {
+  position:relative;isolation:isolate;
+}
+.app-root.workbench-root .chat__composer-shell:focus-within {
+  border-color:var(--line);
+  box-shadow:none;outline:none;transform:none;
+}
+.app-root.workbench-root .chat__composer-shell textarea:is(:focus,:focus-visible) {
+  outline:none;box-shadow:none;border:0;transform:none;background:transparent;
+}
+.app-root.workbench-root .chat__composer-shell::before {
+  content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;padding:1px;
+  background:conic-gradient(from var(--composer-led-angle),transparent 0deg 280deg,color-mix(in srgb,var(--interaction-led-color,var(--seal)) 20%,transparent) 308deg,var(--interaction-led-color,var(--seal)) 340deg,color-mix(in srgb,var(--interaction-led-color,var(--seal)) 65%,white) 350deg,transparent 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  opacity:0;transition:opacity 180ms ease;
+}
+.app-root.workbench-root .chat__composer-shell:focus-within::before {
+  opacity:.85;animation:composer-led-travel 7s linear infinite;
+}
+@keyframes composer-led-travel {to{--composer-led-angle:360deg;}}
+@media(prefers-reduced-motion:reduce) {
+  .app-root.workbench-root .chat__composer-shell:focus-within::before {animation:none!important;}
+}
+
+/* 原全局控件焦点使用粗outline／外扩shadow；旧规则保留，激活LED时取消外扩。 */
+.app-root .led-field-active:is(:focus,:focus-visible) {outline:none!important;box-shadow:none!important;transform:none!important;}
+.app-root .led-field-active:-webkit-autofill {box-shadow:0 0 0 1000px var(--surface-sunk) inset!important;}
+.auth-entry .led-field-active:-webkit-autofill {box-shadow:0 0 0 1000px #281e16 inset!important;-webkit-text-fill-color:#fff8f0;}
+.led-outline {
+  position:fixed;z-index:100;pointer-events:none;padding:1px;box-sizing:border-box;
+  background:conic-gradient(from var(--composer-led-angle),transparent 0deg 280deg,color-mix(in srgb,var(--led-color,#e7c98a) 20%,transparent) 308deg,var(--led-color,#e7c98a) 340deg,color-mix(in srgb,var(--led-color,#e7c98a) 65%,white) 350deg,transparent 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+  animation:composer-led-travel 7s linear infinite;opacity:.85;
+}
+.app-root.workbench-root .dashboard-page :is(.metric,.dash__dependency,button,summary) {transform:none;}
+@media(prefers-reduced-motion:reduce){.led-outline{animation:none;}}
+@media(forced-colors:active){.led-outline{display:none!important;}.app-root .led-field-active:focus-visible {outline:1px solid Highlight!important;}}
+/* 聚焦底边保持中性，LED独立使用用户选色；错误仍用原校验色。 */
+.app-root .led-field-active:is(:focus,:focus-visible) {border-color:var(--line)!important;}
+.app-root .led-field-active[aria-invalid="true"]:focus {border-color:var(--brick-line)!important;}
+
+/* 原跑马灯使用固定7秒／1px；下方接续全局与单模块配置，旧规则保留。 */
+:root {--effective-led-color:var(--custom-led-color,var(--interaction-led-color,#e7c98a));}
+.app-root.workbench-root {
+ --control-height:var(--user-control-height,32px);
+ --control-font-size:calc(var(--user-font-size,14px) - 1px);
+ --radius:var(--user-radius,8px);
+ --radius-lg:calc(var(--user-radius,8px) + 4px);
+ font-size:var(--user-font-size,14px);
+}
+.app-root.workbench-root .view-root,.app-root.workbench-root .creative-page,.app-root.workbench-root .creation-workspace {gap:var(--user-spacing,24px);}
+.app-root.workbench-root :is(.card,.creative-section,.overview-card,.metric,.product-dossier,.flow-editor,.creation-settings,.creation-preview) {border-radius:var(--user-radius,8px);}
+.app-root.workbench-root :is(.card__body,.creative-doc,.catalogue__table,.creative-table,.profile__panel) {font-size:var(--user-font-size,14px);}
+.app-root.workbench-root :is(.card__desc,.creative-toolbar>p,.catalogue__heading p,.field__label,.creative-field>span) {font-size:calc(var(--user-font-size,14px) - 1px);}
+.app-root.workbench-root :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea,.btn) {border-radius:var(--user-radius,8px)!important;}
+:root[data-panel-style="panel"] .app-root.workbench-root :is(.card,.creative-section,.overview-card) {background:var(--surface);border:1px solid var(--line);padding:16px;}
+:root[data-panel-style="open"] .app-root.workbench-root :is(.card,.creative-section,.overview-card):not(.overview-welcome) {background:transparent;box-shadow:none;}
+.app-root.workbench-root .chat__composer-shell::before {
+ padding:var(--module-led-width,var(--user-led-width,1px));
+ background:conic-gradient(from var(--composer-led-angle),transparent 0deg 280deg,color-mix(in srgb,var(--module-led-color,var(--effective-led-color)) 20%,transparent) 308deg,var(--module-led-color,var(--effective-led-color)) 340deg,color-mix(in srgb,var(--module-led-color,var(--effective-led-color)) 65%,white) 350deg,transparent 360deg);
+}
+.app-root.workbench-root .chat__composer-shell:focus-within::before {opacity:calc(var(--module-led-visible,var(--user-led-visible,1)) * var(--module-led-opacity,var(--user-led-opacity,.85)));animation-duration:var(--module-led-speed,var(--user-led-speed,7s));}
+.appearance__led-preview span {
+ padding:var(--user-led-width,1px)!important;
+ background:conic-gradient(from var(--composer-led-angle),transparent 0deg 280deg,var(--effective-led-color) 340deg,transparent 360deg)!important;
+ animation-duration:var(--user-led-speed,7s)!important;
+ opacity:calc(var(--user-led-visible,1) * var(--user-led-opacity,.85));
+}
+
+/* 模块圆角和面板配置覆盖原shell扁平分区规则；旧规则保留。 */
+.app-root.workbench-root .shell .card {border-radius:var(--user-radius,8px);}
+:root[data-panel-style="panel"] .app-root.workbench-root .shell .card {background:var(--surface);border:1px solid var(--line);padding:16px;}
+
+/* 原shell及content叠加不透明底板遮挡上传背景；图像场景仅保留一层受控底板。 */
+:root[data-appearance-media="media"] .app-root.workbench-root .shell {background:transparent;}
+:root[data-appearance-media="media"] .app-root.workbench-root .global-background::after {background:linear-gradient(180deg,#211c1b24,#211c1b12);}
+
+/* 原创作画布按固定12px间距计算高度；全局间距可调后扣除额外三处间隔。 */
+@media(min-width:701px){
+ .app-root.workbench-root .is-editing .creative-layout{height:calc(100dvh - 241px - (var(--user-spacing,24px) - 12px) * 3);}
+}
+/* 新分组嵌套列表接续原窄屏折叠行为，展开后才显示筛选与滚动列表。 */
+@media(max-width:960px){
+ .app-root.workbench-root .flow-library:not(.is-expanded) .flow-library__scroll{display:none;}
+ .app-root.workbench-root .flow-library.is-expanded .flow-library__scroll{display:flex;}
+}
+
+/* 旧公共标题和固定画布高度保留在上方；以下改为紧凑工作区。 */
+.app-root.workbench-root .view-root {padding-top:12px;}
+.app-root.workbench-root .workspace-rail__brand {height:40px;min-height:40px;margin-bottom:8px;}
+.app-root.workbench-root .workspace-rail__create {margin-bottom:12px;}
+.app-root.workbench-root .workspace-nav {flex:0 1 auto;padding-bottom:0;}
+.app-root.workbench-root .workspace-nav section+section {margin-top:12px;}
+.app-root.workbench-root .workspace-nav button {min-height:34px;padding-block:6px;}
+.app-root.workbench-root .workspace-rail__toggle {margin-top:12px;}
+.app-root.workbench-root .external__tabs {flex-shrink:0;}
+.app-root.workbench-root .external__business {display:grid;gap:16px;min-width:0;}
+@media(min-width:961px) {
+ .app-root.workbench-root .shell__content--fitted {overflow:hidden;}
+ .app-root.workbench-root .shell__content--fitted>.workspace-view-panel,
+ .app-root.workbench-root .shell__content--fitted .workspace-view-panel {height:100%;min-height:0;}
+ .app-root.workbench-root :is(.workflow-workspace,.external,.studio) {height:100%;min-height:0;max-width:none;display:flex;flex-direction:column;padding:12px 24px 16px;gap:12px;overflow:hidden;}
+ .app-root.workbench-root .workflow-workspace>.creative-toolbar {flex-shrink:0;}
+ .app-root.workbench-root .flow-browser {flex:1;min-height:0;grid-template-rows:minmax(0,1fr);}
+ .app-root.workbench-root .flow-library {min-height:0;overflow:hidden;}
+ .app-root.workbench-root .flow-library__scroll {flex:1;max-height:none;min-height:0;}
+ .app-root.workbench-root .flow-editor {display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+ .app-root.workbench-root .flow-editor__heading {padding:12px 16px;flex-shrink:0;}
+ .app-root.workbench-root .flow-editor__toolbar {padding:8px 16px;flex-shrink:0;}
+ .app-root.workbench-root .flow-editor__body {flex:1;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr);}
+ .app-root.workbench-root .flow-canvas {height:100%;min-height:0;}
+ .app-root.workbench-root .flow-inspector {min-height:0;overflow:auto;padding:16px;gap:12px;}
+ .app-root.workbench-root :is(.flow-settings,.flow-caption,.flow-issues) {flex-shrink:0;margin-block:0;padding:8px 16px;}
+ .app-root.workbench-root .external__business {flex:1;min-height:0;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);grid-template-rows:auto minmax(0,1fr);overflow:hidden;}
+ .app-root.workbench-root .external__intro {grid-column:1/-1;}
+ .app-root.workbench-root .external__business>.card {min-height:0;overflow:auto;}
+ .app-root.workbench-root .external__workbench {grid-template-columns:160px minmax(0,1fr);gap:16px;}
+ .app-root.workbench-root .external__fields {gap:12px;}
+ .app-root.workbench-root .external__config {gap:12px;}
+ .app-root.workbench-root .external-creative-connection {flex:1;min-height:0;overflow:auto;margin-top:0;}
+ .app-root.workbench-root .studio {position:relative;}
+ .app-root.workbench-root .studio__section-tabs {padding-right:72px;flex-shrink:0;}
+ .app-root.workbench-root .studio__toolbar {position:absolute;right:24px;top:12px;margin:0;}
+ .app-root.workbench-root .studio>section {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;}
+ .app-root.workbench-root .studio__overview {flex-shrink:0;max-height:30%;overflow:auto;margin:0;}
+}
+@media(min-width:1081px) {
+ .app-root.workbench-root .studio #studio-agents {overflow:hidden;}
+ .app-root.workbench-root .studio .agents,
+ .app-root.workbench-root .studio .agents>.split {height:100%;min-height:0;}
+ .app-root.workbench-root .studio .agents .split__pane {min-height:0;overflow:auto;}
+ .app-root.workbench-root .studio .agents__directory {position:static;}
+}
+/* 原flow-browser align-items:start会让百分比画布失去父级高度。 */
+@media(min-width:961px) {
+ .app-root.workbench-root .flow-browser {align-items:stretch;}
+ .app-root.workbench-root .flow-editor,
+ .app-root.workbench-root .flow-library {height:100%;}
+ .app-root.workbench-root .flow-library>label,
+ .app-root.workbench-root .flow-library>select {flex-shrink:0;}
+ .app-root.workbench-root .external__business>.form-note {grid-column:1/-1;}
+}
+/* 两块连接面板标题固定在同一上缘，内容分别滚动。 */
+@media(min-width:961px) {
+ .app-root.workbench-root .external__business>.card {display:flex;flex-direction:column;overflow:hidden;}
+ .app-root.workbench-root .external__business>.card>.card__head {flex-shrink:0;}
+ .app-root.workbench-root .external__business>.card>.card__body {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;}
+}
+/* 全屏保留编辑工具与退出入口，浏览器不支持Fullscreen API时使用固定容器。 */
+.app-root.workbench-root .flow-editor:fullscreen,
+.app-root.workbench-root .flow-editor.is-fullscreen-fallback {height:100dvh!important;width:100%;display:flex;flex-direction:column;background:var(--paper);border-radius:0;overflow:hidden;}
+.app-root.workbench-root .flow-editor.is-fullscreen-fallback {position:fixed;inset:0;z-index:90;}
+.app-root.workbench-root .flow-editor.is-fullscreen .flow-editor__body {flex:1;min-height:0;overflow:auto;}
+.app-root.workbench-root .flow-editor.is-fullscreen .flow-canvas {height:100%;min-height:200px;}
+.app-root.workbench-root .shell__header-actions {display:flex;align-items:center;gap:12px;min-width:0;}
+.app-root.workbench-root .shell__header-actions>.retail-topbar {flex:1;min-width:0;}
+.app-root.workbench-root .presentation-switch {flex-shrink:0;border:1px solid var(--seal-line);border-radius:8px;color:var(--seal);background:var(--seal-wash);padding:0 12px;height:32px;font-size:12px;white-space:nowrap;}
+@media(max-width:700px){.app-root.workbench-root .presentation-switch{max-width:104px;white-space:normal;line-height:1.3;padding-inline:6px;font-size:11px;}.app-root.workbench-root .shell__header-actions{gap:8px;}}
+.app-root.workbench-root .presentation-label-short{display:none;}
+@media(max-width:700px){.app-root.workbench-root .presentation-label-full{display:none;}.app-root.workbench-root .presentation-label-short{display:inline;}.app-root.workbench-root .presentation-switch{max-width:none;white-space:nowrap;min-width:52px;}}

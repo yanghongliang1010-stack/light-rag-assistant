@@ -37,7 +37,7 @@ class WorkerHeartbeatTests(unittest.TestCase):
             with patch("app.readiness.worker_heartbeat_age_seconds", return_value=12):
                 component = _pilot_worker_component()
         self.assertEqual(component.state, "READY")
-        self.assertFalse(component.required)
+        self.assertTrue(component.required)
 
     def test_missing_or_stale_heartbeat_is_not_a_false_ready(self) -> None:
         with patch("app.readiness.worker_heartbeat_age_seconds", return_value=None):

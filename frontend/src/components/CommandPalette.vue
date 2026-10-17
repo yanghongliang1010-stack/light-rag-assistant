@@ -8,8 +8,9 @@
 /** 命令面板（⌘K）：快速跳转视图与常用动作，键盘可达。 */
 import { computed, nextTick, ref, watch } from "vue";
 
-import { appState, notify, setView } from "../state/app.js";
-import { NAV_SECTIONS } from "../state/labels.js";
+import { appState, isSignedIn, setView, openStudioSection } from "../state/app.js";
+import { WORKSPACE_NAVIGATION } from "../state/labels.js";
+import { navigationForRole } from "../state/account-access.js";
 import AppDialog from "./ui/AppDialog.vue";
 import AppIcon from "./ui/AppIcon.vue";
 
@@ -20,17 +21,17 @@ const cursor = ref(0);
 const input = ref(null);
 
 const commands = computed(() => {
-  const items = NAV_SECTIONS.flatMap((section) =>
+  const items = navigationForRole(WORKSPACE_NAVIGATION, appState.accountRole).flatMap((section) =>
     section.items.map((item) => ({
-      id: `view:${item.view}`,
+      id: item.section ? `studio:${item.section}` : `view:${item.view}`,
       group: section.label || "导航",
       label: item.label,
       hint: item.hint,
       icon: item.icon,
-      run: () => setView(item.view),
+      run: () => item.section ? openStudioSection(item.section) : setView(item.view),
     })),
   );
-  items.push(
+  if(!items.some(item=>item.id==='view:profile'))items.push(
     {
       id: "view:profile",
       group: "账号",
@@ -38,7 +39,9 @@ const commands = computed(() => {
       hint: "查看账号资料、偏好与安全会话",
       icon: "user",
       run: () => setView("profile"),
-    },
+    });
+  if (!isSignedIn.value) return items;
+  items.push(
     {
       id: "action:refresh",
       group: "动作",
@@ -51,7 +54,7 @@ const commands = computed(() => {
       id: "action:new-session",
       group: "动作",
       label: "新建问答会话",
-      hint: "清除短期上下文并开始新对话",
+      hint: "开始独立对话，保留现有记录",
       icon: "plus",
       run: () => emit("action", "new-session"),
     },
@@ -87,18 +90,21 @@ watch(
   },
 );
 
-watch(filtered, () => {
-  if (cursor.value >= filtered.value.length) cursor.value = 0;
+watch(filtered, () => { cursor.value = 0; });
+watch(cursor, async () => {
+  await nextTick();
+  document.getElementById(`command-${cursor.value}`)?.scrollIntoView({ block: "nearest" });
 });
 
 function runCommand(command) {
   if (!command) return;
   appState.paletteOpen = false;
   command.run();
-  if (command.id === "action:copy-report") notify("已复制当前页面诊断信息。", "success");
+
 }
 
 function onKeydown(event) {
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key === "ArrowDown") {
     event.preventDefault();
     cursor.value = (cursor.value + 1) % Math.max(filtered.value.length, 1);
@@ -116,8 +122,7 @@ function onKeydown(event) {
 <template>
   <AppDialog
     :open="appState.paletteOpen"
-    title="命令面板"
-    description="跳转到任意视图或执行常用动作；回车执行，方向键选择。"
+    title="快速操作"
     width="520px"
     @close="appState.paletteOpen = false"
   >
@@ -128,15 +133,23 @@ function onKeydown(event) {
           ref="input"
           v-model="query"
           type="search"
-          placeholder="搜索视图或动作…"
+          aria-label="搜索页面或操作"
+          aria-controls="workspace-commands"
+          :aria-activedescendant="filtered.length ? `command-${cursor}` : undefined"
+          role="combobox"
+          aria-expanded="true"
+          placeholder="搜索页面或操作"
           autocomplete="off"
           @keydown="onKeydown"
         />
       </div>
-      <ul v-if="filtered.length" class="palette__list">
+      <ul v-if="filtered.length" id="workspace-commands" class="palette__list" role="listbox">
         <li v-for="(command, index) in filtered" :key="command.id">
           <button
             class="palette__item"
+            :id="`command-${index}`"
+            role="option"
+            :aria-selected="index === cursor"
             :class="{ 'is-current': index === cursor }"
             type="button"
             @mouseenter="cursor = index"
@@ -149,7 +162,7 @@ function onKeydown(event) {
           </button>
         </li>
       </ul>
-      <p v-else class="helper-text">没有匹配的命令；试试“导入”“智能体”或“监控”。</p>
+      <p v-else class="helper-text">未找到匹配的页面或操作。</p>
     </div>
   </AppDialog>
 </template>
@@ -185,6 +198,7 @@ function onKeydown(event) {
   gap: 2px;
   max-height: 52vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .palette__item {
@@ -200,10 +214,12 @@ function onKeydown(event) {
   text-align: left;
 }
 
+/* 当前项与侧栏同一枚书签语言，保持"当前在哪"的一致性。 */
 .palette__item.is-current {
-  border-color: var(--clay-line);
-  background: var(--clay-soft);
-  color: var(--clay-deep);
+  border-color: var(--seal-line);
+  background: var(--seal-wash);
+  box-shadow: inset 3px 0 0 var(--seal);
+  color: var(--seal-deep);
 }
 
 .palette__label {

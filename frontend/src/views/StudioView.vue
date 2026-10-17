@@ -1,279 +1,165 @@
-<!--
-  QA Core 模块说明：frontend/src/views/StudioView.vue
-  模块职责：承载运营控制台的独立业务页面与用户操作流程。
-  主要流程：由前端或本地运行时装配并完成受控交互。
-  使用边界：不承载未授权的数据访问或业务决策。
--->
 <script setup>
-/** 智能体中心：平台状态、智能体、工作流、发布治理、运行记录与评测基线。 */
-import { computed, onMounted, ref } from "vue";
+/** Each Studio route reads only its own activity; forms survive route changes. */
+// 原导入含子页面回顶使用的 nextTick。
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
 import { api } from "../api/client.js";
-import { notify } from "../state/app.js";
+// 原导入：import { appState, notify } from "../state/app.js";
+import { appState, notify, openStudioSection as selectStudioSection } from "../state/app.js";
 import { domainLabel, studioStateLabel } from "../state/labels.js";
+import { createInteractionGuard, createResourceLoader } from "../state/studio-requests.js";
 import StudioAgents from "../components/studio/StudioAgents.vue";
 import StudioEval from "../components/studio/StudioEval.vue";
 import StudioReleases from "../components/studio/StudioReleases.vue";
 import StudioRuns from "../components/studio/StudioRuns.vue";
 import StudioWorkflows from "../components/studio/StudioWorkflows.vue";
 import AppButton from "../components/ui/AppButton.vue";
-import AppCard from "../components/ui/AppCard.vue";
 import AppMetric from "../components/ui/AppMetric.vue";
-import AppSection from "../components/ui/AppSection.vue";
 import AppTag from "../components/ui/AppTag.vue";
 
-const loading = ref(false);
-const message = ref("");
-
-const platform = ref(null);
-const platformError = ref("");
-const agents = ref(null);
-const agentsError = ref("");
-const workflows = ref(null);
-const workflowsError = ref("");
-const releases = ref(null);
-const releasesError = ref("");
-const runs = ref(null);
-const runsUnavailable = ref(false);
-const evalBaseline = ref(null);
-const evalError = ref("");
+const sections = ["agents", "workflows", "runs", "releases", "eval"];
+const data = reactive({ platform: null, agents: null, workflows: null, releases: null, runs: null, eval: null });
+const errors = reactive({});
+const pending = reactive({});
+const loaded = reactive({});
 const busyReleaseId = ref("");
-
-const recordingDetail = computed(() => {
-  const state = platform.value?.run_recording_state;
-  if (state === "mock_ephemeral") return "仅公开合成 Mock；进程重启后清空";
-  if (state === "postgresql_persisted") return "白名单元数据持久化，不含问题或答案正文";
-  return "尚未启用；请检查记录开关和运行配置";
+const busyReleaseAction = ref("");
+const interaction = createInteractionGuard(() => appState.authEpoch);
+const activeSection = computed(() => sections.includes(appState.studioSection) ? appState.studioSection : "agents");
+const currentError = computed(() => errors[activeSection.value] || "");
+const initialLoading = computed(() => pending[activeSection.value] && data[activeSection.value] === null);
+const loader = createResourceLoader({
+  platform: () => api.platform(), agents: () => api.agents(), workflows: () => api.workflows(),
+  runs: () => api.agentRuns(), releases: () => api.releases(), eval: () => api.evalBaseline(),
+}, {
+  result(name, value) {
+    const object = value && typeof value === "object" && !Array.isArray(value);
+    const valid = name === "platform" ? object : name === "eval" ? object || value === null : Array.isArray(value);
+    if (!valid) throw new Error("服务返回格式错误，请重试。");
+    data[name] = value; errors[name] = ""; loaded[name] = true;
+  },
+  error(name, cause) { errors[name] = cause.message; },
+  pending(name, value) { pending[name] = value; },
 });
 
-const storeDetail = computed(() =>
-  platform.value?.definition_store_state === "postgresql_persisted"
-    ? "PostgreSQL 草稿、发布与版本锁"
-    : "当前从代码注册表加载；无法在线维护定义",
-);
-
-const runsHint = computed(() => {
-  const state = platform.value?.run_recording_state;
-  if (state === "mock_ephemeral") return "Mock 执行轨迹仅保留在当前进程";
-  if (state === "postgresql_persisted") return "只显示白名单元数据与步骤状态";
-  return "记录服务未启用";
-});
-
-async function load() {
-  loading.value = true;
-  message.value = "正在刷新智能体中心…";
-  const [platformResult, agentsResult, workflowsResult, runsResult, releasesResult, evalResult] =
-    await Promise.allSettled([
-      api.platform(),
-      api.agents(),
-      api.workflows(),
-      api.agentRuns(),
-      api.releases(),
-      api.evalBaseline(),
-    ]);
-
-  if (platformResult.status === "fulfilled") {
-    platform.value = platformResult.value;
-    platformError.value = "";
-  } else {
-    platform.value = null;
-    platformError.value = platformResult.reason.message;
-  }
-
-  agents.value = agentsResult.status === "fulfilled" ? agentsResult.value : null;
-  agentsError.value = agentsResult.status === "fulfilled" ? "" : agentsResult.reason.message;
-
-  workflows.value = workflowsResult.status === "fulfilled" ? workflowsResult.value : null;
-  workflowsError.value = workflowsResult.status === "fulfilled" ? "" : workflowsResult.reason.message;
-
-  runs.value = runsResult.status === "fulfilled" ? runsResult.value : null;
-  runsUnavailable.value = runsResult.status !== "fulfilled";
-
-  releases.value = releasesResult.status === "fulfilled" ? releasesResult.value : null;
-  releasesError.value = releasesResult.status === "fulfilled" ? "" : releasesResult.reason.message;
-
-  evalBaseline.value = evalResult.status === "fulfilled" ? evalResult.value : null;
-  evalError.value = evalResult.status === "fulfilled" ? "" : evalResult.reason.message;
-
-  const failed = [
-    platformError.value && "平台状态",
-    agentsError.value && "智能体目录",
-    workflowsError.value && "工作流",
-  ].filter(Boolean);
-  message.value = failed.length ? `${failed.join("、")}暂时不可用，其余面板已刷新。` : "智能体中心已刷新。";
-  loading.value = false;
+async function refresh(section = activeSection.value, options = {}) {
+  const selected = sections.includes(section) ? section : activeSection.value;
+  const results = await Promise.all([loader.load("platform", options), loader.load(selected, options)]);
+  return results.every(Boolean);
+}
+// Kept for command integrations using the old ref interface.
+function load(options = {}) { return refresh(activeSection.value, options); }
+async function definitionsChanged(section) {
+  await refresh(section, { afterPending: true });
 }
 
 async function runReleaseAction({ releaseId, action, rowVersion, percent }) {
-  if (!releaseId || !rowVersion) {
+  if (busyReleaseId.value) return;
+  if (!releaseId || !Number.isInteger(rowVersion) || rowVersion < 1) {
     notify("候选版本锁缺失，请刷新后重试。", "error");
     return;
   }
   busyReleaseId.value = releaseId;
+  busyReleaseAction.value = action;
+  const stillCurrent = interaction.capture();
   try {
-    const body =
-      action === "rollout"
-        ? { expected_row_version: rowVersion, percent }
-        : { expected_row_version: rowVersion };
+    const body = action === "rollout"
+      ? { expected_row_version: rowVersion, percent }
+      : { expected_row_version: rowVersion };
     const result = await api.releaseAction(releaseId, action, body);
+    if (!stillCurrent()) return;
     notify(`候选已更新：${studioStateLabel(result.state)}`, "success");
-    await load();
   } catch (error) {
-    notify(error.message, "error");
+    if (stillCurrent()) notify(error.message, "error");
   } finally {
+    // Refresh even after a conflict/timeout; a retry must use the server's current lock.
+    if (stillCurrent()) await refresh("releases", { afterPending: true });
     busyReleaseId.value = "";
+    busyReleaseAction.value = "";
   }
 }
 
-onMounted(load);
-
-defineExpose({ load });
+const recordingDetail = computed(() => {
+  if (data.platform?.run_recording_state === "mock_ephemeral") return "进程内合成记录";
+  if (data.platform?.run_recording_state === "postgresql_persisted") return "仅持久化运行元数据";
+  return "记录未启用";
+});
+/* 原子页面重复强制回顶，与 App.vue 按工作区／子栏恢复位置冲突：
+function scrollToSection() {
+  nextTick(() => document.querySelector(".shell__content")?.scrollTo({ top: 0, behavior: "instant" }));
+}
+watch([() => appState.view, () => appState.studioSection], ([view]) => {
+  if (view === "studio") scrollToSection();
+});
+onMounted(() => { refresh(); scrollToSection(); });
+onBeforeUnmount(() => { loader.dispose(); interaction.dispose(); });
+defineExpose({ refresh, load, scrollToSection });
+*/
+// 滚动位置统一由 App.vue 维护，首次进入从顶部开始，再次进入恢复原位置。
+onMounted(() => { refresh(); });
+onBeforeUnmount(() => { loader.dispose(); interaction.dispose(); });
+defineExpose({ refresh, load });
 </script>
 
 <template>
-  <div class="view-root">
-    <div class="studio__head">
-      <p class="helper-text" role="status">{{ message || "尚未刷新。" }}</p>
-      <AppButton variant="outline" size="sm" :busy="loading" @click="load">刷新智能体中心</AppButton>
+  <div class="view-root studio">
+    <nav class="studio__section-tabs creative-tabs" aria-label="智能体功能">
+      <button v-for="item in [{id:'agents',label:'智能体'},{id:'workflows',label:'工作流'},{id:'runs',label:'运行'},{id:'releases',label:'发布'},{id:'eval',label:'评测'}]" :key="item.id" type="button" :aria-current="activeSection===item.id?'page':undefined" :aria-selected="activeSection===item.id" @click="selectStudioSection(item.id)">{{item.label}}</button>
+    </nav>
+    <div v-if="!currentError" class="studio__toolbar">
+      <AppButton variant="outline" size="sm" :busy="Boolean(pending[activeSection])" @click="refresh()">刷新</AppButton>
     </div>
+    <div v-if="currentError" class="studio__error" role="alert">
+      <span>{{ currentError }}</span>
+      <AppButton variant="outline" size="sm" :busy="Boolean(pending[activeSection])" @click="refresh()">重试</AppButton>
+    </div>
+    <p v-if="initialLoading" class="helper-text" role="status">正在读取…</p>
 
-    <AppCard tone="plain" padding="sm">
-      <AppSection
-        eyebrow="平台状态"
-        title="运行模式与治理范围"
-        :status="platformError ? '暂时不可用' : '已读取'"
-        :status-tone="platformError ? 'brick' : 'olive'"
-      >
+    <section v-show="activeSection === 'agents'" id="studio-agents" :aria-busy="Boolean(pending.agents)">
+      <StudioAgents v-if="data.agents" :agents="data.agents" @changed="definitionsChanged('agents')" />
+    </section>
+    <section v-show="activeSection === 'workflows'" id="studio-workflows" :aria-busy="Boolean(pending.workflows)">
+      <StudioWorkflows v-if="data.workflows" :workflows="data.workflows" @changed="definitionsChanged('workflows')" />
+    </section>
+    <section v-show="activeSection === 'runs'" id="studio-runs" :aria-busy="Boolean(pending.runs)">
+      <StudioRuns v-if="data.runs" :runs="data.runs" />
+    </section>
+    <section v-show="activeSection === 'releases'" id="studio-releases" :aria-busy="Boolean(pending.releases)">
+      <StudioReleases v-if="data.releases" :candidates="data.releases" :busy-release-id="busyReleaseId" :busy-action="busyReleaseAction" :actions-disabled="Boolean(errors.releases)" @action="runReleaseAction" />
+    </section>
+    <section v-show="activeSection === 'eval'" id="studio-eval" :aria-busy="Boolean(pending.eval)">
+      <StudioEval v-if="loaded.eval" :baseline="data.eval" />
+    </section>
+
+    <details class="studio__overview">
+      <summary>运行配置</summary>
+      <p v-if="errors.platform" class="helper-text studio__platform-error">{{ errors.platform }}</p>
+      <div v-else-if="data.platform" class="studio__configuration">
         <div class="studio__metrics">
-          <AppMetric
-            label="平台状态"
-            :value="platformError ? '暂时不可用' : studioStateLabel(platform?.control_plane_state)"
-            detail="控制面是否可读取"
-          />
-          <AppMetric
-            label="执行引擎"
-            :value="platformError ? '暂时不可用' : studioStateLabel(platform?.workflow_execution_state)"
-            detail="固定图是否可构建"
-          />
-          <AppMetric
-            label="问答引擎"
-            :value="platformError ? '暂时不可用' : studioStateLabel(platform?.active_runtime)"
-            :detail="platform?.active_runtime_ref || '未提供运行时引用'"
-          />
-          <AppMetric
-            label="执行轨迹"
-            :value="platformError ? '暂时不可用' : studioStateLabel(platform?.run_recording_state)"
-            :detail="platformError ? '平台状态不可用' : recordingDetail"
-          />
-          <AppMetric
-            label="已登记智能体"
-            :value="platform?.registered_agent_count ?? '—'"
-            detail="受版本控制的最小权限角色"
-          />
-          <AppMetric
-            label="已登记工作流"
-            :value="platform?.registered_workflow_count ?? '—'"
-            :detail="platformError ? '平台状态不可用' : storeDetail"
-          />
-          <AppMetric
-            label="已编译技能规范"
-            :value="platform?.registered_skill_count ?? '—'"
-            detail="实际运行的职责规则"
-          />
-          <AppMetric
-            label="只读业务工具"
-            :value="platform?.registered_tool_count ?? '—'"
-            detail="执行前按策略白名单校验"
-          />
+          <AppMetric label="执行模式" :value="studioStateLabel(data.platform.workflow_execution_state)" />
+          <AppMetric label="问答引擎" :value="studioStateLabel(data.platform.active_runtime)" :detail="data.platform.active_runtime_ref || ''" />
+          <AppMetric label="运行记录" :value="studioStateLabel(data.platform.run_recording_state)" :detail="recordingDetail" />
+          <AppMetric label="定义存储" :value="data.platform.definition_store_state === 'postgresql_persisted' ? '版本存储' : '代码注册表'" />
         </div>
-
-        <div v-if="platform?.domains?.length" class="studio__domains">
-          <span class="helper-text">业务域</span>
-          <div class="studio__domain-tags">
-            <AppTag v-for="domain in platform.domains" :key="domain.domain" tone="outline">
-              {{ domainLabel(domain.domain) }} {{ domain.registered_agent_count }}/{{
-                domain.workflow_count
-              }}
-            </AppTag>
-          </div>
+        <div v-if="data.platform.domains?.length" class="studio__domains">
+          <AppTag v-for="domain in data.platform.domains" :key="domain.domain" tone="outline">{{ domainLabel(domain.domain) }}</AppTag>
         </div>
-      </AppSection>
-    </AppCard>
-
-    <AppCard tone="plain" padding="sm">
-      <AppSection eyebrow="智能体目录" title="职责规范与工具权限">
-        <StudioAgents
-          v-if="agents"
-          :agents="agents"
-          :definition-store-state="platform?.definition_store_state || ''"
-        />
-        <p v-else class="helper-text">{{ agentsError || "智能体目录暂时不可用。" }}</p>
-      </AppSection>
-    </AppCard>
-
-    <AppCard tone="plain" padding="sm">
-      <AppSection eyebrow="固定工作流" title="执行图与版本维护">
-        <StudioWorkflows v-if="workflows" :workflows="workflows" />
-        <p v-else class="helper-text">{{ workflowsError || "工作流定义暂时不可用。" }}</p>
-      </AppSection>
-    </AppCard>
-
-    <AppCard tone="plain" padding="sm">
-      <AppSection
-        eyebrow="发布治理"
-        title="门禁、批准、灰度与回滚"
-        hint="发布必须依次通过：静态检查、能力评测、权限检查、安全测试、回归比较、人工批准、灰度运行和自动回滚。"
-      >
-        <StudioReleases
-          :candidates="releases"
-          :busy-release-id="busyReleaseId"
-          :unavailable="Boolean(releasesError)"
-          @action="runReleaseAction"
-        />
-      </AppSection>
-    </AppCard>
-
-    <AppCard tone="plain" padding="sm">
-      <AppSection eyebrow="运行记录" title="执行轨迹" :hint="runsHint">
-        <StudioRuns :runs="runs" :unavailable="runsUnavailable" :hint="''" />
-      </AppSection>
-    </AppCard>
-
-    <AppCard tone="plain" padding="sm">
-      <AppSection eyebrow="评测基线" title="合成评测与质量基线">
-        <StudioEval :baseline="evalBaseline" :error="evalError" />
-      </AppSection>
-    </AppCard>
+      </div>
+      <p v-else class="helper-text">正在读取配置…</p>
+    </details>
   </div>
 </template>
 
 <style scoped>
-.studio__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.studio__metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--space-4);
-}
-
-.studio__domains {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--line-soft);
-}
-
-.studio__domain-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
+.studio { min-width: 0; padding-top: var(--space-4); row-gap: var(--space-4); }
+.studio > section { min-width: 0; }
+/* 分区动作条：只承载当前分区的操作，压到内容上缘，别在页标题下留一条空带。 */
+.studio__toolbar { display: flex; align-items: center; justify-content: flex-end; margin-bottom: calc(var(--space-2) * -1); }
+.studio__error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--brick-line); border-radius: var(--radius); background: var(--brick-soft); color: var(--brick); overflow-wrap: anywhere; }
+.studio__overview { margin-top: var(--space-3); border-top: 1px solid var(--line-soft); }
+.studio__overview summary { padding: var(--space-3) 0; color: var(--ink-soft); font-size: var(--text-sm); cursor: pointer; }
+.studio__configuration { display: grid; gap: var(--space-3); padding: var(--space-3) 0; }
+.studio__metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); }
+.studio__domains { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.studio__platform-error { color: var(--brick); }
 </style>

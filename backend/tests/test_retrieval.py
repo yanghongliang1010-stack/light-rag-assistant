@@ -18,12 +18,13 @@ class RetrievalTests(unittest.TestCase):
         chunks = split_text("检" * 25, chunk_size=10)
         self.assertEqual([len(chunk) for chunk in chunks], [10, 10, 5])
 
-    def test_search_returns_requested_number_of_results(self) -> None:
+    def test_search_returns_at_most_top_k_and_excludes_zero_score_results(self) -> None:
         retriever = TfidfRetriever(
             ["苹果适合做派。", "向量检索会找相关资料。", "FastAPI 可以做接口。"]
         )
         results = retriever.search("如何检索资料？", top_k=2)
-        self.assertEqual(len(results), 2)
+        self.assertEqual(len(results), 1)
+        self.assertTrue(all(result.score > 0 for result in results))
         self.assertIn("检索", results[0].text)
 
 

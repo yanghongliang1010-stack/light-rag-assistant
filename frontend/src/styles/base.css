@@ -13,15 +13,15 @@
 }
 
 html {
-  background: var(--canvas);
+  background: var(--paper);
   -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
-  min-width: 360px;
+  min-width: 960px;
   color: var(--ink);
-  background: var(--canvas);
+  background: transparent;
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: var(--leading-normal);
@@ -31,7 +31,9 @@ body {
 
 #app {
   min-height: 100vh;
+  background: transparent;
 }
+
 
 h1,
 h2,
@@ -44,22 +46,27 @@ h4 {
   letter-spacing: var(--tracking-tight);
 }
 
+/* Shared sans-serif display hierarchy. */
 h1 {
-  font-family: var(--font-serif);
-  font-size: var(--text-2xl);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 700;
 }
 
 h2 {
+  font-family: var(--font-display);
   font-size: var(--text-lg);
+  font-weight: 700;
 }
 
 h3 {
   font-size: var(--text-md);
+  font-weight: 600;
 }
 
 h4 {
   font-size: var(--text-base);
+  font-weight: 600;
 }
 
 p {
@@ -71,15 +78,15 @@ p:last-child {
 }
 
 a {
-  color: var(--clay-deep);
+  color: var(--seal-deep);
   text-decoration: none;
-  border-bottom: 1px solid var(--clay-line);
+  border-bottom: 1px solid var(--seal-line);
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
 a:hover {
-  color: var(--clay);
-  border-bottom-color: var(--clay);
+  color: var(--seal);
+  border-bottom-color: var(--seal);
 }
 
 ul,
@@ -118,15 +125,30 @@ button:disabled {
   cursor: not-allowed;
 }
 
+kbd {
+  padding: 1px var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunk);
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}
+
 :focus-visible {
-  outline: 2px solid var(--clay);
+  outline: 2px solid var(--seal);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
 
 ::selection {
-  background: var(--clay-soft);
+  background: var(--seal-wash);
+  color: var(--ink);
 }
+
+input, textarea { caret-color: var(--seal); }
+input::placeholder, textarea::placeholder { color: var(--ink-faint); opacity: 1; }
+a { text-underline-offset: 3px; }
+summary { scroll-margin-block: 20px; }
 
 /* 滚动条：细、暖、不抢视线 */
 * {
@@ -164,13 +186,14 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* 眉题：档案注记。宽字距、不加粗、绝不做拉丁大写转换。 */
 .eyebrow {
   margin: 0 0 var(--space-1);
   color: var(--ink-muted);
   font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .helper-text {
@@ -187,6 +210,13 @@ button:disabled {
 .mono {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+}
+
+/* 展示数字：宋体等宽数字，用于价格、计数、指标等"读出来的数字"。 */
+.display-numeral {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
 }
 
 .stack {
@@ -225,14 +255,34 @@ button:disabled {
   margin: var(--space-4) 0;
 }
 
+.skip-link {
+  position: fixed;
+  top: var(--space-3);
+  left: var(--space-3);
+  z-index: 1000;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--seal-line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  transform: translateY(calc(-100% - var(--space-5)));
+  transition: transform var(--dur) var(--ease);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
 /* 页面级容器：所有视图共用的内容栅格与最大宽度 */
 .view-root {
   width: min(var(--content-max), 100%);
   margin: 0 auto;
-  padding: var(--space-6) clamp(var(--space-4), 2.4vw, var(--space-8)) var(--space-9);
+  padding: var(--space-6) clamp(var(--space-4), 2.1vw, var(--space-7)) var(--space-9);
   display: grid;
   gap: var(--space-6);
 }
+
 
 .grid-2 {
   display: grid;
@@ -253,13 +303,24 @@ button:disabled {
   }
 }
 
-/* 动效：仅用于状态变化，不做入场花活 */
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity var(--dur) var(--ease);
+/* 减少动态：动画与过渡全部归零，内容立即可见。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
+/* Desktop pages use one scroll container, with intrinsic-height panels. */
+.view-root { min-width: 0; padding: 24px 28px 40px; gap: 20px; }
+.card__heading > .eyebrow { display: none; }
+.card__heading h2 { font-size: 18px; }
+.card__head { align-items: center; }
+.card__desc { font-size: var(--text-sm); }
+.card { min-width: 0; box-shadow: var(--shadow-card); }
+.btn { transition: background var(--dur), border-color var(--dur); }
+@media(max-width:1180px) { .view-root { padding-inline: 22px; } }

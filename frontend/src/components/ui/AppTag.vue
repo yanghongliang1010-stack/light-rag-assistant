@@ -11,7 +11,7 @@ defineProps({
     type: String,
     default: "neutral",
     validator: (value) =>
-      ["neutral", "clay", "olive", "amber", "brick", "slate", "outline"].includes(value),
+      ["neutral", "seal", "clay", "olive", "amber", "brick", "slate", "outline"].includes(value),
   },
   mono: { type: Boolean, default: false },
 });
@@ -54,10 +54,10 @@ defineProps({
   color: var(--ink-muted);
 }
 
-.tag--clay {
-  background: var(--clay-soft);
-  border-color: var(--clay-line);
-  color: var(--clay-deep);
+.tag--seal {
+  background: var(--seal-wash);
+  border-color: var(--seal-line);
+  color: var(--seal-deep);
 }
 
 .tag--olive {

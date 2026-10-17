@@ -5,7 +5,7 @@
   使用边界：不承载未授权的数据访问或业务决策。
 -->
 <script setup>
-/** 指标卡：衬线大数字 + 单位/说明分层，数字使用等宽数字对齐。 */
+/** 指标块：紧凑数字 + 单位/说明分层，数字使用等宽数字对齐。 */
 import AppTag from "./AppTag.vue";
 
 defineProps({
@@ -13,7 +13,11 @@ defineProps({
   value: { type: [String, Number], default: "—" },
   unit: { type: String, default: "" },
   detail: { type: String, default: "" },
-  tone: { type: String, default: "ink", validator: (value) => ["ink", "olive", "amber", "brick", "clay"].includes(value) },
+  tone: {
+    type: String,
+    default: "ink",
+    validator: (value) => ["ink", "olive", "amber", "brick", "seal", "clay"].includes(value),
+  },
   tag: { type: String, default: "" },
   tagTone: { type: String, default: "neutral" },
 });
@@ -40,9 +44,9 @@ defineProps({
   gap: var(--space-2);
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-hair);
+  border-radius: var(--radius);
+  background: var(--surface-warm);
+  box-shadow: none;
 }
 
 .metric__head {
@@ -54,7 +58,7 @@ defineProps({
 
 .metric__label {
   margin: 0;
-  color: #75675a;
+  color: var(--ink-muted);
   font-size: var(--text-sm);
   font-weight: 600;
 }
@@ -68,13 +72,13 @@ defineProps({
 }
 
 .metric__number {
-  font-family: var(--font-serif);
-  color: #241e19;
+  font-family: var(--font-display);
+  color: var(--ink);
   font-size: var(--text-xl);
-  font-weight: 650;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-tight);
 }
 
 .metric__unit {
@@ -94,8 +98,8 @@ defineProps({
   color: var(--brick);
 }
 
-.metric__value--clay .metric__number {
-  color: var(--clay-deep);
+.metric__value--seal .metric__number {
+  color: var(--seal-deep);
 }
 
 .metric__detail {

@@ -13,7 +13,7 @@ import unittest
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from threading import Event, Lock, Thread
+from threading import Barrier, Event, Lock, Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -83,6 +83,7 @@ class _ConcurrencyProbe:
     active: int = 0
     maximum: int = 0
     call_count: int = 0
+    rendezvous: Barrier | None = None
 
     def __post_init__(self) -> None:
         self._lock = Lock()
@@ -93,6 +94,8 @@ class _ConcurrencyProbe:
             self.maximum = max(self.maximum, self.active)
             self.call_count += 1
         try:
+            if self.rendezvous is not None:
+                self.rendezvous.wait(timeout=2)
             time.sleep(delay_seconds)
         finally:
             with self._lock:
@@ -148,22 +151,22 @@ class FixedGraphDagTests(unittest.TestCase):
         )
 
     def test_same_dependency_layer_runs_in_parallel_and_fans_in(self) -> None:
-        probe = _ConcurrencyProbe()
+        # 两节点必须同时到达屏障；串行实现会失败，不依赖繁忙电脑的绝对耗时。
+        probe = _ConcurrencyProbe(rendezvous=Barrier(2))
         engine = self._engine(
             workflow_key="mixed-evidence",
             metrics=_SlowMetrics(probe, _metric_result(), 0.15),
             rag=_SlowRag(probe, 0.15),
+            total_deadline_seconds=5.0,
         )
 
-        started = time.perf_counter()
         outcome = engine.run(
             session_id="dag-parallel", question="分析 2026-01-14 的销售额并参考售后政策"
         )
-        elapsed = time.perf_counter() - started
 
         self.assertEqual(outcome.result.answer_mode, "mixed_evidence_only")
         self.assertGreaterEqual(probe.maximum, 2)
-        self.assertLess(elapsed, 0.28, "两个 150ms 证据节点不能串行耗时约 300ms")
+        self.assertEqual(probe.call_count, 2)
         steps = {step.step_key: step.status for step in outcome.trace.steps}
         self.assertEqual(steps["verify-evidence"], "ok")
         self.assertEqual(steps["verify-output"], "ok")

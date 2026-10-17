@@ -6,27 +6,40 @@
 -->
 <script setup>
 /** 工作流目录：按域分组、查看版本差异、维护草稿并登记发布候选。 */
-import { computed, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
 import { api } from "../../api/client.js";
-import { notify } from "../../state/app.js";
+import { appState, notify } from "../../state/app.js";
+import { createInteractionGuard, prepareDraft, sameDraft } from "../../state/studio-requests.js";
 import { DOMAIN_ORDER, domainLabel, studioStateLabel } from "../../state/labels.js";
 import AppButton from "../ui/AppButton.vue";
 import AppEmpty from "../ui/AppEmpty.vue";
 import AppField from "../ui/AppField.vue";
-import AppSteps from "../ui/AppSteps.vue";
 import AppTag from "../ui/AppTag.vue";
+import WorkflowGraph from "./WorkflowGraph.vue";
+import {openWorkflow} from '../../state/creative-workspace.js';
 
 const props = defineProps({
   workflows: { type: Array, default: null },
 });
 
+const emit = defineEmits(["changed"]);
+const interaction = createInteractionGuard(() => appState.authEpoch);
 const openKey = ref("");
-const history = reactive({ items: [], loading: false, error: "", diffs: {} });
+let historySequence = 0;
+const history = reactive({ items: [], loading: false, error: "", diffs: {}, diffPending: {} });
 const draftOpen = ref("");
 const draftForms = reactive({});
 const draftBusy = ref("");
+const versionBusy = ref("");
 const draftResult = reactive({});
+watch(draftForms, () => {
+  for (const key of Object.keys(draftResult)) {
+    const result = draftResult[key];
+    if (result.snapshot && !sameDraft(result.snapshot, draftForms[key])) delete draftResult[key];
+  }
+}, { deep: true });
+onBeforeUnmount(() => { historySequence += 1; interaction.dispose(); });
 
 const grouped = computed(() => {
   const map = new Map();
@@ -37,15 +50,6 @@ const grouped = computed(() => {
   }
   return [...map.entries()];
 });
-
-function stepsOf(workflow) {
-  return (workflow.steps || []).map((step) => ({
-    key: step.step_key,
-    label: `${step.step_key} → ${step.agent_key}`,
-    detail: `超时 ${step.timeout_ms}ms · 最多 ${step.max_attempts ?? 1} 次尝试`,
-    state: "idle",
-  }));
-}
 
 function ensureForm(workflow) {
   if (!draftForms[workflow.workflow_key]) {
@@ -59,107 +63,125 @@ function ensureForm(workflow) {
   return draftForms[workflow.workflow_key];
 }
 
-async function toggleHistory(workflow) {
+async function toggleHistory(workflow, refresh = false) {
+  const sequence = ++historySequence;
   const key = workflow.workflow_key;
-  if (openKey.value === key) {
+  if (openKey.value === key && !refresh) {
     openKey.value = "";
+    history.loading = false;
     return;
   }
   openKey.value = key;
   history.loading = true;
   history.error = "";
-  history.items = [];
+  if (!refresh) history.items = [];
   history.diffs = {};
+  history.diffPending = {};
   try {
     const versions = await api.workflowVersions(key);
+    if (!Array.isArray(versions)) throw new Error("版本记录格式错误，请重试。");
+    if (sequence !== historySequence) return;
     history.items = versions;
-    if (versions.length > 1) {
-      const newest = versions[0];
-      const pairs = await Promise.allSettled(
-        versions.slice(1).map((item) => api.workflowDiff(key, item.version, newest.version)),
-      );
-      versions.slice(1).forEach((item, index) => {
-        const result = pairs[index];
-        history.diffs[item.version] =
-          result.status === "fulfilled"
-            ? result.value.changed_fields?.length
-              ? result.value.changed_fields.join("、")
-              : "无定义字段差异"
-            : "差异暂时不可用";
-      });
+  } catch (error) {
+    if (sequence === historySequence) history.error = error.message;
+  } finally {
+    if (sequence === historySequence) history.loading = false;
+  }
+}
+
+async function loadDiff(workflow, version) {
+  const sequence = historySequence;
+  const key = workflow.workflow_key;
+  const newest = history.items[0]?.version;
+  if (!newest || newest === version || history.diffPending[version]) return;
+  history.diffPending[version] = true;
+  try {
+    const result = await api.workflowDiff(key, version, newest);
+    if (sequence !== historySequence) return;
+    history.diffs[version] = result.changed_fields?.length ? result.changed_fields.join("、") : "定义字段一致";
+  } catch (error) {
+    if (sequence === historySequence) history.diffs[version] = error.message;
+  } finally {
+    if (sequence === historySequence) history.diffPending[version] = false;
+  }
+}
+
+async function submitDraft(workflow, action) {
+  if (draftBusy.value || versionBusy.value) return;
+  const key = workflow.workflow_key;
+  const raw = { ...ensureForm(workflow) };
+  const snapshot = prepareDraft(raw);
+  if (snapshot.error) { draftResult[key] = { tone: "error", text: snapshot.error, snapshot: raw }; return; }
+  const stillCurrent = interaction.capture();
+  const isCurrent = () => stillCurrent() && sameDraft(raw, ensureForm(workflow));
+  draftBusy.value = `${key}:${action}`;
+  draftResult[key] = { tone: "", text: "", snapshot: raw };
+  try {
+    const body = await (action === "validate"
+      ? api.validateWorkflowDraft(key, snapshot.body)
+      : api.createWorkflowDraft(key, snapshot.body));
+    if (!stillCurrent()) return;
+    if (action === "create") {
+      if (!isCurrent() || appState.view !== "studio" || appState.studioSection !== "workflows") notify(`已创建草稿 ${body.workflow_key}@${body.version}。`, "success");
+      emit("changed");
     }
+    if (!isCurrent()) return;
+    draftResult[key] = { tone: "ok", text: action === "validate" ? "校验通过" : `${body.version} 草稿已创建`, snapshot: raw };
+    if (action === "create" && (!openKey.value || openKey.value === key)) await toggleHistory(workflow, true);
   } catch (error) {
-    history.error = error.message;
-  } finally {
-    history.loading = false;
-  }
-}
-
-async function validateDraft(workflow) {
-  draftBusy.value = `${workflow.workflow_key}:validate`;
-  draftResult[workflow.workflow_key] = { tone: "", text: "正在校验…" };
-  try {
-    const body = await api.validateWorkflowDraft(workflow.workflow_key, ensureForm(workflow));
-    draftResult[workflow.workflow_key] = {
-      tone: "ok",
-      text: `校验通过：${(body.checks || []).join("、")}`,
-    };
-  } catch (error) {
-    draftResult[workflow.workflow_key] = { tone: "error", text: error.message };
+    if (isCurrent()) draftResult[key] = { tone: "error", text: error.message, snapshot: raw };
   } finally {
     draftBusy.value = "";
   }
 }
-
-async function createDraft(workflow) {
-  draftBusy.value = `${workflow.workflow_key}:create`;
-  draftResult[workflow.workflow_key] = { tone: "", text: "正在创建草稿…" };
-  try {
-    const body = await api.createWorkflowDraft(workflow.workflow_key, ensureForm(workflow));
-    draftResult[workflow.workflow_key] = {
-      tone: "ok",
-      text: `${body.workflow_key}@${body.version} 草稿已创建`,
-    };
-    notify(`已创建草稿 ${body.workflow_key}@${body.version}。`, "success");
-    await toggleHistory(workflow);
-  } catch (error) {
-    draftResult[workflow.workflow_key] = { tone: "error", text: error.message };
-  } finally {
-    draftBusy.value = "";
-  }
-}
+function validateDraft(workflow) { return submitDraft(workflow, "validate"); }
+function createDraft(workflow) { return submitDraft(workflow, "create"); }
 
 async function registerBaseline(workflow, version, rowVersion) {
+  if (draftBusy.value || versionBusy.value) return;
   if (!rowVersion) {
     notify("工作流版本锁缺失，请刷新后重试。", "error");
     return;
   }
+  versionBusy.value = `${workflow.workflow_key}:baseline`;
+  const stillCurrent = interaction.capture();
   try {
     await api.workflowReleaseBaseline(workflow.workflow_key, {
       workflow_version: version,
       expected_workflow_row_version: rowVersion,
     });
+    if (!stillCurrent()) return;
     notify(`${workflow.workflow_key}@${version} 已登记为稳定回滚基线。`, "success");
-    await toggleHistory(workflow);
+    emit("changed");
   } catch (error) {
-    notify(error.message, "error");
+    if (stillCurrent()) notify(error.message, "error");
+  } finally {
+    if (stillCurrent() && openKey.value === workflow.workflow_key) await toggleHistory(workflow, true);
+    versionBusy.value = "";
   }
 }
 
 async function createCandidate(workflow, version, rowVersion) {
+  if (draftBusy.value || versionBusy.value) return;
   if (!rowVersion) {
     notify("工作流版本锁缺失，请刷新后重试。", "error");
     return;
   }
+  versionBusy.value = `${workflow.workflow_key}:candidate`;
+  const stillCurrent = interaction.capture();
   try {
     await api.workflowReleaseCandidate(workflow.workflow_key, {
       workflow_version: version,
       expected_workflow_row_version: rowVersion,
     });
+    if (!stillCurrent()) return;
     notify(`${workflow.workflow_key}@${version} 候选已创建，下一步执行 G1–G4。`, "success");
-    await toggleHistory(workflow);
+    emit("changed");
   } catch (error) {
-    notify(error.message, "error");
+    if (stillCurrent()) notify(error.message, "error");
+  } finally {
+    if (stillCurrent() && openKey.value === workflow.workflow_key) await toggleHistory(workflow, true);
+    versionBusy.value = "";
   }
 }
 
@@ -168,16 +190,17 @@ defineExpose({ toggleHistory });
 
 <template>
   <div class="workflows">
+    <div class="creative-toolbar"><p class="creative-muted">这里保留既有问答执行图。图片、视频和投放流程可自由编排。</p><AppButton variant="outline" size="sm" @click="openWorkflow()">创作与投放流程编排</AppButton></div>
     <AppEmpty
       v-if="!workflows || !workflows.length"
       icon="agent"
       title="暂无已登记工作流"
-      description="控制面为空时不会展示任何执行图；请检查定义存储与迁移状态。"
+      description="检查工作流定义后刷新。"
     />
 
     <section v-for="[domain, items] in grouped" :key="domain" class="domain">
       <header class="domain__head">
-        <AppTag tone="clay">{{ domainLabel(domain) }}</AppTag>
+        <AppTag tone="slate">{{ domainLabel(domain) }}</AppTag>
         <span class="helper-text">域内工作流 {{ items.length }} 条</span>
       </header>
 
@@ -195,20 +218,17 @@ defineExpose({ toggleHistory });
               {{ studioStateLabel(workflow.state) }}
             </AppTag>
             <AppTag tone="outline">{{ workflow.execution_mode }}</AppTag>
-            <AppTag v-if="workflow.row_version" tone="outline" mono>锁 {{ workflow.row_version }}</AppTag>
           </div>
         </header>
 
-        <div class="workflow__intents">
-          <AppTag v-for="intent in workflow.route_intents" :key="intent" tone="outline" mono>
-            {{ intent }}
-          </AppTag>
-        </div>
+        <WorkflowGraph :steps="workflow.steps" />
 
-        <details class="workflow__steps">
-          <summary>执行图（{{ workflow.steps.length }} 步）</summary>
-          <AppSteps :steps="stepsOf(workflow)" dense />
-        </details>
+        <div class="workflow__route">
+          <span class="helper-text">触发意图</span>
+          <div class="workflow__route-intents">
+            <AppTag v-for="intent in workflow.route_intents" :key="intent" tone="outline" mono>{{ intent }}</AppTag>
+          </div>
+        </div>
 
         <div class="workflow__actions">
           <AppButton variant="outline" size="sm" @click="toggleHistory(workflow)">
@@ -226,27 +246,31 @@ defineExpose({ toggleHistory });
 
         <div v-if="openKey === workflow.workflow_key" class="workflow__history">
           <p v-if="history.loading" class="helper-text">正在读取版本…</p>
-          <p v-else-if="history.error" class="helper-text workflow__error">{{ history.error }}</p>
+          <div v-else-if="history.error" role="alert">
+            <p class="helper-text workflow__error">{{ history.error }}</p>
+            <AppButton variant="outline" size="sm" @click="toggleHistory(workflow, true)">重试</AppButton>
+          </div>
           <template v-else>
             <p class="helper-text">
-              共保留 {{ history.items.length }} 个版本。已发布版本先登记稳定基线；草稿版本创建候选后才能进入评测与发布。
+              已登记版本设为基线，草稿创建候选后进入发布页。
             </p>
             <ol class="versions">
-              <li v-for="item in history.items" :key="item.version" class="version">
+              <li v-for="(item, index) in history.items" :key="item.version" class="version">
                 <div class="version__main">
                   <strong>{{ item.version }}</strong>
                   <AppTag :tone="item.state === 'registered' ? 'olive' : 'amber'">
                     {{ studioStateLabel(item.state) }}
                   </AppTag>
-                  <span class="helper-text">{{
-                    history.diffs[item.version] || "当前最新版本"
-                  }}</span>
+                  <span v-if="index === 0" class="helper-text">最新版本</span>
+                  <span v-else-if="history.diffs[item.version]" class="helper-text">{{ history.diffs[item.version] }}</span>
+                  <AppButton v-if="index > 0" variant="ghost" size="sm" :busy="history.diffPending[item.version]" @click="loadDiff(workflow, item.version)">查看差异</AppButton>
                 </div>
                 <div class="version__actions">
                   <AppButton
                     v-if="item.state === 'registered'"
                     variant="outline"
                     size="sm"
+                    :disabled="Boolean(draftBusy || versionBusy)"
                     @click="registerBaseline(workflow, item.version, item.row_version)"
                   >
                     登记稳定基线
@@ -255,6 +279,7 @@ defineExpose({ toggleHistory });
                     v-else-if="item.state === 'draft'"
                     variant="outline"
                     size="sm"
+                    :disabled="Boolean(draftBusy || versionBusy)"
                     @click="createCandidate(workflow, item.version, item.row_version)"
                   >
                     创建发布候选
@@ -271,34 +296,35 @@ defineExpose({ toggleHistory });
           @submit.prevent="createDraft(workflow)"
         >
           <p class="helper-text">
-            在线维护仅可复制现有版本并修改名称与说明；执行图、Agent 权限、工具与超时保持继承，创建后需在版本历史中登记候选并完成 G1–G7。
+            仅修改名称与说明，执行图与权限继承来源版本。
           </p>
           <div class="workflow__draft-grid">
             <AppField label="来源版本">
               <template #default="{ id }">
-                <input :id="id" :value="workflow.version" readonly />
+                <input :id="id" :value="ensureForm(workflow).source_version" readonly />
               </template>
             </AppField>
             <AppField label="新草稿版本" required hint="例如 v2">
               <template #default="{ id }">
-                <input :id="id" v-model="ensureForm(workflow).version" maxlength="16" placeholder="v2" />
+                <input :id="id" v-model="ensureForm(workflow).version" maxlength="16" placeholder="v2" required pattern="v[1-9][0-9]*" :disabled="draftBusy.startsWith(`${workflow.workflow_key}:`)" />
               </template>
             </AppField>
           </div>
           <AppField label="显示名称" required>
             <template #default="{ id }">
-              <input :id="id" v-model="ensureForm(workflow).display_name" maxlength="128" />
+              <input :id="id" v-model="ensureForm(workflow).display_name" maxlength="128" required :disabled="draftBusy.startsWith(`${workflow.workflow_key}:`)" />
             </template>
           </AppField>
           <AppField label="说明" required>
             <template #default="{ id }">
-              <textarea :id="id" v-model="ensureForm(workflow).description" maxlength="512" rows="3"></textarea>
+              <textarea :id="id" v-model="ensureForm(workflow).description" maxlength="512" rows="3" required :disabled="draftBusy.startsWith(`${workflow.workflow_key}:`)"></textarea>
             </template>
           </AppField>
           <div class="workflow__draft-actions">
             <AppButton
               variant="outline"
               size="sm"
+              :disabled="Boolean(draftBusy || versionBusy)"
               :busy="draftBusy === `${workflow.workflow_key}:validate`"
               @click="validateDraft(workflow)"
             >
@@ -308,12 +334,14 @@ defineExpose({ toggleHistory });
               variant="primary"
               size="sm"
               type="submit"
+              :disabled="Boolean(draftBusy || versionBusy)"
               :busy="draftBusy === `${workflow.workflow_key}:create`"
             >
               创建草稿
             </AppButton>
             <span
-              v-if="draftResult[workflow.workflow_key]"
+              role="status"
+              v-if="draftResult[workflow.workflow_key]?.text"
               class="helper-text"
               :class="{ 'workflow__error': draftResult[workflow.workflow_key].tone === 'error' }"
             >
@@ -349,9 +377,7 @@ defineExpose({ toggleHistory });
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .workflow__head {
@@ -377,20 +403,6 @@ defineExpose({ toggleHistory });
   flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
-}
-
-.workflow__intents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.workflow__steps summary {
-  color: var(--clay-deep);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-  margin-bottom: var(--space-3);
 }
 
 .workflow__actions {
@@ -437,13 +449,14 @@ defineExpose({ toggleHistory });
   white-space: nowrap;
 }
 
+/* 草稿区是工作区，不是主操作或当前项：用纸色与发丝线承载。 */
 .workflow__draft {
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4);
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--clay-soft);
+  background: var(--surface-warm);
 }
 
 .workflow__draft-grid {
@@ -462,4 +475,9 @@ defineExpose({ toggleHistory });
 .workflow__error {
   color: var(--brick);
 }
+.workflow__head, .version, .version__main { flex-wrap: wrap; }
+.workflow__route { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.workflow__route-intents { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.workflow__head > div { min-width: 0; }
+.workflow__key { display: block; margin-top: var(--space-1); overflow-wrap: anywhere; }
 </style>
